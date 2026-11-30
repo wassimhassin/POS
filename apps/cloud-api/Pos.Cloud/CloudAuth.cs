@@ -258,6 +258,12 @@ public sealed partial class GatewayRegistration(CloudDb db, TimeProvider time, I
             throw new CloudException(409, "branch_mismatch", "Ce code a été émis pour une autre succursale que celle de cette passerelle.");
         }
 
+        if (await db.BranchArchivedAsync(branchId, ct))
+        {
+            // No new gateway on an archived branch (doc 17); the code is not consumed (rolled back) and works after restore.
+            throw Lifecycle.BranchArchivedError();
+        }
+
         // One active gateway per branch: a second registration is refused unless the code was issued as an
         // explicit replacement, which revokes the previous credential in the same transaction (audited in the log).
         var active = await db.GatewayCredentials

@@ -42,7 +42,7 @@ On a low-memory machine, run the suites one after another (as above) rather than
 | Job | Runner | Steps | Timeout |
 |---|---|---|---|
 | `ui` | `ubuntu-latest` | `npm ci`, typecheck, Vitest, Vite build | 15 min |
-| `dotnet` (matrix Debug, Release; runs in parallel) | `windows-2025` | restore → build → `dotnet test -m:1` (projects one at a time), TRX results uploaded **on failure only** (7 days) | 60 min |
+| `dotnet` (matrix Debug, Release; runs in parallel) | `windows-2025` | restore → build → `dotnet test -m:1 -- xUnit.MaxParallelThreads=2` (projects one at a time, at most 2 test classes at once; cap added in 2.1G) → deployment rehearsal `scripts/ci-deploy-check.ps1` (roles, grants, `check-config`; doc 17 §5–6), TRX results uploaded **on failure only** (7 days) | 60 min |
 | `e2e` | `windows-2025` | Runs only if `ui` and `dotnet` pass. It checks PostgreSQL and the WebView2 runtime, runs `build.ps1` (Debug), builds Release, then runs every `tests/e2e/*.mjs` sequentially | 45 min |
 
 How resource use is kept down:

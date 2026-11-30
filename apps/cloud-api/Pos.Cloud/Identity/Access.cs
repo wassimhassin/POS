@@ -29,7 +29,13 @@ public static class Permissions
     /// <summary>Create branches in a business within one's scope, and rename branches within one's scope.</summary>
     public const string BranchesManage = "branches.manage";
 
-    public static readonly IReadOnlyList<string> All = [OrganizationRead, MembersRead, MembersInvite, MembersManage, OrganizationManage, BusinessesManage, BranchesManage];
+    /// <summary>Archive and restore businesses (doc 17).</summary>
+    public const string BusinessesArchive = "businesses.archive";
+
+    /// <summary>Archive and restore branches (doc 17).</summary>
+    public const string BranchesArchive = "branches.archive";
+
+    public static readonly IReadOnlyList<string> All = [OrganizationRead, MembersRead, MembersInvite, MembersManage, OrganizationManage, BusinessesManage, BranchesManage, BusinessesArchive, BranchesArchive];
 }
 
 /// <summary>Roles, ranked. A role can only be granted, changed or revoked by a strictly higher role, except by owners.</summary>

@@ -149,6 +149,7 @@ public static class PlatformEvents
     public const string GatewayRevoked = "platform_gateway_revoked";
     public const string ReportKeyCreated = "platform_report_key_created";
     public const string GatewaysListed = "platform_gateways_listed";
+    public const string NameConflictsListed = "platform_name_conflicts_listed";
     public const string GatewayRegistered = "gateway_registered";
     public const string GatewayReplaced = "gateway_replaced";
 }

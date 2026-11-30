@@ -379,3 +379,19 @@ See [docs/15-CLOUD-ROW-LEVEL-SECURITY.md](docs/15-CLOUD-ROW-LEVEL-SECURITY.md).
   printed by `Pos.Cloud platform-grants --role pos_platform`. `check-config` verifies it.
 
 See [docs/16-CLOUD-STRUCTURE-MANAGEMENT.md](docs/16-CLOUD-STRUCTURE-MANAGEMENT.md).
+
+## Lifecycle, data integrity and CI readiness (Phase 2.1G)
+
+- **Archive and restore** businesses and branches (`POST …/archive`, `…/restore` with `expectedVersion`; permissions
+  `businesses.archive`, `branches.archive` for owners and admins). History is kept and nothing is ever deleted or
+  moved. Archived resources accept no new gateways, codes, branches, report keys, scoped invitations or renames.
+- **Offline gateways lose nothing:** sales that occurred before the archive synchronize; later ones stay in the
+  gateway's outbox (`branch_archived`, shown as `syncHeldFromSequence`) and synchronize after a restore.
+- **Name uniqueness in the database** where existing data allows; `Pos.Cloud name-conflicts` lists legacy duplicates
+  and `Pos.Cloud enforce-unique-names` adds the indexes once they are renamed. `check-config` prints
+  `name_uniqueness=`.
+- **Deployment:** run `migrate` as usual; no new grant. `scripts/ci-deploy-check.ps1` rehearses the whole deployment
+  (roles, grants, `check-config`) on a throwaway cluster, and CI runs it. Managed PostgreSQL must allow a
+  non-superuser BYPASSRLS platform role (doc 17 §5).
+
+See [docs/17-LIFECYCLE-INTEGRITY-CI.md](docs/17-LIFECYCLE-INTEGRITY-CI.md).

@@ -36,11 +36,12 @@ Migration `CloudAccessControl` is additive. Existing owner memberships become or
 | `members.invite` | Invite (and list or cancel invitations) for roles below one's own, inside one's scope |
 | `members.manage` | Change the role and scope of, or revoke, members below one's own role, inside one's scope |
 | `organization.manage`, `businesses.manage`, `branches.manage` | Structure management (Phase 2.1F, [doc 16](16-CLOUD-STRUCTURE-MANAGEMENT.md)) |
+| `businesses.archive`, `branches.archive` | Archive and restore (Phase 2.1G, [doc 17](17-LIFECYCLE-INTEGRITY-CI.md)) |
 
 | Role | Rank | Permissions | Allowed scope |
 |---|---|---|---|
 | Owner | 4 | all | organization |
-| Admin | 3 | all except `organization.manage` | organization |
+| Admin | 3 | all except `organization.manage` (archive permissions included) | organization |
 | Manager | 2 | `organization.read`, `members.read`, `branches.manage` | organization, business or branch |
 | Viewer | 1 | `organization.read` | organization, business or branch |
 

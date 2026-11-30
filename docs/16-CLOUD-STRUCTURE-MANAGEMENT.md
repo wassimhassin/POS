@@ -203,15 +203,15 @@ the runtime grant `GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA public TO pos_app` a
 
 ## 8. Limitations and residual risks (honest)
 
-1. **No delete or archive** for businesses and branches. A mistaken branch stays, and can only be renamed. Deleting
-   needs a decision on sales history and on the gateways bound to the branch, so it is deferred.
+1. **No delete** for businesses and branches. *Since 2.1G they can be archived and restored (doc 17); hard deletion
+   stays excluded by design (ADR-035).*
 2. **No move** of a branch between businesses: every sales row carries the composite key.
-3. **Name uniqueness is enforced by the API only.** Older CLI-created duplicates are tolerated, and the CLI does not
-   check names. There is no database constraint, because duplicates that already exist would make it fail.
+3. **Name uniqueness is enforced by the API only.** *Resolved in 2.1G (doc 17 §4): the CLI checks names, and unique
+   indexes are created where existing data allows; legacy conflicts are reported, never changed automatically.*
 4. **The platform role bypasses RLS.** Its grants keep it to provisioning tables, but within those it can read and
    insert for any tenant. Its actions are audited, the read-only listing included. Some managed PostgreSQL services do
    not allow BYPASSRLS on non-superuser roles; there, a deployment would need a different design (for example
-   per-command tenant contexts).
+   per-command tenant contexts). *Requirements and the verification procedure: doc 17 §5.*
 5. **`app_session_memberships` trusts the session id**, which is not a secret to the database itself: an attacker with
    SQL access as `pos_app` can read `user_sessions`. The narrowing removes the trivial enumeration by user id, but does
    not stop an attacker who already has runtime database access.

@@ -27,9 +27,10 @@ try {
 }
 finally { Pop-Location }
 
-Invoke-Step '.NET tests, Debug (xUnit)' { dotnet test $Solution -c Debug --no-build }
+Invoke-Step '.NET tests, Debug (xUnit)' { dotnet test $Solution -c Debug --no-build -m:1 -- xUnit.MaxParallelThreads=2 }
+Invoke-Step 'Deployment rehearsal (Debug)' { & "$PSScriptRoot\ci-deploy-check.ps1" -Configuration Debug }
 Invoke-Step 'Build .NET solution (Release)' { dotnet build $Solution -c Release }
-Invoke-Step '.NET tests, Release (xUnit)' { dotnet test $Solution -c Release --no-build }
+Invoke-Step '.NET tests, Release (xUnit)' { dotnet test $Solution -c Release --no-build -m:1 -- xUnit.MaxParallelThreads=2 }
 
 if (-not $SkipE2E) {
     $e2e = Join-Path $RepoRoot 'tests\e2e'

@@ -30,6 +30,8 @@ using Pos.Sync;
 //   Pos.Cloud check-config    --listen https://<ip>:<port> --certificate <file.pfx>   validates settings + database, no listener
 //   Pos.Cloud openapi         --out <file.json>                                       writes the OpenAPI document (no database)
 //   Pos.Cloud platform-grants --role <name>                                           prints the platform role's exact GRANTs (no database)
+//   Pos.Cloud name-conflicts                                                          lists legacy duplicate business/branch names (ids; platform role)
+//   Pos.Cloud enforce-unique-names                                                    creates the name unique indexes once conflicts are resolved (schema owner)
 //
 // The service, cleanup, mfa-rekey and check-config use POS_CLOUD_DB: a data-only role subject to row-level security
 // (doc 15). Platform commands (org/business/branch-create, gateway-code, gateways, gateway-revoke, report-key,
@@ -82,7 +84,13 @@ try
                 throw new CliException("Organisation introuvable.");
             }
 
-            var business = new Business { OrganizationId = organizationId, Id = options.Id("id") ?? Guid.NewGuid(), Name = options.Name(), CreatedAt = DateTimeOffset.UtcNow };
+            var businessName = options.Name();
+            if (Cli.NameTaken(await db.Businesses.Where(b => b.OrganizationId == organizationId).Select(b => b.Name).ToListAsync(), businessName))
+            {
+                throw new CliException("Ce nom d'entreprise est déjà utilisé dans cette organisation (sans tenir compte de la casse).");
+            }
+
+            var business = new Business { OrganizationId = organizationId, Id = options.Id("id") ?? Guid.NewGuid(), Name = businessName, CreatedAt = DateTimeOffset.UtcNow };
             db.Businesses.Add(business);
             Cli.Audit(db, PlatformEvents.BusinessCreated, organizationId, $"business={business.Id:D}");
             await db.SaveChangesAsync();
@@ -95,6 +103,16 @@ try
             await using var db = await Cli.PlatformDbAsync();
             var businessId = options.Id("business") ?? throw new CliException("Option requise : --business");
             var business = await db.Businesses.SingleOrDefaultAsync(b => b.Id == businessId) ?? throw new CliException("Entreprise introuvable.");
+            if (business.ArchivedAt is not null)
+            {
+                throw new CliException("Entreprise archivée : restaurez-la avant d'y créer une succursale.");
+            }
+
+            if (Cli.NameTaken(await db.Branches.Where(b => b.BusinessId == business.Id).Select(b => b.Name).ToListAsync(), options.Name()))
+            {
+                throw new CliException("Ce nom de succursale est déjà utilisé dans cette entreprise (sans tenir compte de la casse).");
+            }
+
             // --id: reuse the branch id an existing gateway was initialized with (stable association, no re-init).
             var branch = new Branch { OrganizationId = business.OrganizationId, BusinessId = business.Id, Id = options.Id("id") ?? Guid.NewGuid(), Name = options.Name(), CreatedAt = DateTimeOffset.UtcNow };
             db.Branches.Add(branch);
@@ -110,6 +128,11 @@ try
             await using var db = await Cli.PlatformDbAsync();
             var branchId = options.Id("branch") ?? throw new CliException("Option requise : --branch");
             var branch = await db.Branches.SingleOrDefaultAsync(b => b.Id == branchId) ?? throw new CliException("Succursale introuvable.");
+            if (await db.BranchArchivedAsync(branch.Id))
+            {
+                throw new CliException("Succursale archivée (ou son entreprise) : aucun code de passerelle tant qu'elle n'est pas restaurée.");
+            }
+
             var minutes = Math.Clamp(int.Parse(options.One("minutes") ?? "15", CultureInfo.InvariantCulture), 1, 60);
             var code = GatewayRegistration.NewCode();
             var expiresAt = DateTimeOffset.UtcNow.AddMinutes(minutes);
@@ -186,6 +209,11 @@ try
             if (!valid)
             {
                 throw new CliException("Portée invalide : la succursale doit appartenir à l'entreprise, et l'entreprise à l'organisation.");
+            }
+
+            if ((branchId is { } archivedBranch && await db.BranchArchivedAsync(archivedBranch)) || (businessId is { } archivedBusiness && await db.BusinessArchivedAsync(archivedBusiness)))
+            {
+                throw new CliException("Portée archivée : aucune nouvelle clé de rapport tant qu'elle n'est pas restaurée.");
             }
 
             var (key, token) = ReportKeyHandler.Create(organizationId, businessId, branchId, options.Name(), DateTimeOffset.UtcNow);
@@ -276,6 +304,37 @@ try
         case "openapi":
             return await WriteOpenApiAsync(options, loggerFactory);
 
+        case "name-conflicts":
+        {
+            // Legacy duplicates that block the database-level name uniqueness (doc 17 §4). Ids only; nothing is changed.
+            await using var db = await Cli.PlatformDbAsync();
+            var conflicts = await db.Database.SqlQueryRaw<NameUniqueness.Conflict>(NameUniqueness.ConflictsSql).ToListAsync();
+            // Ids of a tenant's records are disclosed: one audit row per organization listed (ADR-034).
+            foreach (var organization in conflicts.GroupBy(c => c.OrganizationId))
+            {
+                Cli.Audit(db, PlatformEvents.NameConflictsListed, organization.Key, $"sets={organization.Count()}");
+            }
+
+            await db.SaveChangesAsync();
+            foreach (var c in conflicts)
+            {
+                Console.WriteLine($"conflict kind={c.Kind} organization={c.OrganizationId:D}{(c.BusinessId is { } b ? $" business={b:D}" : "")} ids={c.Ids}");
+            }
+
+            Console.WriteLine($"conflicts={conflicts.Count}");
+            return conflicts.Count == 0 ? 0 : 1;
+        }
+
+        case "enforce-unique-names":
+        {
+            // Schema owner: creates the unique indexes if (and only if) no duplicate remains. Idempotent.
+            await using var db = Cli.Db(CloudSettings.MigrationDb);
+            await db.Database.ExecuteSqlRawAsync(NameUniqueness.EnforceSql);
+            var enforced = await NameUniquenessEnforcedAsync(db);
+            Console.WriteLine($"name_uniqueness={(enforced ? "enforced" : "not_enforced")}");
+            return enforced ? 0 : 1;
+        }
+
         case "platform-grants":
         {
             // The exact grants of the dedicated platform role (doc 16 §4), to apply as the schema owner after each migration.
@@ -361,6 +420,12 @@ static CloudRunSettings? ValidatedSettings(Cli options, ILogger log)
 /// Deploy-time check, without listening: the same validation as <c>run</c>, then the database as the runtime role
 /// (reachable, schema up to date, no DDL privilege, not a superuser). Exit 0 = ready to run.
 /// </summary>
+/// <summary>Whether both name unique indexes exist (doc 17 §4).</summary>
+static Task<bool> NameUniquenessEnforcedAsync(CloudDb db) =>
+    db.Database.SqlQueryRaw<bool>(
+        $"SELECT (to_regclass('public.{NameUniqueness.BusinessIndex}') IS NOT NULL AND to_regclass('public.{NameUniqueness.BranchIndex}') IS NOT NULL) AS \"Value\"")
+        .SingleAsync();
+
 /// <summary>The platform role (doc 16 §4), when POS_CLOUD_ADMIN_DB is configured on this host: exact grants, BYPASSRLS, not owner.</summary>
 static async Task<List<string>> CheckPlatformRoleAsync()
 {
@@ -433,6 +498,14 @@ static async Task<int> CheckConfigAsync(Cli options, ILogger log)
         {
             errors.AddRange(await RowLevelSecurity.CheckAsync(db));
             errors.AddRange(await CheckPlatformRoleAsync());
+
+            // Legacy duplicate names (doc 17 §4): reported, not fatal; nothing is renamed or deleted automatically.
+            var enforced = await NameUniquenessEnforcedAsync(db);
+            Console.WriteLine($"name_uniqueness={(enforced ? "enforced" : "not_enforced")}");
+            if (!enforced)
+            {
+                log.LogWarning("Configuration: business/branch name uniqueness is not enforced by the database (legacy duplicates): run « Pos.Cloud name-conflicts », rename, then « Pos.Cloud enforce-unique-names »");
+            }
         }
 
         if (pending.Count == 0)
@@ -623,6 +696,10 @@ internal sealed class Cli
             throw;
         }
     }
+
+    /// <summary>Sibling names are unique ignoring case (ordinal, culture-independent), as in the management API.</summary>
+    public static bool NameTaken(List<string> siblings, string name) =>
+        siblings.Exists(n => string.Equals(n.Trim(), name.Trim(), StringComparison.OrdinalIgnoreCase));
 
     /// <summary>Records a platform (operator) action on a tenant in the security log: ids only, never codes, keys or addresses.</summary>
     public static void Audit(CloudDb db, string auditEvent, Guid organizationId, string details) =>

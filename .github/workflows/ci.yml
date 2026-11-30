@@ -73,8 +73,14 @@ jobs:
           "POS_PG_BIN=$env:PGBIN" >> $env:GITHUB_ENV
       - run: dotnet restore PosSaaS.slnx
       - run: dotnet build PosSaaS.slnx -c ${{ matrix.configuration }} --no-restore
-      # Test projects run one after another (no project-level parallelism) to bound memory and processes.
-      - run: dotnet test PosSaaS.slnx -c ${{ matrix.configuration }} --no-build -m:1 --logger trx --results-directory TestResults
+      # Test assemblies run one after another (-m:1), and xUnit runs at most 2 test classes at once inside each:
+      # every cloud test class starts its own service + database, so this bounds memory, processes and connections.
+      - run: dotnet test PosSaaS.slnx -c ${{ matrix.configuration }} --no-build -m:1 --logger trx --results-directory TestResults -- xUnit.MaxParallelThreads=2
+      # Deployment rehearsal (doc 17 §5): fresh cluster, non-superuser schema owner, runtime + BYPASSRLS platform roles,
+      # migrate, documented grants, then check-config must pass (platform_role=ok, name_uniqueness=enforced).
+      - name: Deployment rehearsal (roles, grants, check-config)
+        shell: pwsh
+        run: ./scripts/ci-deploy-check.ps1 -Configuration ${{ matrix.configuration }}
       - uses: actions/upload-artifact@v4
         if: failure()
         with:

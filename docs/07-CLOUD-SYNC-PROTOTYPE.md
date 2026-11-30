@@ -133,6 +133,7 @@ A projection update never lowers an order's version.
 | `event_rejected` / `sequence_conflict` | sync **blocked** at that sequence (`blocked_sequence`, `last_error`, shown by `status`), retried with backoff; the event is never skipped or deleted. Requires an operator decision (tested: blocked, then resumes after the event is repaired). |
 | `sequence_gap` with `expected − 1 < acked` (the cloud lost data it had acknowledged, e.g. restored from backup) | the gateway **rewinds** `acked_sequence` and resends (not covered by an automated test). |
 | `sequence_gap` with `expected − 1 > local max` (cloud knows more than the gateway: gateway restored from an older backup) | blocked, manual reconciliation. |
+| `branch_archived` (Phase 2.1G: event occurred after its branch or business was archived) | same as `event_rejected`: blocked and retried, nothing discarded; resumes by itself once the branch is restored. Earlier events in the batch are accepted (doc 17 §3). |
 
 Outbox rows are never deleted by this prototype (no compaction yet).
 

@@ -29,6 +29,9 @@ public sealed class CloudException : Exception
     public string Code { get; }
 }
 
+/// <summary>Archive times of a branch and its business, read under a share lock by the sync (doc 17).</summary>
+internal sealed record ArchiveState(DateTimeOffset? Branch, DateTimeOffset? Business);
+
 /// <summary>The authenticated gateway. Tenant, business and branch come from its credential, never from the request.</summary>
 public sealed record GatewayPrincipal(Guid GatewayId, Guid OrganizationId, Guid BusinessId, Guid BranchId);
 
@@ -59,6 +62,17 @@ public sealed partial class SyncService(CloudDb db, TimeProvider time, ILogger<S
         var state = await db.BranchSyncStates
             .FromSql($"SELECT * FROM branch_sync_states WHERE branch_id = {gateway.BranchId} FOR UPDATE")
             .SingleAsync(ct);
+
+        // Archived branch or business (doc 17): events that occurred before the archive are still accepted (offline
+        // sales being reconciled); the first later event stops the batch and stays in the gateway's outbox.
+        // FOR SHARE: an archive (UPDATE of these rows) waits for in-flight batches, and later batches see it.
+        var archive = await db.Database.SqlQuery<ArchiveState>($"""
+            SELECT b.archived_at AS "Branch", biz.archived_at AS "Business"
+            FROM branches b JOIN businesses biz ON biz.organization_id = b.organization_id AND biz.id = b.business_id
+            WHERE b.id = {gateway.BranchId}
+            FOR SHARE OF b, biz
+            """).SingleAsync(ct);
+        var archivedSince = archive.Branch is { } br && archive.Business is { } bz ? (br < bz ? br : bz) : archive.Branch ?? archive.Business;
 
         var outcomes = new List<SyncEventOutcome>(batch.Events.Count);
         SyncRejection? rejected = null;
@@ -104,7 +118,15 @@ public sealed partial class SyncService(CloudDb db, TimeProvider time, ILogger<S
                 break;
             }
 
-            var problem = Validate(e) ?? await ApplyAsync(gateway, e, ct);
+            var problem = Validate(e);
+            if (problem is null && archivedSince is { } since && Timestamp(e.OccurredAt) > since)
+            {
+                rejected = new(e.Sequence, SyncRejectionCodes.BranchArchived,
+                    "Succursale archivée : cet événement (postérieur à l'archivage) reste en attente sur la passerelle jusqu'à la restauration de la succursale.", null);
+                break;
+            }
+
+            problem ??= await ApplyAsync(gateway, e, ct);
             if (problem is not null)
             {
                 rejected = new(e.Sequence, SyncRejectionCodes.EventRejected, problem, null);
@@ -134,6 +156,21 @@ public sealed partial class SyncService(CloudDb db, TimeProvider time, ILogger<S
         }
 
         state.LastSyncAt = now;
+        if (rejected?.Code == SyncRejectionCodes.BranchArchived)
+        {
+            if (state.HeldSequence != rejected.Sequence)
+            {
+                state.HeldSequence = rejected.Sequence;
+                state.HeldSince = now;
+                LogHeld(logger, gateway.BranchId, rejected.Sequence);
+            }
+        }
+        else if (state.HeldSequence is { } held && state.LastSequence >= held)
+        {
+            state.HeldSequence = null; // restored and caught up: nothing is held any more
+            state.HeldSince = null;
+        }
+
         await db.GatewayCredentials.Where(g => g.Id == gateway.GatewayId).ExecuteUpdateAsync(s => s.SetProperty(g => g.LastSeenAt, now), ct);
         await db.SaveChangesAsync(ct);
 #if DEBUG
@@ -342,6 +379,9 @@ public sealed partial class SyncService(CloudDb db, TimeProvider time, ILogger<S
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Sync for branch {BranchId} stopped at sequence {Sequence}: {Code} {Reason}")]
     private static partial void LogRejected(ILogger logger, Guid branchId, long sequence, string code, string reason);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Branch {BranchId} is archived: its gateway holds events from sequence {Sequence} (kept in its outbox until restore)")]
+    private static partial void LogHeld(ILogger logger, Guid branchId, long sequence);
 
 #if DEBUG
     [LoggerMessage(Level = LogLevel.Critical, Message = "FAULT INJECTION: {Fault}")]

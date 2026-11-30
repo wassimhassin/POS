@@ -34,6 +34,8 @@ public sealed class Business
     public int Version { get; set; } = 1;
 
     public DateTimeOffset? UpdatedAt { get; set; }
+    /// <summary>Archived (doc 17): history kept, no new provisioning or operations; null = active.</summary>
+    public DateTimeOffset? ArchivedAt { get; set; }
 }
 
 public sealed class Branch
@@ -48,6 +50,8 @@ public sealed class Branch
     public int Version { get; set; } = 1;
 
     public DateTimeOffset? UpdatedAt { get; set; }
+    /// <summary>Archived (doc 17): history kept, no new provisioning or operations; null = active.</summary>
+    public DateTimeOffset? ArchivedAt { get; set; }
 }
 
 /// <summary>A registered branch gateway: its ECDSA P-256 public key. No shared secret is stored.</summary>
@@ -89,6 +93,14 @@ public sealed class BranchSyncState
     public long LastSequence { get; set; }
     public DateTimeOffset? LastEventAt { get; set; }
     public DateTimeOffset? LastSyncAt { get; set; }
+
+    /// <summary>
+    /// First sequence the cloud refused because the branch is archived (events that occurred after the archive),
+    /// held in the gateway's outbox until the branch is restored; null when nothing is held (doc 17).
+    /// </summary>
+    public long? HeldSequence { get; set; }
+
+    public DateTimeOffset? HeldSince { get; set; }
 }
 
 /// <summary>Accepted branch event (append-only). Unique per (branch, sequence) and per (branch, event id).</summary>

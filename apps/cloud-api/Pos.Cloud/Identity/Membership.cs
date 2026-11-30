@@ -124,6 +124,17 @@ public sealed partial class MembershipService(
             throw OrganizationAccessFilter.Forbidden();
         }
 
+        // No new access is provisioned into an archived business or branch (doc 17); existing members keep read access.
+        if (scope.BranchId is { } invitedBranch && await db.BranchArchivedAsync(invitedBranch, ct))
+        {
+            throw Lifecycle.BranchArchivedError();
+        }
+
+        if (scope.BusinessId is { } invitedBusiness && await db.BusinessArchivedAsync(invitedBusiness, ct))
+        {
+            throw Lifecycle.BusinessArchivedError();
+        }
+
         var isMember = await (
             from m in db.OrganizationMemberships
             join u in db.Users on m.UserId equals u.Id

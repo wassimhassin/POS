@@ -142,6 +142,13 @@ public static class SyncRejectionCodes
 
     /// <summary>The event is invalid (schema, values). Not skipped: synchronization stops here until resolved.</summary>
     public const string EventRejected = "event_rejected";
+
+    /// <summary>
+    /// The branch (or its business) is archived and this event occurred after the archive: it stays in the gateway's
+    /// outbox (never discarded) and is accepted once the branch is restored. Events that occurred before the archive
+    /// are still accepted (reconciliation of offline sales).
+    /// </summary>
+    public const string BranchArchived = "branch_archived";
 }
 
 public sealed record RegisterGatewayRequest(string Code, string BranchId, string PublicKey, string Signature);

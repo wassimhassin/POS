@@ -223,6 +223,38 @@ public sealed class CloudSyncTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_real_gateway_offline_during_an_archive_reconciles_earlier_sales_and_holds_later_ones_until_restore()
+    {
+        await using var branch = await BranchUnderTest.CreateAsync(_cloud, _organization, _business, "Centre");
+        var a = await branch.TerminalAsync("Caisse A");
+        var orders = new List<SharedOrder> { await BranchUnderTest.PlaceAsync(a) };
+        await branch.WaitSyncedAsync(_cloud);
+
+        // Offline: one sale before the archive, then the branch is archived (doc 17), then one sale after it.
+        await _cloud.KillAsync();
+        orders.Add(await BranchUnderTest.PlaceAsync(a));
+        var beforeArchive = branch.OutboxCount;
+        PostgresCluster.Instance.Execute(_cloud.Database, $"UPDATE branches SET archived_at = now(), version = version + 1 WHERE id = '{branch.BranchId}';");
+        await Task.Delay(50);
+        orders.Add(await BranchUnderTest.PlaceAsync(a));
+        await _cloud.StartAsync();
+
+        // The earlier sale is reconciled; the later one is held (blocked, retried), never skipped or deleted.
+        await Wait.UntilAsync(() => branch.Gateway.Count("SELECT COALESCE(blocked_sequence, 0) FROM sync_state") == beforeArchive + 1, "sync held after the archive");
+        Assert.Equal(beforeArchive, branch.AckedSequence);
+        Assert.Equal(beforeArchive, _cloud.Count("SELECT last_sequence FROM branch_sync_states WHERE branch_id = @p0", branch.BranchId));
+        Assert.Equal(beforeArchive + 1, _cloud.Count("SELECT COALESCE(held_sequence, 0) FROM branch_sync_states WHERE branch_id = @p0", branch.BranchId));
+        Assert.Contains("branch_archived", branch.LastSyncError, StringComparison.Ordinal);
+        Assert.Equal(branch.OutboxCount, branch.Gateway.Count("SELECT MAX(sequence) FROM sync_outbox")); // nothing deleted
+
+        // Restore: the held sales synchronize exactly once and the hold is cleared.
+        PostgresCluster.Instance.Execute(_cloud.Database, $"UPDATE branches SET archived_at = NULL, version = version + 1 WHERE id = '{branch.BranchId}';");
+        await branch.WaitSyncedAsync(_cloud);
+        await branch.AssertCloudMatchesAsync(_cloud, orders);
+        Assert.Equal(0, _cloud.Count("SELECT COALESCE(held_sequence, 0) FROM branch_sync_states WHERE branch_id = @p0", branch.BranchId));
+    }
+
+    [Fact]
     public async Task Upgrading_a_phase_1_3_gateway_exports_its_existing_orders_once()
     {
         await using var branch = await BranchUnderTest.CreateAsync(_cloud, _organization, _business, "Centre", link: false);
