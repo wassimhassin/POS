@@ -41,6 +41,7 @@ public static class GatewayApi
             return new TerminalInfo(s.TerminalId, s.TerminalName, s.BranchId, store.GetIdentity()!.BranchName);
         });
         branch.MapGet("/orders", (OrderService orders) => orders.Snapshot());
+        branch.MapGet("/catalog", (GatewayStore store) => store.GetBranchCatalog()); // Phase 2.2B: what the branch sells
         branch.MapGet("/orders/{orderId}", (string orderId, OrderService orders) => orders.Get(orderId));
         branch.MapGet("/orders/{orderId}/print-intents", (string orderId, OrderService orders) => orders.PrintIntents(orderId));
 
@@ -134,6 +135,10 @@ public sealed class Broadcaster(IHubContext<OrdersHub> hub, GatewayStore store)
 
         return result;
     }
+
+    /// <summary>Phase 2.2B: a cloud catalog revision is in service; connected terminals reload the catalog.</summary>
+    public void CatalogChanged(long revision) =>
+        _ = hub.Clients.Group(OrdersHub.Group(store.GetIdentity()!.BranchId)).SendAsync(GatewayProtocol.CatalogChangedMethod, new CatalogChangedEvent(revision));
 }
 
 /// <summary>Server → terminal notifications only; terminals cannot invoke anything on the hub.</summary>

@@ -249,8 +249,8 @@ export class TestSession {
     return { child, exited };
   }
 
-  /** Starts the app and attaches over CDP once the product grid is rendered. */
-  async launch(exe, port) {
+  /** Starts the app and attaches over CDP once the product grid is rendered (12 sample products unless told otherwise). */
+  async launch(exe, port, expectedProducts = 12) {
     const app = this.start(exe, { port });
     const target = await waitUntil(async () => {
       const list = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
@@ -259,7 +259,7 @@ export class TestSession {
     app.cdp = await Cdp.connect(target.webSocketDebuggerUrl);
     app.port = port;
     await waitUntil(
-      () => app.cdp.evaluate(`document.querySelectorAll('[data-testid="product-card"]').length === 12`),
+      () => app.cdp.evaluate(`document.querySelectorAll('[data-testid="product-card"]').length === ${expectedProducts}`),
       'product grid',
     );
     log(`App started (pid ${app.child.pid})`);

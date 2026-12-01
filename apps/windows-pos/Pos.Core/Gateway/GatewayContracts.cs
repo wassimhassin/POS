@@ -16,6 +16,9 @@ public static class GatewayProtocol
     public const string ApiVersion = "v1";
     public const string HubPath = "/v1/hub";
     public const string OrderChangedMethod = "orderChanged";
+
+    /// <summary>Phase 2.2B: the branch catalog changed (cloud snapshot applied); terminals reload it.</summary>
+    public const string CatalogChangedMethod = "catalogChanged";
     public const int MaxBodyBytes = 64 * 1024;
     public const int MaxLabelLength = 60;
     public const int MaxQuantity = 999;
@@ -137,5 +140,25 @@ public sealed record OperationResolution(string OperationId, string Status, Oper
 public sealed record GatewayError(string Code, string Message, SharedOrder? Current = null);
 
 public sealed record OrderChangedEvent(long Position, SharedOrder Order);
+
+public static class CatalogSources
+{
+    /// <summary>The gateway's own (pre-existing) catalog: terminals keep their local product list.</summary>
+    public const string Local = "local";
+
+    /// <summary>The business catalog managed in the cloud (doc 19): terminals sell exactly this list.</summary>
+    public const string Cloud = "cloud";
+}
+
+/// <summary>
+/// What the branch sells (GET /v1/branches/{branchId}/catalog): active products in display order. Prices are indicative
+/// for display; the gateway always prices an order line from its own catalog at the time the line is added.
+/// </summary>
+public sealed record BranchCatalog(string Source, long? Revision, string? ContentHash, IReadOnlyList<Pos.Core.Catalog.Product> Products);
+
+public sealed record CatalogChangedEvent(long Revision);
+
+/// <summary>The catalog a till last applied from its gateway (kept across restarts and unpairing).</summary>
+public sealed record TerminalCatalogInfo(string Source, long? Revision, string? ContentHash, string ReceivedAt);
 
 public sealed record TerminalInfo(string TerminalId, string TerminalName, string BranchId, string BranchName);

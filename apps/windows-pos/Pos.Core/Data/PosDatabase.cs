@@ -135,6 +135,26 @@ public sealed class PosDatabase
             created_at   TEXT NOT NULL
         );
         """,
+
+        // v4 — Phase 2.2B cloud-managed catalog (doc 19), on tills and gateways alike. Existing products stay 'local';
+        // 'cloud' rows are written only when a catalog received from the cloud (gateway) or the gateway (till) is applied.
+        // Products are never deleted (order and draft lines reference them): unavailable ones are deactivated.
+        """
+        ALTER TABLE products ADD COLUMN source TEXT NOT NULL DEFAULT 'local';
+        ALTER TABLE products ADD COLUMN category_id TEXT NULL;
+        ALTER TABLE products ADD COLUMN cloud_sku TEXT NULL;
+        ALTER TABLE products ADD COLUMN destination TEXT NULL;
+
+        -- Till: the branch catalog last applied from the gateway, and (once) the local catalog it replaced.
+        CREATE TABLE gateway_catalog (
+            id           INTEGER NOT NULL PRIMARY KEY CHECK (id = 1),
+            source       TEXT    NOT NULL,
+            revision     INTEGER NULL,
+            content_hash TEXT    NULL,
+            previous     TEXT    NULL,
+            received_at  TEXT    NOT NULL
+        );
+        """,
     ];
 
     /// <summary>For migration tests: the SQL of each schema version.</summary>

@@ -421,7 +421,8 @@ public sealed class RowLevelSecurityTests(RlsFixture fixture) : IClassFixture<Rl
             (object)TenantTables.Append("auth_audit_events").ToArray()));
 
         // The functions belong to the schema owner (migrations); only the lookups are SECURITY DEFINER; PUBLIC may call none.
-        Assert.Equal(9, Cloud.Count("SELECT COUNT(*) FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = 'public' AND p.proname LIKE 'app\\_%' AND p.proowner = (SELECT relowner FROM pg_class WHERE oid = 'public.orders'::regclass)"));
+        // 9 tenant/lookup functions + 2 catalog revision trigger functions (doc 19), not SECURITY DEFINER.
+        Assert.Equal(11, Cloud.Count("SELECT COUNT(*) FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = 'public' AND p.proname LIKE 'app\\_%' AND p.proowner = (SELECT relowner FROM pg_class WHERE oid = 'public.orders'::regclass)"));
         Assert.Equal(7, Cloud.Count("SELECT COUNT(*) FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = 'public' AND p.proname LIKE 'app\\_%' AND p.prosecdef"));
         Assert.Equal(0, Cloud.Count("SELECT COUNT(*) FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = 'public' AND p.proname LIKE 'app\\_%' AND (p.proacl IS NULL OR EXISTS (SELECT 1 FROM aclexplode(p.proacl) a WHERE a.grantee = 0))"));
         Assert.Equal(1, Cloud.Count("SELECT COUNT(*) FROM \"__EFMigrationsHistory\" WHERE \"MigrationId\" LIKE '%_CloudRowLevelSecurity'"));

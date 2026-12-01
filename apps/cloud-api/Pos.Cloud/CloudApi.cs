@@ -87,6 +87,21 @@ public static class CloudApi
             .Produces<SyncEventPage>()
             .Produces<CloudError>(StatusCodes.Status403Forbidden);
 
+        // Phase 2.2B (doc 19): the gateway's business catalog, as a versioned snapshot (business from the credential).
+        v1.MapGet("/sync/catalog", async (long? known, HttpContext http, CloudDb db, TimeProvider time, CancellationToken ct) =>
+        {
+            if (known is < 0)
+            {
+                return Results.BadRequest(new CloudError("invalid_query", "known >= 0."));
+            }
+
+            return Results.Ok(await Catalog.CatalogSync.PullAsync(db, Gateway(http), known, time, ct));
+        }).RequireAuthorization(GatewayPolicy).InTenantOf(http => Gateway(http).OrganizationId)
+            .WithName("GetCatalogSnapshot").WithTags("Sync")
+            .WithSummary("The authenticated gateway's business catalog: snapshot at the current revision, or none when known equals it.")
+            .Produces<CatalogPull>()
+            .Produces<CloudError>(StatusCodes.Status403Forbidden);
+
         // Cloud users (sessions); separate from the gateway and report-key schemes.
         AuthApi.Map(v1);
         MembershipApi.Map(v1); // organization access (roles, scopes, memberships): deny by default

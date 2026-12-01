@@ -62,10 +62,12 @@ public sealed partial class GatewayClient : IAsyncDisposable
     private readonly TerminalStore _store;
     private readonly ILogger _logger;
     private readonly Lock _gate = new();
+    private readonly Lock _catalogApply = new();
     private readonly SemaphoreSlim _linkChanged = new(0, 1);
     private readonly CancellationTokenSource _disposed = new();
 
     private Dictionary<string, SharedOrder> _orders = new(StringComparer.Ordinal);
+    private TerminalCatalogInfo? _catalog;
     private readonly List<GatewayNotice> _notices = [];
     private long _nextNoticeId = 1;
     private GatewayStatus _status;
@@ -80,6 +82,7 @@ public sealed partial class GatewayClient : IAsyncDisposable
         _store = store;
         _logger = logger;
         _link = store.GetLink();
+        _catalog = store.GetCatalogInfo();
         _status = NewStatus(_link is null ? GatewayState.NotConfigured : GatewayState.Connecting, null);
     }
 
@@ -104,6 +107,21 @@ public sealed partial class GatewayClient : IAsyncDisposable
             lock (_gate)
             {
                 return _status;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Phase 2.2B: the cloud-managed catalog this till last applied from its gateway (its products are in the local products
+    /// table), or null while the till sells its own catalog. The gateway still prices shared-order lines from its catalog.
+    /// </summary>
+    public TerminalCatalogInfo? Catalog
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _catalog;
             }
         }
     }
@@ -274,6 +292,7 @@ public sealed partial class GatewayClient : IAsyncDisposable
                 var closed = new TaskCompletionSource<Exception?>(TaskCreationOptions.RunContinuationsAsynchronously);
                 hub = BuildHub(link);
                 hub.On<OrderChangedEvent>(GatewayProtocol.OrderChangedMethod, e => Apply(e.Order));
+                hub.On<CatalogChangedEvent>(GatewayProtocol.CatalogChangedMethod, e => _ = ReloadCatalogAsync(link, e.Revision, session.Token));
                 hub.Closed += ex =>
                 {
                     closed.TrySetResult(ex);
@@ -284,6 +303,7 @@ public sealed partial class GatewayClient : IAsyncDisposable
                 // Subscribed first, then snapshot: no update can fall in between.
                 await ResolvePendingAsync(link, session.Token).ConfigureAwait(false);
                 await RefreshAsync(link, session.Token).ConfigureAwait(false);
+                await RefreshCatalogAsync(link, session.Token).ConfigureAwait(false);
                 failures = 0;
                 SetStatus(GatewayState.Connected, null);
                 LogConnected(_logger, link.GatewayUrl);
@@ -468,6 +488,45 @@ public sealed partial class GatewayClient : IAsyncDisposable
         }
 
         RaiseChanged();
+    }
+
+    private async Task RefreshCatalogAsync(GatewayLink link, CancellationToken ct)
+    {
+        using var response = await SendAsync(link, HttpMethod.Get, "catalog", null, ct).ConfigureAwait(false);
+        await EnsureSuccess(response).ConfigureAwait(false);
+        var catalog = (await response.Content.ReadFromJsonAsync<BranchCatalog>(GatewayProtocol.Json, ct).ConfigureAwait(false))!;
+        bool applied;
+        lock (_catalogApply) // a notification and a (re)connection may reload concurrently: apply one at a time
+        {
+            applied = _store.ApplyCatalog(catalog); // ignores an older revision and a local (non-cloud) catalog
+        }
+
+        if (!applied)
+        {
+            return;
+        }
+
+        lock (_gate)
+        {
+            _catalog = _store.GetCatalogInfo();
+        }
+
+        LogCatalog(_logger, catalog.Source, catalog.Revision ?? 0, catalog.Products.Count);
+        RaiseChanged();
+    }
+
+    private async Task ReloadCatalogAsync(GatewayLink link, long revision, CancellationToken ct)
+    {
+        try
+        {
+            await RefreshCatalogAsync(link, ct).ConfigureAwait(false);
+        }
+#pragma warning disable CA1031 // a notification must never break the connection; the next (re)connection reloads anyway
+        catch (Exception ex)
+#pragma warning restore CA1031
+        {
+            LogCatalogReloadFailed(_logger, revision, Describe(ex));
+        }
     }
 
     private void Apply(SharedOrder order)
@@ -687,6 +746,12 @@ public sealed partial class GatewayClient : IAsyncDisposable
         _linkChanged.Dispose();
         _disposed.Dispose();
     }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Branch catalog received from the gateway: {Source} revision {Revision}, {ProductCount} products")]
+    private static partial void LogCatalog(ILogger logger, string source, long revision, int productCount);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Catalog revision {Revision} announced but not reloaded ({Failure}); reloaded at the next connection")]
+    private static partial void LogCatalogReloadFailed(ILogger logger, long revision, string failure);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Terminal {TerminalId} unpaired; {Abandoned} pending operations abandoned by the operator")]
     private static partial void LogUnpaired(ILogger logger, string terminalId, int abandoned);

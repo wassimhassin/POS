@@ -12,7 +12,7 @@ public sealed class ProductRepository(PosDatabase database)
         using var connection = database.OpenConnection();
         using var command = connection.CreateCommand();
         command.CommandText = """
-            SELECT id, sku, name, category, price_minor, currency, station_id
+            SELECT id, CASE WHEN source = 'cloud' THEN COALESCE(cloud_sku, '') ELSE sku END, name, category, price_minor, currency, station_id
             FROM products
             WHERE is_active = 1
             ORDER BY sort_order, name;

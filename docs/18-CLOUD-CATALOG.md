@@ -16,10 +16,11 @@ audit (doc 17). Decisions: ADR-039…042.
 - photos and taxes;
 - inventory;
 - importing gateway catalogs;
-- **cloud → gateway synchronization** (Phase 2.2B).
+- **cloud → gateway synchronization** (Phase 2.2B, now delivered: doc 19).
 
-Until 2.2B, gateways keep their local catalog unchanged, and the products they publish one way (`branch_products`)
-stay a reporting view. So there is never more than one writer of a branch's selling catalog (ADR-040).
+In 2.2A, gateways kept their local catalog unchanged, and the products they publish one way (`branch_products`)
+stayed a reporting view. Since 2.2B the cloud is the single writer: a gateway adopts the cloud catalog explicitly and
+local edits are refused (doc 19, ADR-043…046).
 
 ---
 
@@ -48,7 +49,8 @@ Archived rows count for uniqueness: an archived name or SKU stays reserved, and 
 - **Changing it:** allowed while the business has no product. Afterwards it is refused with 409 `currency_in_use`, by
   the service and by the database: the product foreign key is `ON UPDATE RESTRICT`, so even the schema owner cannot
   change a referenced currency. A product's `currency` therefore always equals its business's.
-- **Prices** are integers in minor units (`priceMinor`; 2.500 DT = `2500`). The cloud never converts or rounds.
+- **Prices** are integers in minor units (`priceMinor`; 2.500 DT = `2500`), from 0 to 10⁹ (the order-line bound of the
+  sync protocol; lowered from a larger limit in 2.2B, doc 19). The cloud never converts or rounds.
 
 ## 3. API (`/v1/organizations/{org}/businesses/{businessId}/…`; deny-by-default filter, session with MFA)
 
@@ -101,8 +103,8 @@ business-create request accepts an optional `currency`: existing clients sending
 | `bar` | Bar |
 | `comptoir` | Comptoir |
 
-Branches route to their own printers or stations. Mapping a destination to a branch station is part of the 2.2B
-synchronization. The designs' default rule (drinks → bar, pastries/desserts → comptoir, others → cuisine) is a UI
+Branches route to their own printers or stations. Since 2.2B, gateways map destinations to their stations
+(`cuisine` → kitchen, `bar` → bar, `comptoir` → counter; doc 19 §3). The designs' default rule (drinks → bar, pastries/desserts → comptoir, others → cuisine) is a UI
 suggestion; the API always takes an explicit value.
 
 ## 4. Permissions and scopes
@@ -133,8 +135,8 @@ Out-of-scope or other-tenant businesses, categories and products answer exactly 
 Recorded sales never depend on the catalog. Order lines are written by the gateway sync with their own
 `unit_price_minor`, `line_total_minor` and name (doc 07), and no foreign key or trigger links them to catalog products.
 Editing or archiving a product changes future sales only, as the Owner Dashboard states ("Les commandes passées gardent
-leur prix d'origine"). Tested: a sale synchronized before a price change keeps its price. When 2.2B sends the catalog to
-branches, the gateway will keep snapshotting the price on each order line (ADR-042).
+leur prix d'origine"). Tested: a sale synchronized before a price change keeps its price. Since 2.2B sends the catalog to
+branches, the gateway keeps snapshotting the price on each order line (ADR-042, tested end to end in doc 19).
 
 ## 7. Audit (ids, versions and changed field names; never names, descriptions or prices)
 
@@ -163,8 +165,7 @@ The platform role gets nothing new: its exact-grant check is unchanged. `check-c
 
 ## 10. Limitations and residual risks
 
-1. **Not yet on the tills:** the cloud catalog does not reach gateways until 2.2B. Owners can prepare it, but
-   branches keep selling from their local catalog.
+1. ~~Not yet on the tills~~: resolved in 2.2B (doc 19). A gateway sells the cloud catalog once it has adopted it.
 2. **One organization lock** serializes all catalog writes of an organization (and its structure changes). This is
    ample for owner editing, but bulk imports would need batching.
 3. **Offset paging** can skip or repeat an item if the catalog changes between pages (≤5000 rows; acceptable for the

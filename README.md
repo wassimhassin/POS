@@ -410,3 +410,15 @@ See [docs/17-LIFECYCLE-INTEGRITY-CI.md](docs/17-LIFECYCLE-INTEGRITY-CI.md).
 - **Deployment:** `migrate`, then re-run the runtime grants (doc 15 §5).
 
 See [docs/18-CLOUD-CATALOG.md](docs/18-CLOUD-CATALOG.md).
+
+## Cloud → gateway catalog synchronization (Phase 2.2B, backend only)
+
+- **Cloud authority:** each gateway pulls a versioned, SHA-256-verified snapshot of its own business catalog
+  (`GET /v1/sync/catalog`), applies it atomically and pushes it to its POS terminals (`catalogChanged`).
+- **Safe migration:** an existing gateway stages the cloud catalog and keeps its own until
+  `Pos.Gateway catalog-adopt`. Local products are archived and recorded, never deleted.
+- **Integrity:** stale, duplicate, altered or foreign snapshots are refused; the last valid catalog stays in service
+  offline; local catalog edits are refused in cloud mode; orders keep their recorded prices.
+- **Operations:** `Pos.Gateway status` shows the catalog revision and errors; `run --catalog-poll <s>`.
+
+See [docs/19-CLOUD-CATALOG-SYNC.md](docs/19-CLOUD-CATALOG-SYNC.md).

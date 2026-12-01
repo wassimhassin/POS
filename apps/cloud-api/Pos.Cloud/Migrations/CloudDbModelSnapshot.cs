@@ -422,6 +422,10 @@ namespace Pos.Cloud.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("archived_at");
 
+                    b.Property<long>("CatalogRevision")
+                        .HasColumnType("bigint")
+                        .HasColumnName("catalog_revision");
+
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
@@ -603,7 +607,7 @@ namespace Pos.Cloud.Migrations
 
                             t.HasCheckConstraint("ck_catalog_products_destination", "destination IN ('cuisine', 'bar', 'comptoir')");
 
-                            t.HasCheckConstraint("ck_catalog_products_price", "price_minor >= 0 AND price_minor <= 1000000000000");
+                            t.HasCheckConstraint("ck_catalog_products_price", "price_minor >= 0 AND price_minor <= 1000000000");
 
                             t.HasCheckConstraint("ck_catalog_products_sort", "sort_order >= 0");
                         });

@@ -283,7 +283,7 @@ public sealed partial class SyncService(CloudDb db, TimeProvider time, ILogger<S
             return "Catalogue invalide.";
         }
 
-        return products.All(p => ValidText(p.Id, 64) && ValidText(p.Name, 200) && ValidText(p.Category, 80) && p.PriceMinor is >= 0 and <= 1_000_000_000
+        return products.All(p => ValidText(p.Id, 64) && ValidText(p.Name, 200) && ValidText(p.Category, CatalogSnapshots.MaxNameLength) && p.PriceMinor is >= 0 and <= 1_000_000_000
             && p.Currency.Length == 3 && p.Currency.All(char.IsAsciiLetterUpper) && (p.StationId is null || ValidText(p.StationId, 40)))
             ? null
             : "Produit de catalogue invalide.";

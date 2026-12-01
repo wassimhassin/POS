@@ -34,6 +34,12 @@ public sealed class Business
     /// </summary>
     public string? Currency { get; set; }
 
+    /// <summary>
+    /// Catalog revision (doc 19): incremented by database triggers on every change of the business catalog or currency,
+    /// in the same transaction. Gateways pull a snapshot only when it is newer than theirs.
+    /// </summary>
+    public long CatalogRevision { get; set; }
+
     public string Name { get; set; } = "";
     public DateTimeOffset CreatedAt { get; set; }
 
@@ -294,7 +300,7 @@ public sealed class CloudDb(DbContextOptions<CloudDb> options) : IdentityUserCon
         {
             e.ToTable("catalog_products", t =>
             {
-                t.HasCheckConstraint("ck_catalog_products_price", "price_minor >= 0 AND price_minor <= 1000000000000");
+                t.HasCheckConstraint("ck_catalog_products_price", "price_minor >= 0 AND price_minor <= 1000000000");
                 t.HasCheckConstraint("ck_catalog_products_destination", "destination IN ('cuisine', 'bar', 'comptoir')");
                 t.HasCheckConstraint("ck_catalog_products_currency", "currency ~ '^[A-Z]{3}$'");
                 t.HasCheckConstraint("ck_catalog_products_sort", "sort_order >= 0");

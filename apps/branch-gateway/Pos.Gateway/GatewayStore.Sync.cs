@@ -109,15 +109,20 @@ public sealed partial class GatewayStore
     }
 
     /// <summary>
-    /// Publishes the local catalog to the outbox when it changed (one-way, for cloud reporting). Called at
-    /// startup and by the sync loop. Returns true if an event was appended.
+    /// Publishes the branch catalog to the outbox when it changed (one-way, for cloud reporting). Called at
+    /// startup and by the sync loop. Returns true if an event was appended. Once the cloud catalog is adopted (doc 19), the
+    /// archived local products are no longer published (the cloud catalog alone fits the protocol bound).
     /// </summary>
     public bool PublishCatalogIfChanged()
     {
         using var connection = Database.OpenConnection();
         using var tx = connection.BeginTransaction();
         var products = new List<SyncProduct>();
-        using (var query = Command(connection, tx, "SELECT id, name, category, price_minor, currency, station_id, is_active FROM products ORDER BY sort_order, id;"))
+        using (var query = Command(connection, tx, """
+            SELECT id, name, category, price_minor, currency, station_id, is_active FROM products
+            WHERE (SELECT mode FROM catalog_state WHERE id = 1) = 'local' OR source = 'cloud'
+            ORDER BY sort_order, id;
+            """))
         using (var reader = query.ExecuteReader())
         {
             while (reader.Read())

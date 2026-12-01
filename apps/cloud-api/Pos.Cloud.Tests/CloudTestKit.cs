@@ -495,10 +495,15 @@ public sealed class BranchUnderTest : IAsyncDisposable
     /// The gateway is initialized first (existing local identity), then the cloud branch is created with THAT id,
     /// then the gateway is linked with a one-time code: the existing identity is kept, not replaced.
     /// </summary>
-    public static async Task<BranchUnderTest> CreateAsync(CloudProcess cloud, Guid organizationId, Guid businessId, string name, bool link = true, int batchSize = 100, int syncTimeoutSeconds = 5)
+    public static async Task<BranchUnderTest> CreateAsync(CloudProcess cloud, Guid organizationId, Guid businessId, string name, bool link = true, int batchSize = 100, int syncTimeoutSeconds = 5,
+        int? catalogPollSeconds = null)
     {
         var gateway = new GatewayProcess();
         gateway.RunArguments.AddRange(["--sync-max-backoff", "1", "--sync-timeout", syncTimeoutSeconds.ToString(CultureInfo.InvariantCulture), "--sync-batch", batchSize.ToString(CultureInfo.InvariantCulture)]);
+        if (catalogPollSeconds is { } poll)
+        {
+            gateway.RunArguments.AddRange(["--catalog-poll", poll.ToString(CultureInfo.InvariantCulture)]);
+        }
         var branchId = cloud.CreateBranch(businessId, name, gateway.BranchId);
         await gateway.StartAsync();
         var branch = new BranchUnderTest(gateway, organizationId, businessId, branchId);
@@ -670,6 +675,18 @@ public sealed class RawGatewayClient : IDisposable
         request.Content.Headers.ContentType = new MediaTypeHeaderValue("application/json");
         request.Headers.Authorization = new AuthenticationHeaderValue(SyncProtocol.GatewayScheme, SyncProtocol.AuthorizationParameter(id, timestamp, signature));
         request.Headers.ExpectContinue = body.Length > 64 * 1024; // let the server refuse an oversized body before it is uploaded
+        using var response = await http.SendAsync(request);
+        return (response.StatusCode, await response.Content.ReadAsStringAsync());
+    }
+
+    /// <summary>Signed GET (Phase 2.2B catalog pulls).</summary>
+    public async Task<(HttpStatusCode Status, string Body)> GetRawAsync(string pathAndQuery)
+    {
+        var timestamp = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+        var signature = _key.SignData(SyncProtocol.RequestPayload(GatewayId, "GET", pathAndQuery, timestamp, SyncProtocol.Sha256Hex([])), HashAlgorithmName.SHA256);
+        using var http = _cloud.Http();
+        using var request = new HttpRequestMessage(HttpMethod.Get, pathAndQuery.TrimStart('/'));
+        request.Headers.Authorization = new AuthenticationHeaderValue(SyncProtocol.GatewayScheme, SyncProtocol.AuthorizationParameter(GatewayId, timestamp, signature));
         using var response = await http.SendAsync(request);
         return (response.StatusCode, await response.Content.ReadAsStringAsync());
     }

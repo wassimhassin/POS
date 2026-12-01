@@ -1,6 +1,8 @@
 using System.Globalization;
 using System.Runtime.Versioning;
 using System.Security.Cryptography;
+using Microsoft.Data.Sqlite;
+using Pos.Core.Catalog;
 using Pos.Core.Data;
 
 namespace Pos.Core.Gateway;
@@ -125,6 +127,124 @@ public sealed class TerminalStore(PosDatabase database)
 
         tx.Commit();
         return previous;
+    }
+
+    /// <summary>The catalog last applied from the gateway, or null (this till still sells its own catalog).</summary>
+    public TerminalCatalogInfo? GetCatalogInfo()
+    {
+        using var connection = database.OpenConnection();
+        using var query = connection.CreateCommand();
+        query.CommandText = "SELECT source, revision, content_hash, received_at FROM gateway_catalog WHERE id = 1;";
+        using var r = query.ExecuteReader();
+        return r.Read() ? new TerminalCatalogInfo(r.GetString(0), r.IsDBNull(1) ? null : r.GetInt64(1), r.IsDBNull(2) ? null : r.GetString(2), r.GetString(3)) : null;
+    }
+
+    /// <summary>
+    /// Phase 2.2B (doc 19): the branch sells the cloud-managed catalog, so this till sells exactly that list. In ONE
+    /// transaction: the first time, the till's own catalog is recorded (JSON) and deactivated, never deleted (draft lines
+    /// reference it); the gateway's products are upserted (prices, names, categories, destinations, display order) and cloud
+    /// products it no longer lists are deactivated. An older revision than the one applied is ignored. Returns true if applied.
+    /// A catalog whose source is not "cloud" changes nothing: the till keeps its own catalog.
+    /// </summary>
+    public bool ApplyCatalog(BranchCatalog catalog)
+    {
+        ArgumentNullException.ThrowIfNull(catalog);
+        if (catalog.Source != CatalogSources.Cloud || catalog.Revision is not { } revision)
+        {
+            return false;
+        }
+
+        using var connection = database.OpenConnection();
+        using var tx = connection.BeginTransaction();
+        SqliteCommand Sql(string text)
+        {
+            var command = connection.CreateCommand();
+            command.Transaction = tx;
+            command.CommandText = text;
+            return command;
+        }
+
+        using (var current = Sql("SELECT revision, content_hash FROM gateway_catalog WHERE id = 1 AND source = 'cloud';"))
+        using (var r = current.ExecuteReader())
+        {
+            if (r.Read() && !r.IsDBNull(0) && (r.GetInt64(0) > revision || r.GetInt64(0) == revision && r.GetString(1) == catalog.ContentHash))
+            {
+                return false; // older, or already applied
+            }
+        }
+
+        string? previous = null;
+        using (var first = Sql("SELECT COUNT(*) FROM gateway_catalog WHERE id = 1 AND source = 'cloud';"))
+        {
+            if ((long)first.ExecuteScalar()! == 0)
+            {
+                var local = new List<Product>();
+                using var query = Sql("SELECT id, sku, name, category, price_minor, currency, station_id FROM products WHERE source = 'local' AND is_active = 1 ORDER BY sort_order, id;");
+                using (var r = query.ExecuteReader())
+                {
+                    while (r.Read())
+                    {
+                        local.Add(new Product(r.GetString(0), r.GetString(1), r.GetString(2), r.GetString(3), r.GetInt64(4), r.GetString(5), r.IsDBNull(6) ? null : r.GetString(6)));
+                    }
+                }
+
+                previous = System.Text.Json.JsonSerializer.Serialize(local, GatewayProtocol.Json);
+                using var deactivate = Sql("UPDATE products SET is_active = 0 WHERE source = 'local';");
+                deactivate.ExecuteNonQuery();
+            }
+        }
+
+        using (var clash = Sql("SELECT COUNT(*) FROM products WHERE source = 'local' AND id IN (SELECT value FROM json_each($ids));"))
+        {
+            clash.Parameters.AddWithValue("$ids", System.Text.Json.JsonSerializer.Serialize(catalog.Products.Select(p => p.Id)));
+            if ((long)clash.ExecuteScalar()! > 0)
+            {
+                throw new PosValidationException("catalog_conflict", "Un produit du catalogue de la succursale a l'identifiant d'un produit local de ce poste.");
+            }
+        }
+
+        using (var upsert = Sql("""
+            INSERT INTO products (id, sku, name, category, price_minor, currency, sort_order, is_active, station_id, source, cloud_sku)
+            VALUES ($id, $id, $name, $category, $price, $currency, $sort, 1, $station, 'cloud', $sku)
+            ON CONFLICT (id) DO UPDATE SET name = excluded.name, category = excluded.category, price_minor = excluded.price_minor,
+                currency = excluded.currency, sort_order = excluded.sort_order, is_active = 1, station_id = excluded.station_id,
+                cloud_sku = excluded.cloud_sku;
+            """))
+        {
+            var (id, name, category, price, currency, sort, station, sku) = (upsert.Parameters.Add("$id", SqliteType.Text), upsert.Parameters.Add("$name", SqliteType.Text),
+                upsert.Parameters.Add("$category", SqliteType.Text), upsert.Parameters.Add("$price", SqliteType.Integer), upsert.Parameters.Add("$currency", SqliteType.Text),
+                upsert.Parameters.Add("$sort", SqliteType.Integer), upsert.Parameters.Add("$station", SqliteType.Text), upsert.Parameters.Add("$sku", SqliteType.Text));
+            for (var i = 0; i < catalog.Products.Count; i++)
+            {
+                var p = catalog.Products[i];
+                (id.Value, name.Value, category.Value, price.Value, currency.Value, sort.Value) = (p.Id, p.Name, p.Category, p.PriceMinor, p.Currency, i);
+                station.Value = (object?)p.StationId ?? DBNull.Value;
+                sku.Value = p.Sku.Length == 0 ? DBNull.Value : p.Sku;
+                upsert.ExecuteNonQuery();
+            }
+        }
+
+        using (var missing = Sql("UPDATE products SET is_active = 0 WHERE source = 'cloud' AND is_active = 1 AND id NOT IN (SELECT value FROM json_each($ids));"))
+        {
+            missing.Parameters.AddWithValue("$ids", System.Text.Json.JsonSerializer.Serialize(catalog.Products.Select(p => p.Id)));
+            missing.ExecuteNonQuery();
+        }
+
+        using (var state = Sql("""
+            INSERT INTO gateway_catalog (id, source, revision, content_hash, previous, received_at) VALUES (1, 'cloud', $revision, $hash, $previous, $now)
+            ON CONFLICT (id) DO UPDATE SET source = 'cloud', revision = excluded.revision, content_hash = excluded.content_hash,
+                previous = COALESCE(gateway_catalog.previous, excluded.previous), received_at = excluded.received_at;
+            """))
+        {
+            state.Parameters.AddWithValue("$revision", revision);
+            state.Parameters.AddWithValue("$hash", (object?)catalog.ContentHash ?? DBNull.Value);
+            state.Parameters.AddWithValue("$previous", (object?)previous ?? DBNull.Value);
+            state.Parameters.AddWithValue("$now", DateTimeOffset.UtcNow.ToString("O", CultureInfo.InvariantCulture));
+            state.ExecuteNonQuery();
+        }
+
+        tx.Commit();
+        return true;
     }
 
     public void AddPending(string operationId, string type, string description)

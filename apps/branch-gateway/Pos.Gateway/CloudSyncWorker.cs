@@ -8,9 +8,9 @@ using Pos.Sync;
 
 namespace Pos.Gateway;
 
-public sealed record SyncOptions(int BatchSize, TimeSpan MaxBackoff, TimeSpan RequestTimeout, TimeSpan IdlePoll)
+public sealed record SyncOptions(int BatchSize, TimeSpan MaxBackoff, TimeSpan RequestTimeout, TimeSpan IdlePoll, TimeSpan CatalogPoll)
 {
-    public static SyncOptions Default { get; } = new(SyncProtocol.MaxBatchEvents, TimeSpan.FromSeconds(60), TimeSpan.FromSeconds(30), TimeSpan.FromSeconds(5));
+    public static SyncOptions Default { get; } = new(SyncProtocol.MaxBatchEvents, TimeSpan.FromSeconds(60), TimeSpan.FromSeconds(30), TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(30));
 }
 
 /// <summary>A sync attempt that did not complete; <see cref="BlockedSequence"/> is set when one event blocks progress.</summary>
@@ -45,6 +45,15 @@ public sealed partial class CloudSyncWorker(GatewayStore store, SyncOptions opti
     private readonly SemaphoreSlim _signal = new(0, 1);
     private readonly CloudClient _cloud = new(store, options.RequestTimeout);
     private bool _cloudChecked;
+    private DateTimeOffset _nextCatalogPull = DateTimeOffset.MinValue;
+
+    /// <summary>Called after a cloud catalog revision was applied (terminals are notified).</summary>
+    public Action<long>? CatalogApplied { get; set; }
+
+#if DEBUG
+    /// <summary>Test fault: "tamper" alters every received snapshot after download (its SHA-256 no longer matches).</summary>
+    public string? CatalogFault { get; set; }
+#endif
 
     /// <summary>Wakes the worker (an event was appended).</summary>
     public void Signal()
@@ -64,6 +73,7 @@ public sealed partial class CloudSyncWorker(GatewayStore store, SyncOptions opti
         while (!stoppingToken.IsCancellationRequested)
         {
             var more = false;
+            var catalogChecked = false;
             try
             {
                 if (!store.GetRecoveryState().IsNormal)
@@ -94,6 +104,8 @@ public sealed partial class CloudSyncWorker(GatewayStore store, SyncOptions opti
                 }
 
                 _cloudChecked = true;
+                catalogChecked = true;
+                await CatalogStepAsync(link, stoppingToken);
                 store.PublishCatalogIfChanged();
                 more = await PushAsync(link, stoppingToken);
                 failures = 0;
@@ -127,6 +139,11 @@ public sealed partial class CloudSyncWorker(GatewayStore store, SyncOptions opti
                 }
 
                 store.RecordSyncFailure(message, (ex as SyncFailureException)?.BlockedSequence);
+                if (!catalogChecked && store.GetCloudLink() is { IsLinked: true })
+                {
+                    store.RecordCatalogCheck($"Catalogue non vérifié (le catalogue en service est conservé) : {message}");
+                }
+
                 LogFailure(logger, failures, message);
             }
 
@@ -138,6 +155,65 @@ public sealed partial class CloudSyncWorker(GatewayStore store, SyncOptions opti
             {
                 await IdleAsync(stoppingToken);
             }
+        }
+    }
+
+    /// <summary>
+    /// Phase 2.2B (doc 19): performs a requested adoption (even offline, from the staged snapshot), then pulls the business
+    /// catalog when due. A catalog problem never stops event synchronization: it is recorded in catalog_state and retried at
+    /// the next poll, and the catalog in force stays in service. Revocation and cancellation propagate.
+    /// </summary>
+    private async Task CatalogStepAsync(CloudLink link, CancellationToken ct)
+    {
+        try
+        {
+            if (store.AdoptIfRequested() is { } adopted)
+            {
+                CatalogApplied?.Invoke(adopted);
+            }
+        }
+        catch (CatalogRejectedException ex)
+        {
+            LogCatalogRejected(logger, ex.Message); // recorded in catalog_state by the store; the local catalog stays in service
+        }
+
+        if (DateTimeOffset.UtcNow < _nextCatalogPull)
+        {
+            return;
+        }
+
+        _nextCatalogPull = DateTimeOffset.UtcNow + options.CatalogPoll;
+        try
+        {
+            var known = store.KnownCatalogRevision();
+            var pull = await _cloud.GetAsync<CatalogPull>(link, known is { } k ? $"/v1/sync/catalog?known={k}" : "/v1/sync/catalog", ct);
+            if (pull.Snapshot is { } snapshot)
+            {
+#if DEBUG
+                if (CatalogFault == "tamper" && snapshot.Products.Count > 0)
+                {
+                    snapshot = snapshot with { Products = [snapshot.Products[0] with { PriceMinor = snapshot.Products[0].PriceMinor + 1 }, .. snapshot.Products.Skip(1)] };
+                }
+#endif
+                var outcome = store.ReceiveCatalog(snapshot);
+                LogCatalogReceived(logger, snapshot.Revision, outcome);
+                if (outcome == CatalogOutcome.Applied)
+                {
+                    CatalogApplied?.Invoke(snapshot.Revision);
+                }
+            }
+
+            store.RecordCatalogCheck(null);
+        }
+        catch (CatalogRejectedException ex)
+        {
+            store.RecordCatalogCheck($"Catalogue du cloud refusé (le catalogue en service est conservé) : {ex.Message}");
+            LogCatalogRejected(logger, ex.Message);
+        }
+        catch (Exception ex) when (ex is SyncFailureException or HttpRequestException or IOException or AuthenticationException or JsonException
+            || ex is TaskCanceledException && !ct.IsCancellationRequested)
+        {
+            store.RecordCatalogCheck($"Catalogue non vérifié (le catalogue en service est conservé) : {ex.GetBaseException().Message}");
         }
     }
 
@@ -240,6 +316,12 @@ public sealed partial class CloudSyncWorker(GatewayStore store, SyncOptions opti
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Cloud sync: sent {FirstSequence}..{LastSequence}, {Accepted} accepted, {Duplicates} already known (replay), cloud checkpoint {CloudSequence}")]
     private static partial void LogPushed(ILogger logger, long firstSequence, long lastSequence, int accepted, int duplicates, long cloudSequence);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Cloud catalog revision {Revision}: {Outcome}")]
+    private static partial void LogCatalogReceived(ILogger logger, long revision, CatalogOutcome outcome);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "Cloud catalog refused, the catalog in service is kept: {Reason}")]
+    private static partial void LogCatalogRejected(ILogger logger, string reason);
 
     [LoggerMessage(Level = LogLevel.Error, Message = "Unexpected cloud sync error")]
     private static partial void LogUnexpected(ILogger logger, Exception exception);

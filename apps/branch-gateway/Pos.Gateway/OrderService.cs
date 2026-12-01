@@ -48,7 +48,7 @@ public sealed partial class OrderService(GatewayStore store, PrintQueue printQue
     public const int MaxAddQuantity = 99;
     private static readonly TimeSpan SubmittedVisibleFor = TimeSpan.FromHours(24);
 
-    private readonly Lock _writer = new();
+    private Lock _writer => store.WriteLock; // shared with cloud catalog application (doc 19)
 
     /// <summary>Called after a submission committed print jobs (wakes the print worker).</summary>
     public Action? PrintJobsCreated { get; set; }
@@ -105,7 +105,9 @@ public sealed partial class OrderService(GatewayStore store, PrintQueue printQue
         {
             var id = Guid.NewGuid().ToString("D");
             var number = Convert.ToInt32(GatewayStore.Scalar(connection, tx, "SELECT COALESCE(MAX(number), 0) + 1 FROM shared_orders;"), CultureInfo.InvariantCulture);
-            var currency = GatewayStore.Scalar(connection, tx, "SELECT currency FROM products ORDER BY sort_order LIMIT 1;") as string ?? "TND";
+            var currency = GatewayStore.Scalar(connection, tx, """
+                SELECT COALESCE((SELECT currency FROM catalog_state WHERE id = 1 AND mode = 'cloud'), (SELECT currency FROM products ORDER BY sort_order LIMIT 1));
+                """) as string ?? "TND";
             using var insert = GatewayStore.Command(connection, tx, """
                 INSERT INTO shared_orders (id, branch_id, number, label, status, version, currency, created_by, created_at, updated_by, updated_at)
                 VALUES ($id, $branch, $number, $label, 'open', 1, $currency, $terminal, $now, $terminal, $now);

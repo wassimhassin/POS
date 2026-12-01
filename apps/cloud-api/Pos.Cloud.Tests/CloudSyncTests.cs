@@ -264,7 +264,10 @@ public sealed class CloudSyncTests : IAsyncLifetime
         // Back to the Phase 1.3 schema (no outbox), as an already-deployed gateway would be.
         await branch.Gateway.KillAsync();
         branch.ExecuteGatewaySql("DROP TABLE recovery_state; DROP TABLE recovery_quarantine; DROP TABLE backup_config; DROP TABLE backup_runs; " +
-            "DROP TABLE sync_outbox; DROP TABLE cloud_link; DROP TABLE sync_state; DELETE FROM gateway_schema WHERE version IN (2, 3, 4);");
+            "DROP TABLE sync_outbox; DROP TABLE cloud_link; DROP TABLE sync_state; " +
+            "DROP TRIGGER products_cloud_managed_insert; DROP TRIGGER products_cloud_managed_update; DROP TRIGGER products_cloud_managed_delete; " +
+            "DROP TABLE catalog_state; DROP TABLE catalog_categories; DROP TABLE catalog_history; DROP TABLE catalog_write_guard; " +
+            "DELETE FROM gateway_schema WHERE version >= 2;");
         await branch.Gateway.StartAsync();
         await a.WaitConnectedAsync();
 

@@ -102,7 +102,7 @@ public sealed class CatalogService(CloudDb db, TimeProvider time)
     public const int MaxProducts = SyncLimits.MaxProductsPerBusiness;
     public const int MaxDescriptionLength = 500;
     public const int MaxSkuLength = 64;
-    public const long MaxPriceMinor = 1_000_000_000_000;
+    public const long MaxPriceMinor = Pos.Sync.CatalogSnapshots.MaxPriceMinor; // = the order-line limit of the sync protocol (doc 19)
     public const int DefaultPageSize = 200;
     public const int MaxPageSize = 500;
 

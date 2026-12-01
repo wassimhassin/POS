@@ -27,8 +27,9 @@ using Pos.Gateway;
 //   Pos.Gateway cloud-relink --url https://<cloud> --code <one-time code> [--pin <sha256>]   new gateway credential
 //   Pos.Gateway status
 //   Pos.Gateway cloud-link --url https://<cloud> --code <one-time code> [--pin <cloud certificate SHA-256>]
+//   Pos.Gateway catalog-adopt                        switch to the business catalog received from the cloud (doc 19)
 //
-//   run also accepts: --sync-batch <1..100> --sync-max-backoff <seconds> --sync-timeout <seconds>
+//   run also accepts: --sync-batch <1..100> --sync-max-backoff <seconds> --sync-timeout <seconds> --catalog-poll <seconds>
 //
 // Every command accepts --data-dir <dir> (default: POS_GATEWAY_DATA_DIR, else %LOCALAPPDATA%\PosSaaS\Gateway).
 
@@ -245,6 +246,17 @@ try
                 Console.WriteLine($"Erreur ({sync.ConsecutiveFailures} échecs consécutifs{(sync.BlockedSequence is { } b ? $", bloquée à la séquence {b}" : "")}) : {sync.LastError}");
             }
 
+            var catalog = store.GetCatalogStatus();
+            Console.WriteLine(catalog.Mode == CatalogModes.Cloud
+                ? $"Catalogue : géré par le cloud, révision {catalog.Revision} appliquée le {catalog.AppliedAt}, {catalog.ActiveProducts} produits actifs ({catalog.Currency})."
+                : $"Catalogue : local ({catalog.ActiveProducts} produits actifs)." + (catalog.StagedRevision is { } staged
+                    ? $" Catalogue du cloud révision {staged} reçu le {catalog.StagedAt} : « catalog-adopt » pour l'utiliser" + (catalog.AdoptRequestedAt is null ? "." : " (adoption demandée).")
+                    : ""));
+            if (catalog.LastError is not null)
+            {
+                Console.WriteLine($"Catalogue — dernière vérification {catalog.LastCheckAt} : {catalog.LastError}");
+            }
+
             var recovery = store.GetRecoveryState();
             Console.WriteLine(recovery.IsNormal
                 ? "Récupération : aucune (service normal)."
@@ -267,6 +279,12 @@ try
                 Console.WriteLine($"DERNIÈRE SAUVEGARDE EN ÉCHEC : {lastFailed.StartedAt} — {lastFailed.Error}");
             }
 
+            return 0;
+
+        case "catalog-adopt":
+            var adopt = store.RequestCatalogAdoption();
+            Console.WriteLine($"Adoption demandée : catalogue du cloud révision {adopt.Revision} ({adopt.Products.Count(p => !p.Archived)} produits actifs). " +
+                "La passerelle en cours d'exécution l'applique (les produits locaux sont archivés, jamais supprimés). Vérifiez avec « status ».");
             return 0;
 
         case "cloud-link":
@@ -359,8 +377,17 @@ static async Task<int> RunAsync(GatewayStore store, Cli options, string dataDir,
         BatchSize = Math.Clamp(int.Parse(options.One("sync-batch") ?? "100", CultureInfo.InvariantCulture), 1, Pos.Sync.SyncProtocol.MaxBatchEvents),
         MaxBackoff = TimeSpan.FromSeconds(Math.Clamp(double.Parse(options.One("sync-max-backoff") ?? "60", CultureInfo.InvariantCulture), 1, 3600)),
         RequestTimeout = TimeSpan.FromSeconds(Math.Clamp(double.Parse(options.One("sync-timeout") ?? "30", CultureInfo.InvariantCulture), 1, 300)),
+        CatalogPoll = TimeSpan.FromSeconds(Math.Clamp(double.Parse(options.One("catalog-poll") ?? "30", CultureInfo.InvariantCulture), 1, 3600)),
     };
     var syncWorker = new CloudSyncWorker(store, syncOptions, loggerFactory.CreateLogger<CloudSyncWorker>());
+#if DEBUG
+    store.CatalogFault = Environment.GetEnvironmentVariable("POS_GATEWAY_FAULT_CATALOG_APPLY");
+    syncWorker.CatalogFault = Environment.GetEnvironmentVariable("POS_GATEWAY_FAULT_CATALOG");
+    if (store.CatalogFault is not null || syncWorker.CatalogFault is not null)
+    {
+        log.LogWarning("Fault injection armed: catalog {ApplyFault} {ReceiveFault}", store.CatalogFault, syncWorker.CatalogFault);
+    }
+#endif
     builder.Services.AddHostedService(_ => syncWorker);
 
     var orders = new OrderService(store, printQueue, loggerFactory.CreateLogger<OrderService>())
@@ -403,6 +430,8 @@ static async Task<int> RunAsync(GatewayStore store, Cli options, string dataDir,
     });
 
     var app = builder.Build();
+    var broadcaster = app.Services.GetRequiredService<Broadcaster>();
+    syncWorker.CatalogApplied = broadcaster.CatalogChanged;
     app.Use(async (http, next) =>
     {
         if (!GatewayApi.IsLocalNetwork(http.Connection.RemoteIpAddress))

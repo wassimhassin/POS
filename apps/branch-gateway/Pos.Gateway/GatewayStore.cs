@@ -211,6 +211,78 @@ public sealed partial class GatewayStore
         """
         ALTER TABLE cloud_link ADD COLUMN pending_private_key BLOB NULL;
         """,
+        // 5 — Phase 2.2B: cloud-managed catalog (doc 19). Existing products are kept as they are ('local', column added by POS
+        // schema v4); the cloud catalog is staged first and only replaces the local one after an explicit « catalog-adopt »
+        // (the old one is archived, never deleted). In 'cloud' mode, triggers refuse any product change that is not a
+        // snapshot being applied. Idempotent (an upgraded pre-1.4 database replays migrations 2…).
+        """
+        CREATE TABLE IF NOT EXISTS catalog_state (
+            id                 INTEGER NOT NULL PRIMARY KEY CHECK (id = 1),
+            mode               TEXT    NOT NULL CHECK (mode IN ('local', 'cloud')),
+            business_id        TEXT    NULL,
+            revision           INTEGER NULL CHECK (revision >= 0),
+            content_hash       TEXT    NULL,
+            currency           TEXT    NULL,
+            applied_at         TEXT    NULL,
+            adopted_at         TEXT    NULL,
+            staged_revision    INTEGER NULL,
+            staged_snapshot    TEXT    NULL,
+            staged_at          TEXT    NULL,
+            adopt_requested_at TEXT    NULL,
+            last_check_at      TEXT    NULL,
+            last_error         TEXT    NULL,
+            CHECK (mode = 'local' OR (business_id IS NOT NULL AND revision IS NOT NULL AND content_hash IS NOT NULL)),
+            CHECK ((staged_revision IS NULL) = (staged_snapshot IS NULL))
+        );
+
+        INSERT OR IGNORE INTO catalog_state (id, mode) VALUES (1, 'local');
+
+        -- Mirror of the cloud categories (display order, archive state).
+        CREATE TABLE IF NOT EXISTS catalog_categories (
+            id         TEXT    NOT NULL PRIMARY KEY,
+            name       TEXT    NOT NULL,
+            sort_order INTEGER NOT NULL,
+            archived   INTEGER NOT NULL CHECK (archived IN (0, 1))
+        );
+
+        -- Append-only trail: every applied revision, and at adoption the complete previous local catalog (JSON).
+        CREATE TABLE IF NOT EXISTS catalog_history (
+            id           INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+            kind         TEXT    NOT NULL CHECK (kind IN ('adopted', 'applied')),
+            revision     INTEGER NOT NULL,
+            content_hash TEXT    NOT NULL,
+            products     INTEGER NOT NULL,
+            previous     TEXT    NULL,
+            created_at   TEXT    NOT NULL
+        );
+
+        -- Holds a row only inside the transaction that applies a cloud snapshot (never committed).
+        CREATE TABLE IF NOT EXISTS catalog_write_guard (token INTEGER NOT NULL);
+
+        CREATE TRIGGER IF NOT EXISTS products_cloud_managed_insert BEFORE INSERT ON products
+        WHEN (SELECT mode FROM catalog_state WHERE id = 1) = 'cloud' AND NOT EXISTS (SELECT 1 FROM catalog_write_guard)
+        BEGIN SELECT RAISE(ABORT, 'catalog_cloud_managed'); END;
+
+        CREATE TRIGGER IF NOT EXISTS products_cloud_managed_update BEFORE UPDATE ON products
+        WHEN (SELECT mode FROM catalog_state WHERE id = 1) = 'cloud' AND NOT EXISTS (SELECT 1 FROM catalog_write_guard)
+        BEGIN SELECT RAISE(ABORT, 'catalog_cloud_managed'); END;
+
+        CREATE TRIGGER IF NOT EXISTS products_cloud_managed_delete BEFORE DELETE ON products
+        WHEN (SELECT mode FROM catalog_state WHERE id = 1) = 'cloud'
+        BEGIN SELECT RAISE(ABORT, 'catalog_cloud_managed'); END;
+
+        CREATE TRIGGER IF NOT EXISTS catalog_categories_cloud_managed_insert BEFORE INSERT ON catalog_categories
+        WHEN NOT EXISTS (SELECT 1 FROM catalog_write_guard)
+        BEGIN SELECT RAISE(ABORT, 'catalog_cloud_managed'); END;
+
+        CREATE TRIGGER IF NOT EXISTS catalog_categories_cloud_managed_update BEFORE UPDATE ON catalog_categories
+        WHEN NOT EXISTS (SELECT 1 FROM catalog_write_guard)
+        BEGIN SELECT RAISE(ABORT, 'catalog_cloud_managed'); END;
+
+        CREATE TRIGGER IF NOT EXISTS catalog_categories_cloud_managed_delete BEFORE DELETE ON catalog_categories
+        WHEN NOT EXISTS (SELECT 1 FROM catalog_write_guard)
+        BEGIN SELECT RAISE(ABORT, 'catalog_cloud_managed'); END;
+        """,
     ];
 
     private const string CodeAlphabet = "ABCDEFGHJKMNPQRSTVWXYZ23456789"; // no I/L/O/U/0/1 look-alikes

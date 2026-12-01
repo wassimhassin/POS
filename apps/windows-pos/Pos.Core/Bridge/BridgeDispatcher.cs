@@ -53,7 +53,7 @@ public sealed partial class BridgeDispatcher
             ["products.list"] = p =>
             {
                 Read<EmptyPayload>(p);
-                return products.ListActive();
+                return products.ListActive(); // Phase 2.2B: holds the cloud-managed catalog once the gateway sent it
             },
             ["draft.load"] = p =>
             {
@@ -95,6 +95,12 @@ public sealed partial class BridgeDispatcher
             ["routing.update"] = p =>
             {
                 var req = Read<RoutingUpdatePayload>(p);
+                if (gateway?.Catalog is { Source: CatalogSources.Cloud })
+                {
+                    throw new BridgeException("catalog_cloud_managed",
+                        "Le catalogue de cette succursale est géré depuis le tableau de bord (destination Cuisine, Bar ou Comptoir du produit).");
+                }
+
                 printing.SetProductStation(req.ProductId, req.StationId);
                 return new { };
             },
