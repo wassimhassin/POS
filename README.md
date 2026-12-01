@@ -395,3 +395,18 @@ See [docs/16-CLOUD-STRUCTURE-MANAGEMENT.md](docs/16-CLOUD-STRUCTURE-MANAGEMENT.m
   non-superuser BYPASSRLS platform role (doc 17 §5).
 
 See [docs/17-LIFECYCLE-INTEGRITY-CI.md](docs/17-LIFECYCLE-INTEGRITY-CI.md).
+
+## Cloud catalog (Phase 2.2A, backend only)
+
+- **Per-business catalog:** categories and products under `/v1/organizations/{org}/businesses/{id}/catalog`. Each
+  product has a price in minor units, a preparation destination (`cuisine`, `bar`, `comptoir`), and an optional SKU
+  and description. Changes are versioned, archived and restored, and audited.
+- **Business currency** is configured explicitly (`PUT …/businesses/{id}/currency`, or at creation; TND has 3
+  decimals). It cannot change once products use it, which the database enforces.
+- **Permissions:** `catalog.read` (every role) and `catalog.manage` (owners, admins, business-level managers).
+- **Integrity:** case-insensitive uniqueness and constraints in PostgreSQL, RLS on the new tables. Past sales keep
+  their prices.
+- **Cloud-only for now:** tills keep their local catalog until Phase 2.2B synchronizes it.
+- **Deployment:** `migrate`, then re-run the runtime grants (doc 15 §5).
+
+See [docs/18-CLOUD-CATALOG.md](docs/18-CLOUD-CATALOG.md).

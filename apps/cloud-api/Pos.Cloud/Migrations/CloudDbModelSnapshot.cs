@@ -426,6 +426,12 @@ namespace Pos.Cloud.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
 
+                    b.Property<string>("Currency")
+                        .HasMaxLength(3)
+                        .HasColumnType("character(3)")
+                        .HasColumnName("currency")
+                        .IsFixedLength();
+
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasMaxLength(120)
@@ -454,7 +460,153 @@ namespace Pos.Cloud.Migrations
                         .IsUnique()
                         .HasDatabaseName("ix_businesses_organization_id_name");
 
-                    b.ToTable("businesses");
+                    b.ToTable("businesses", t =>
+                        {
+                            t.HasCheckConstraint("ck_businesses_currency", "currency IS NULL OR currency ~ '^[A-Z]{3}$'");
+                        });
+                });
+
+            modelBuilder.Entity("Pos.Cloud.CatalogCategory", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset?>("ArchivedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("archived_at");
+
+                    b.Property<Guid>("BusinessId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("business_id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)")
+                        .HasColumnName("name");
+
+                    b.Property<Guid>("OrganizationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("organization_id");
+
+                    b.Property<int>("SortOrder")
+                        .HasColumnType("integer")
+                        .HasColumnName("sort_order");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<int>("Version")
+                        .HasColumnType("integer")
+                        .HasColumnName("version");
+
+                    b.HasKey("Id")
+                        .HasName("pk_catalog_categories");
+
+                    b.HasAlternateKey("OrganizationId", "BusinessId", "Id")
+                        .HasName("ak_catalog_categories_organization_id_business_id_id");
+
+                    b.ToTable("catalog_categories", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_catalog_categories_sort", "sort_order >= 0");
+                        });
+                });
+
+            modelBuilder.Entity("Pos.Cloud.CatalogProduct", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset?>("ArchivedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("archived_at");
+
+                    b.Property<Guid>("BusinessId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("business_id");
+
+                    b.Property<Guid>("CategoryId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("category_id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("Currency")
+                        .IsRequired()
+                        .HasMaxLength(3)
+                        .HasColumnType("character(3)")
+                        .HasColumnName("currency")
+                        .IsFixedLength();
+
+                    b.Property<string>("Description")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("description");
+
+                    b.Property<string>("Destination")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("destination");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)")
+                        .HasColumnName("name");
+
+                    b.Property<Guid>("OrganizationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("organization_id");
+
+                    b.Property<long>("PriceMinor")
+                        .HasColumnType("bigint")
+                        .HasColumnName("price_minor");
+
+                    b.Property<string>("Sku")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("sku");
+
+                    b.Property<int>("SortOrder")
+                        .HasColumnType("integer")
+                        .HasColumnName("sort_order");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<int>("Version")
+                        .HasColumnType("integer")
+                        .HasColumnName("version");
+
+                    b.HasKey("Id")
+                        .HasName("pk_catalog_products");
+
+                    b.HasIndex("OrganizationId", "BusinessId", "CategoryId")
+                        .HasDatabaseName("ix_catalog_products_organization_id_business_id_category_id");
+
+                    b.ToTable("catalog_products", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_catalog_products_currency", "currency ~ '^[A-Z]{3}$'");
+
+                            t.HasCheckConstraint("ck_catalog_products_destination", "destination IN ('cuisine', 'bar', 'comptoir')");
+
+                            t.HasCheckConstraint("ck_catalog_products_price", "price_minor >= 0 AND price_minor <= 1000000000000");
+
+                            t.HasCheckConstraint("ck_catalog_products_sort", "sort_order >= 0");
+                        });
                 });
 
             modelBuilder.Entity("Pos.Cloud.GatewayCredential", b =>
@@ -1328,6 +1480,28 @@ namespace Pos.Cloud.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_businesses_organizations_organization_id");
+                });
+
+            modelBuilder.Entity("Pos.Cloud.CatalogCategory", b =>
+                {
+                    b.HasOne("Pos.Cloud.Business", null)
+                        .WithMany()
+                        .HasForeignKey("OrganizationId", "BusinessId")
+                        .HasPrincipalKey("OrganizationId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_catalog_categories_businesses_organization_id_business_id");
+                });
+
+            modelBuilder.Entity("Pos.Cloud.CatalogProduct", b =>
+                {
+                    b.HasOne("Pos.Cloud.CatalogCategory", null)
+                        .WithMany()
+                        .HasForeignKey("OrganizationId", "BusinessId", "CategoryId")
+                        .HasPrincipalKey("OrganizationId", "BusinessId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_catalog_products_catalog_categories_organization_id_busines~");
                 });
 
             modelBuilder.Entity("Pos.Cloud.GatewayCredential", b =>

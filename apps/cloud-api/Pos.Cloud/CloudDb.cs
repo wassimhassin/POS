@@ -27,6 +27,13 @@ public sealed class Business
 {
     public Guid OrganizationId { get; set; }
     public Guid Id { get; set; }
+
+    /// <summary>
+    /// The business's currency (ISO 4217, doc 18): catalog prices are in its minor units. Null until configured.
+    /// The database refuses to change it while a catalog product references it (composite foreign key).
+    /// </summary>
+    public string? Currency { get; set; }
+
     public string Name { get; set; } = "";
     public DateTimeOffset CreatedAt { get; set; }
 
@@ -157,6 +164,43 @@ public sealed class BranchOrderLine
     public string? StationId { get; set; }
 }
 
+/// <summary>A category of a business's catalog (doc 18). Archived categories keep their name reserved.</summary>
+public sealed class CatalogCategory
+{
+    public Guid OrganizationId { get; set; }
+    public Guid BusinessId { get; set; }
+    public Guid Id { get; set; }
+    public string Name { get; set; } = "";
+    public int SortOrder { get; set; }
+    public int Version { get; set; } = 1;
+    public DateTimeOffset CreatedAt { get; set; }
+    public DateTimeOffset? UpdatedAt { get; set; }
+    public DateTimeOffset? ArchivedAt { get; set; }
+}
+
+/// <summary>
+/// A product of a business's catalog (doc 18): price in minor units of the business currency, preparation destination.
+/// Sales keep their own prices: editing a product never changes recorded orders.
+/// </summary>
+public sealed class CatalogProduct
+{
+    public Guid OrganizationId { get; set; }
+    public Guid BusinessId { get; set; }
+    public Guid Id { get; set; }
+    public Guid CategoryId { get; set; }
+    public string Name { get; set; } = "";
+    public string? Description { get; set; }
+    public string? Sku { get; set; }
+    public long PriceMinor { get; set; }
+    public string Currency { get; set; } = "";
+    public string Destination { get; set; } = "";
+    public int SortOrder { get; set; }
+    public int Version { get; set; } = 1;
+    public DateTimeOffset CreatedAt { get; set; }
+    public DateTimeOffset? UpdatedAt { get; set; }
+    public DateTimeOffset? ArchivedAt { get; set; }
+}
+
 /// <summary>Branch catalog as published by its gateway (one-way, reporting only; no cloud → branch catalog sync).</summary>
 public sealed class BranchProduct
 {
@@ -199,6 +243,8 @@ public sealed class CloudDb(DbContextOptions<CloudDb> options) : IdentityUserCon
     public DbSet<BranchOrder> Orders => Set<BranchOrder>();
     public DbSet<BranchOrderLine> OrderLines => Set<BranchOrderLine>();
     public DbSet<BranchProduct> BranchProducts => Set<BranchProduct>();
+    public DbSet<CatalogCategory> CatalogCategories => Set<CatalogCategory>();
+    public DbSet<CatalogProduct> CatalogProducts => Set<CatalogProduct>();
     public DbSet<ReportKey> ReportKeys => Set<ReportKey>();
     public DbSet<UserSession> UserSessions => Set<UserSession>();
     public DbSet<AuthToken> AuthTokens => Set<AuthToken>();
@@ -224,7 +270,46 @@ public sealed class CloudDb(DbContextOptions<CloudDb> options) : IdentityUserCon
             e.HasAlternateKey(x => new { x.OrganizationId, x.Id });
             e.Property(x => x.Name).HasMaxLength(120);
             e.HasIndex(x => new { x.OrganizationId, x.Name }).IsUnique();
+            e.Property(x => x.Currency).HasMaxLength(3).IsFixedLength();
+            e.ToTable(t => t.HasCheckConstraint("ck_businesses_currency", "currency IS NULL OR currency ~ '^[A-Z]{3}$'"));
             e.HasOne<Organization>().WithMany().HasForeignKey(x => x.OrganizationId).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        // Catalog (doc 18): every key carries the organization and the business, so a row can only reference rows of
+        // the same tenant and business. Case-insensitive name/SKU uniqueness and the currency link are added in SQL by
+        // the migration (expression and partial indexes, a foreign key on a nullable column).
+        builder.Entity<CatalogCategory>(e =>
+        {
+            e.ToTable("catalog_categories", t => t.HasCheckConstraint("ck_catalog_categories_sort", "sort_order >= 0"));
+            e.HasKey(x => x.Id);
+            e.HasAlternateKey(x => new { x.OrganizationId, x.BusinessId, x.Id });
+            e.Property(x => x.Name).HasMaxLength(120);
+            e.HasOne<Business>().WithMany()
+                .HasForeignKey(x => new { x.OrganizationId, x.BusinessId })
+                .HasPrincipalKey(x => new { x.OrganizationId, x.Id })
+                .OnDelete(DeleteBehavior.Restrict);
+        });
+
+        builder.Entity<CatalogProduct>(e =>
+        {
+            e.ToTable("catalog_products", t =>
+            {
+                t.HasCheckConstraint("ck_catalog_products_price", "price_minor >= 0 AND price_minor <= 1000000000000");
+                t.HasCheckConstraint("ck_catalog_products_destination", "destination IN ('cuisine', 'bar', 'comptoir')");
+                t.HasCheckConstraint("ck_catalog_products_currency", "currency ~ '^[A-Z]{3}$'");
+                t.HasCheckConstraint("ck_catalog_products_sort", "sort_order >= 0");
+            });
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Name).HasMaxLength(120);
+            e.Property(x => x.Description).HasMaxLength(500);
+            e.Property(x => x.Sku).HasMaxLength(64);
+            e.Property(x => x.Currency).HasMaxLength(3).IsFixedLength();
+            e.Property(x => x.Destination).HasMaxLength(16);
+            e.HasIndex(x => new { x.OrganizationId, x.BusinessId, x.CategoryId });
+            e.HasOne<CatalogCategory>().WithMany()
+                .HasForeignKey(x => new { x.OrganizationId, x.BusinessId, x.CategoryId })
+                .HasPrincipalKey(x => new { x.OrganizationId, x.BusinessId, x.Id })
+                .OnDelete(DeleteBehavior.Restrict);
         });
 
         builder.Entity<Branch>(e =>

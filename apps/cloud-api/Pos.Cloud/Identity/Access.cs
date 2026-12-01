@@ -35,7 +35,13 @@ public static class Permissions
     /// <summary>Archive and restore branches (doc 17).</summary>
     public const string BranchesArchive = "branches.archive";
 
-    public static readonly IReadOnlyList<string> All = [OrganizationRead, MembersRead, MembersInvite, MembersManage, OrganizationManage, BusinessesManage, BranchesManage, BusinessesArchive, BranchesArchive];
+    /// <summary>Read the catalog (categories, products) of a business within one's scope (doc 18).</summary>
+    public const string CatalogRead = "catalog.read";
+
+    /// <summary>Create, edit, archive and restore catalog categories and products of a business one's scope covers (doc 18).</summary>
+    public const string CatalogManage = "catalog.manage";
+
+    public static readonly IReadOnlyList<string> All = [OrganizationRead, MembersRead, MembersInvite, MembersManage, OrganizationManage, BusinessesManage, BranchesManage, BusinessesArchive, BranchesArchive, CatalogRead, CatalogManage];
 }
 
 /// <summary>Roles, ranked. A role can only be granted, changed or revoked by a strictly higher role, except by owners.</summary>
@@ -54,8 +60,8 @@ public static class MembershipRoles
     {
         [Owner] = (4, [.. Identity.Permissions.All]),
         [Admin] = (3, [.. Identity.Permissions.All.Where(p => p != Identity.Permissions.OrganizationManage)]),
-        [Manager] = (2, [Identity.Permissions.OrganizationRead, Identity.Permissions.MembersRead, Identity.Permissions.BranchesManage]),
-        [Viewer] = (1, [Identity.Permissions.OrganizationRead]),
+        [Manager] = (2, [Identity.Permissions.OrganizationRead, Identity.Permissions.MembersRead, Identity.Permissions.BranchesManage, Identity.Permissions.CatalogRead, Identity.Permissions.CatalogManage]),
+        [Viewer] = (1, [Identity.Permissions.OrganizationRead, Identity.Permissions.CatalogRead]),
     };
 
     public static bool IsKnown(string? role) => role is not null && s_roles.ContainsKey(role);

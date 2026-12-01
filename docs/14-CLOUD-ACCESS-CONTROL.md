@@ -37,13 +37,14 @@ Migration `CloudAccessControl` is additive. Existing owner memberships become or
 | `members.manage` | Change the role and scope of, or revoke, members below one's own role, inside one's scope |
 | `organization.manage`, `businesses.manage`, `branches.manage` | Structure management (Phase 2.1F, [doc 16](16-CLOUD-STRUCTURE-MANAGEMENT.md)) |
 | `businesses.archive`, `branches.archive` | Archive and restore (Phase 2.1G, [doc 17](17-LIFECYCLE-INTEGRITY-CI.md)) |
+| `catalog.read`, `catalog.manage` | Business catalog (Phase 2.2A, [doc 18](18-CLOUD-CATALOG.md)); manage needs a scope covering the whole business |
 
 | Role | Rank | Permissions | Allowed scope |
 |---|---|---|---|
 | Owner | 4 | all | organization |
 | Admin | 3 | all except `organization.manage` (archive permissions included) | organization |
-| Manager | 2 | `organization.read`, `members.read`, `branches.manage` | organization, business or branch |
-| Viewer | 1 | `organization.read` | organization, business or branch |
+| Manager | 2 | `organization.read`, `members.read`, `branches.manage`, `catalog.read`, `catalog.manage` | organization, business or branch |
+| Viewer | 1 | `organization.read`, `catalog.read` | organization, business or branch |
 
 Permission codes are stable data (API responses, audit details). Later phases add codes (catalog, staff, reports…) and
 map them to roles here. The offline staff permissions delivered to gateways (doc 10, ADR-006) are a separate model.

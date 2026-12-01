@@ -13,7 +13,7 @@ using Pos.Sync;
 //
 //   Pos.Cloud migrate                                                   (POS_CLOUD_MIGRATION_DB: schema owner)
 //   Pos.Cloud org-create      --name <name> [--id <guid>]
-//   Pos.Cloud business-create --org <guid> --name <name> [--id <guid>]
+//   Pos.Cloud business-create --org <guid> --name <name> [--id <guid>] [--currency TND|EUR|…]
 //   Pos.Cloud branch-create   --business <guid> --name <name> [--id <existing gateway branch id>]
 //   Pos.Cloud gateway-code    --branch <guid> [--minutes 15] [--replace] one-time gateway provisioning code; --replace
 //                                                                       revokes the branch's active gateway on use
@@ -90,7 +90,17 @@ try
                 throw new CliException("Ce nom d'entreprise est déjà utilisé dans cette organisation (sans tenir compte de la casse).");
             }
 
-            var business = new Business { OrganizationId = organizationId, Id = options.Id("id") ?? Guid.NewGuid(), Name = businessName, CreatedAt = DateTimeOffset.UtcNow };
+            string? currency;
+            try
+            {
+                currency = options.One("currency") is { } code ? Pos.Cloud.Catalog.Currencies.Valid(code) : null;
+            }
+            catch (CloudException ex)
+            {
+                throw new CliException(ex.Message);
+            }
+
+            var business = new Business { OrganizationId = organizationId, Id = options.Id("id") ?? Guid.NewGuid(), Name = businessName, Currency = currency, CreatedAt = DateTimeOffset.UtcNow };
             db.Businesses.Add(business);
             Cli.Audit(db, PlatformEvents.BusinessCreated, organizationId, $"business={business.Id:D}");
             await db.SaveChangesAsync();

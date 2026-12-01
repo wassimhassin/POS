@@ -72,7 +72,7 @@ internal static class CloudHost
         builder.Services.AddScoped<OrganizationAccess>();
         builder.Services.AddScoped<MembershipService>();
         builder.Services.AddScoped<StructureService>();
-        builder.Services.AddScoped<StructureService>();
+        builder.Services.AddScoped<Catalog.CatalogService>();
         builder.Services.AddIdentityCore<CloudUser>(o =>
             {
                 // Length over composition rules (NIST SP 800-63B); upper bound in AuthService (hashing cost).

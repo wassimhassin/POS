@@ -57,6 +57,9 @@ public sealed partial class UserClient : IDisposable
     public Task<HttpResponseMessage> PatchAsync(string path, object body) =>
         Http.SendAsync(new HttpRequestMessage(HttpMethod.Patch, path) { Content = JsonContent.Create(body, body.GetType(), options: SyncProtocol.Json) });
 
+    public Task<HttpResponseMessage> PutAsync(string path, object body) =>
+        Http.SendAsync(new HttpRequestMessage(HttpMethod.Put, path) { Content = JsonContent.Create(body, body.GetType(), options: SyncProtocol.Json) });
+
     public Task<HttpResponseMessage> GetAsync(string path) => Http.GetAsync(path);
 
     public Task<HttpResponseMessage> DeleteAsync(string path) => Http.DeleteAsync(path);

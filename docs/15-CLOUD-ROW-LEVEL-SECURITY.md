@@ -14,7 +14,7 @@ Decisions: ADR-027…030.
 
 | Class | Tables | Protection |
 |---|---|---|
-| **Organization-owned** | `organizations` (by `id`), `businesses`, `branches`, `gateway_credentials`, `provisioning_codes`, `branch_sync_states`, `sync_events`, `orders`, `branch_products`, `report_keys`, `organization_memberships`, `membership_invitations` | Policy `tenant_isolation`: `organization_id = app_current_organization()` for both USING and WITH CHECK |
+| **Organization-owned** | `organizations` (by `id`), `businesses`, `branches`, `gateway_credentials`, `provisioning_codes`, `branch_sync_states`, `sync_events`, `orders`, `branch_products`, `report_keys`, `organization_memberships`, `membership_invitations`, `catalog_categories`, `catalog_products` (2.2A, doc 18) | Policy `tenant_isolation`: `organization_id = app_current_organization()` for both USING and WITH CHECK |
 | Organization-owned through a parent | `order_lines` (keyed by branch + order) | `tenant_isolation`: the line's order must be visible (and `orders` is itself filtered) |
 | Security log | `auth_audit_events` | `tenant_audit_read` (SELECT) and `tenant_audit_append` (INSERT): account rows (no organization) or rows of the current tenant. There is no UPDATE/DELETE policy, so the log is append-only, as its grants already are |
 | Account-level (not tenant data) | `users`, `user_claims`, `user_logins`, `user_tokens`, `user_sessions`, `auth_tokens`, `user_mfa`, `user_recovery_codes` | No RLS. They are reached only by the session's user id (doc 12) |

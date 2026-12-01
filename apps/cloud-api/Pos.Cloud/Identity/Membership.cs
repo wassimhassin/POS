@@ -537,6 +537,7 @@ public static class MembershipApi
             .ProducesErrors(403, 404);
 
         StructureApi.Map(organization);
+        Catalog.CatalogApi.Map(organization);
 
         organization.MapGet("/access", (HttpContext h) => MembershipService.Access(Member(h)))
             .RequirePermission(Permissions.OrganizationRead)
