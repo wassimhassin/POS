@@ -399,7 +399,13 @@ static async Task<int> RunAsync(Cli options, ILoggerFactory loggerFactory, ILogg
     CloudFaults.Configure(Environment.GetEnvironmentVariable("POS_CLOUD_FAULT"), log);
 #endif
 
-    CloudHost.UsePipeline(app, exposeOpenApi: settings.OpenApi);
+    // Phase 2.2C: the Owner Dashboard build, if present (POS_CLOUD_DASHBOARD_DIR, default: "dashboard" next to the executable).
+    var dashboardDir = Environment.GetEnvironmentVariable("POS_CLOUD_DASHBOARD_DIR") ?? Path.Combine(AppContext.BaseDirectory, "dashboard");
+    if (CloudHost.UsePipeline(app, exposeOpenApi: settings.OpenApi, dashboardDir))
+    {
+        log.LogInformation("Owner Dashboard served under {DashboardPath} from {DashboardDir}", CloudHost.DashboardPath, Path.GetFullPath(dashboardDir));
+    }
+
     app.Lifetime.ApplicationStarted.Register(() => log.LogInformation("Cloud API listening on https://{ListenEndpoint}", settings.Listen));
     await app.RunAsync();
     return 0;

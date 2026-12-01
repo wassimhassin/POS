@@ -175,6 +175,30 @@ public sealed partial class BridgeDispatcher
                 var req = Read<SharedSubmitPayload>(p);
                 return await Gateway().SubmitAsync(req.OperationId, req.OrderId, req.ExpectedVersion).ConfigureAwait(false);
             },
+            ["shared.cancel"] = async p =>
+            {
+                var req = Read<SharedCancelPayload>(p);
+                return await Gateway().CancelOrderAsync(req.OperationId, req.OrderId, req.ExpectedVersion, req.Reason, req.ApprovalToken).ConfigureAwait(false);
+            },
+
+            // --- Phase 2.2C: staff PIN on the gateway. PINs pass through and are never logged (payloads are not logged). ---
+            ["operator.login"] = async p =>
+            {
+                var req = Read<PinPayload>(p);
+                await Gateway().LoginOperatorAsync(req.Pin).ConfigureAwait(false);
+                return Gateway().Snapshot();
+            },
+            ["operator.lock"] = async p =>
+            {
+                var req = Read<OperatorLockPayload>(p);
+                await Gateway().LockOperatorAsync(req.Reason).ConfigureAwait(false);
+                return Gateway().Snapshot();
+            },
+            ["operator.authorize"] = async p =>
+            {
+                var req = Read<AuthorizePayload>(p);
+                return await Gateway().AuthorizeAsync(req.Pin, req.Action, req.OrderId).ConfigureAwait(false);
+            },
         };
 
         GatewayClient Gateway() =>
@@ -363,6 +387,14 @@ public sealed partial class BridgeDispatcher
     private sealed record SharedSetQuantityPayload(string OperationId, string OrderId, string ProductId, int Quantity, long ExpectedVersion);
 
     private sealed record SharedSubmitPayload(string OperationId, string OrderId, long ExpectedVersion);
+
+    private sealed record SharedCancelPayload(string OperationId, string OrderId, long ExpectedVersion, string Reason, string? ApprovalToken);
+
+    private sealed record PinPayload(string Pin);
+
+    private sealed record OperatorLockPayload(string Reason);
+
+    private sealed record AuthorizePayload(string Pin, string Action, string? OrderId);
 }
 
 public sealed class BridgeException : Exception

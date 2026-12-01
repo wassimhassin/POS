@@ -66,6 +66,9 @@ public static class SyncEventTypes
     public const string SetQuantity = "set_quantity";
     public const string Submit = "submit";
 
+    /// <summary>Phase 2.2C: an order cancelled with a reason (status <c>cancelled</c>), possibly approved by a manager PIN.</summary>
+    public const string CancelOrder = "cancel_order";
+
     /// <summary>Snapshot of an order that existed before the outbox was introduced (migration backfill).</summary>
     public const string OrderImported = "order_imported";
 
@@ -74,15 +77,31 @@ public static class SyncEventTypes
 
     public static readonly IReadOnlySet<string> OrderEvents = new HashSet<string>(StringComparer.Ordinal)
     {
-        CreateOrder, AddItem, SetQuantity, Submit, OrderImported,
+        CreateOrder, AddItem, SetQuantity, Submit, OrderImported, CancelOrder,
     };
 
     public static bool IsKnown(string type) => OrderEvents.Contains(type) || type == CatalogPublished;
 }
 
+public static class SyncOrderStatus
+{
+    public const string Open = "open";
+    public const string Submitted = "submitted";
+
+    /// <summary>Phase 2.2C: cancelled (from open or submitted); final.</summary>
+    public const string Cancelled = "cancelled";
+}
+
+/// <summary>A branch staff member acting at a till (Phase 2.2C): id and display name at the time of the operation.</summary>
+public sealed record SyncOperator(string Id, string Name);
+
 public sealed record SyncOrderLine(string ProductId, string Name, long UnitPriceMinor, int Quantity, long LineTotalMinor, string? StationId);
 
-/// <summary>Full state of an order after the operation (state transfer: the cloud never recomputes branch state).</summary>
+/// <summary>
+/// Full state of an order after the operation (state transfer: the cloud never recomputes branch state). The Phase 2.2C
+/// attribution and cancellation members are omitted from the JSON when null, so events written before 2.2C serialize (and
+/// hash) exactly as before.
+/// </summary>
 public sealed record SyncOrder(
     string Id,
     int Number,
@@ -98,7 +117,13 @@ public sealed record SyncOrder(
     string? SubmittedByName,
     string CreatedAt,
     string UpdatedAt,
-    string? SubmittedAt);
+    string? SubmittedAt,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] SyncOperator? CreatedByOperator = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] SyncOperator? SubmittedByOperator = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? CancelledAt = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] SyncOperator? CancelledByOperator = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? CancelReason = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] SyncOperator? CancelApprovedBy = null);
 
 public sealed record SyncProduct(string Id, string Name, string Category, long PriceMinor, string Currency, string? StationId, bool IsActive);
 
@@ -111,7 +136,8 @@ public sealed record SyncEvent(
     string? TerminalId,
     SyncOrder? Order,
     IReadOnlyList<string>? PrintStations,
-    IReadOnlyList<SyncProduct>? Catalog);
+    IReadOnlyList<SyncProduct>? Catalog,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] SyncOperator? Operator = null); // Phase 2.2C: who performed it
 
 public sealed record SyncBatch(IReadOnlyList<SyncEvent> Events);
 

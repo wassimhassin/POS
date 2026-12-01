@@ -59,10 +59,11 @@ public sealed partial class GatewayStore
         SyncOrder? order,
         IReadOnlyList<string>? printStations,
         IReadOnlyList<SyncProduct>? catalog,
-        string now)
+        string now,
+        SyncOperator? actor = null)
     {
         var sequence = Convert.ToInt64(Scalar(connection, tx, "SELECT COALESCE(MAX(sequence), 0) + 1 FROM sync_outbox;"), CultureInfo.InvariantCulture);
-        var e = new SyncEvent(sequence, eventId, type, SyncProtocol.SchemaVersion, now, terminalId, order, printStations, catalog);
+        var e = new SyncEvent(sequence, eventId, type, SyncProtocol.SchemaVersion, now, terminalId, order, printStations, catalog, actor);
         using var insert = Command(connection, tx, """
             INSERT INTO sync_outbox (sequence, event_id, type, operation_position, payload, created_at)
             VALUES ($seq, $id, $type, $position, $payload, $now);
@@ -77,10 +78,14 @@ public sealed partial class GatewayStore
         return sequence;
     }
 
-    internal static SyncOrder ToSyncOrder(SharedOrder o) => new(
+    internal static SyncOrder ToSyncOrder(SharedOrder o, OrderOperatorIds ids) => new(
         o.Id, o.Number, o.Label, o.Status, o.Version, o.Currency,
         [.. o.Lines.Select(l => new SyncOrderLine(l.ProductId, l.Name, l.UnitPriceMinor, l.Quantity, l.LineTotalMinor, l.StationId))],
-        o.ItemCount, o.TotalMinor, o.CreatedByName, o.UpdatedByName, o.SubmittedByName, o.CreatedAt, o.UpdatedAt, o.SubmittedAt);
+        o.ItemCount, o.TotalMinor, o.CreatedByName, o.UpdatedByName, o.SubmittedByName, o.CreatedAt, o.UpdatedAt, o.SubmittedAt,
+        Operator(ids.CreatedBy, o.CreatedByOperatorName), Operator(ids.SubmittedBy, o.SubmittedByOperatorName), o.CancelledAt,
+        Operator(ids.CancelledBy, o.CancelledByOperatorName), o.CancelReason, Operator(ids.ApprovedBy, o.CancelApprovedByName));
+
+    private static SyncOperator? Operator(string? id, string? name) => id is not null && name is not null ? new SyncOperator(id, name) : null;
 
     /// <summary>Migration 2: orders created before the outbox existed are exported once, as snapshots, so the cloud is complete.</summary>
     private void BackfillOutbox(SqliteConnection connection, SqliteTransaction tx)
@@ -99,7 +104,8 @@ public sealed partial class GatewayStore
         foreach (var id in ids)
         {
             var order = OrderService.LoadOrder(connection, tx, id)!;
-            AppendOutbox(connection, tx, Guid.NewGuid().ToString("D"), SyncEventTypes.OrderImported, null, null, ToSyncOrder(order), null, null, now);
+            AppendOutbox(connection, tx, Guid.NewGuid().ToString("D"), SyncEventTypes.OrderImported, null, null,
+                ToSyncOrder(order, OrderService.LoadOperatorIds(connection, tx, id)), null, null, now);
         }
 
         if (ids.Count > 0)

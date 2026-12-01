@@ -46,9 +46,13 @@ public sealed partial class CloudSyncWorker(GatewayStore store, SyncOptions opti
     private readonly CloudClient _cloud = new(store, options.RequestTimeout);
     private bool _cloudChecked;
     private DateTimeOffset _nextCatalogPull = DateTimeOffset.MinValue;
+    private DateTimeOffset _nextStaffPull = DateTimeOffset.MinValue;
 
     /// <summary>Called after a cloud catalog revision was applied (terminals are notified).</summary>
     public Action<long>? CatalogApplied { get; set; }
+
+    /// <summary>Phase 2.2C: a cloud staff snapshot was applied (operator sessions are re-checked).</summary>
+    public Action? StaffApplied { get; set; }
 
 #if DEBUG
     /// <summary>Test fault: "tamper" alters every received snapshot after download (its SHA-256 no longer matches).</summary>
@@ -106,6 +110,7 @@ public sealed partial class CloudSyncWorker(GatewayStore store, SyncOptions opti
                 _cloudChecked = true;
                 catalogChecked = true;
                 await CatalogStepAsync(link, stoppingToken);
+                await StaffStepAsync(link, stoppingToken);
                 store.PublishCatalogIfChanged();
                 more = await PushAsync(link, stoppingToken);
                 failures = 0;
@@ -217,6 +222,46 @@ public sealed partial class CloudSyncWorker(GatewayStore store, SyncOptions opti
         }
     }
 
+    /// <summary>
+    /// Phase 2.2C (doc 20): pulls the branch staff with the catalog cadence. Like the catalog, a problem never stops event
+    /// synchronization and the staff in force stays (PIN sign-in keeps working offline).
+    /// </summary>
+    private async Task StaffStepAsync(CloudLink link, CancellationToken ct)
+    {
+        if (DateTimeOffset.UtcNow < _nextStaffPull)
+        {
+            return;
+        }
+
+        _nextStaffPull = DateTimeOffset.UtcNow + options.CatalogPoll;
+        try
+        {
+            var known = store.KnownStaffRevision();
+            var pull = await _cloud.GetAsync<StaffPull>(link, known is { } k ? $"/v1/sync/staff?known={k}" : "/v1/sync/staff", ct);
+            if (pull.Snapshot is { } snapshot)
+            {
+                var outcome = store.ReceiveStaff(snapshot);
+                LogStaffReceived(logger, snapshot.Revision, snapshot.Members.Count, outcome);
+                if (outcome == StaffOutcome.Applied)
+                {
+                    StaffApplied?.Invoke();
+                }
+            }
+
+            store.RecordStaffCheck(null);
+        }
+        catch (StaffRejectedException ex)
+        {
+            store.RecordStaffCheck($"Personnel du cloud refusé (le personnel en service est conservé) : {ex.Message}");
+            LogStaffRejected(logger, ex.Message);
+        }
+        catch (Exception ex) when (ex is SyncFailureException or HttpRequestException or IOException or AuthenticationException or JsonException
+            || ex is TaskCanceledException && !ct.IsCancellationRequested)
+        {
+            store.RecordStaffCheck($"Personnel non vérifié (le personnel en service est conservé) : {ex.GetBaseException().Message}");
+        }
+    }
+
     internal TimeSpan Backoff(int failures)
     {
         var seconds = Math.Min(options.MaxBackoff.TotalSeconds, Math.Pow(2, Math.Min(failures - 1, 16)));
@@ -322,6 +367,12 @@ public sealed partial class CloudSyncWorker(GatewayStore store, SyncOptions opti
 
     [LoggerMessage(Level = LogLevel.Error, Message = "Cloud catalog refused, the catalog in service is kept: {Reason}")]
     private static partial void LogCatalogRejected(ILogger logger, string reason);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Cloud staff revision {Revision} ({Members} members): {Outcome}")]
+    private static partial void LogStaffReceived(ILogger logger, long revision, int members, StaffOutcome outcome);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "Cloud staff refused, the staff in service is kept: {Reason}")]
+    private static partial void LogStaffRejected(ILogger logger, string reason);
 
     [LoggerMessage(Level = LogLevel.Error, Message = "Unexpected cloud sync error")]
     private static partial void LogUnexpected(ILogger logger, Exception exception);

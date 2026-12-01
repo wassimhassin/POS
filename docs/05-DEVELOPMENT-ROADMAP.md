@@ -200,3 +200,21 @@ Maintain concise `CLAUDE.md`: architecture, folder conventions, coding standards
 4. Record measured results and resolve blockers **before** full Claude Design or implementation.
 
 **Next gate:** M0 documentation sign-off, followed by M1 .NET + React + WebView2 + SQLite + printer + LAN gateway proof.
+
+## 14. MVP delivery path (updated 2026-12-01, after Phase 2.2C)
+
+Goal: an installable Windows POS MVP (Setup.exe) that runs on a regular Windows PC or a touchscreen terminal, with
+its branch gateway on the LAN and the cloud for management. Each step delivers a working business workflow end to
+end; architecture is extended only where that workflow needs it.
+
+| Order | Phase | Deliverable | Status |
+|---|---|---|---|
+| 1 | 2.2A–C | Cloud catalog and staff, gateway sync, offline PIN sign-in, attribution, manager authorization; Owner Dashboard Products; live POS grid | Done (targeted validation) |
+| 2 | 2.3 | **Windows installer**: one Setup.exe for the POS (WebView2 runtime check, per-machine install, data dir, shortcuts, uninstall keeps data) and the gateway as a Windows service; first-run pairing wizard; signed build | Next |
+| 3 | 2.4 | **Payments and cash sessions**: checkout of shared orders (cash, card reference), cash drawer open/close with counted totals, X/Z reports, payment attribution to operators (`payments`, `refunds`, `discount` permissions) | Planned |
+| 4 | 2.5 | **Kitchen display and printer routing**: tickets by preparation destination (`cuisine`/`bar`/`comptoir`), cancellation tickets, KDS screen on the LAN | Planned |
+| 5 | 2.6 | **Owner Dashboard**: overview and sales from synchronized data, team screens on the staff API, establishments | Planned |
+| 6 | 2.7 | **Waiter mobile ordering**: phone/tablet on the LAN through the gateway, PIN sign-in, tables | Planned |
+| 7 | 2.8 | **Customer QR ordering**: per-table QR, orders into the gateway queue for staff confirmation | Planned |
+| 8 | 2.9 | **Inventory and owner notifications**: stock per product, low-stock and anomaly alerts (cancellations, lockouts) | Planned |
+| — | all | **Offline LAN operation** stays a gate for every phase: tills and gateway keep selling without internet and reconcile on return | Continuous |

@@ -242,19 +242,35 @@ public sealed partial class SyncService(CloudDb db, TimeProvider time, ILogger<S
         }
 
         var o = e.Order;
-        if (!SyncProtocol.IsId(o.Id) || o.Number < 1 || o.Version < 1 || o.Status is not ("open" or "submitted")
+        if (!SyncProtocol.IsId(o.Id) || o.Number < 1 || o.Version < 1 || o.Status is not (SyncOrderStatus.Open or SyncOrderStatus.Submitted or SyncOrderStatus.Cancelled)
             || o.Currency.Length != 3 || !o.Currency.All(char.IsAsciiLetterUpper)
             || o.Label is { Length: > 60 } || !ValidText(o.CreatedByName, 80) || !ValidText(o.UpdatedByName, 80)
             || o.SubmittedByName is not null && !ValidText(o.SubmittedByName, 80)
             || Timestamp(o.CreatedAt) is null || Timestamp(o.UpdatedAt) is null
-            || (o.Status == "submitted") != (o.SubmittedAt is not null) || o.SubmittedAt is not null && Timestamp(o.SubmittedAt) is null)
+            || o.Status == SyncOrderStatus.Submitted && o.SubmittedAt is null || o.Status == SyncOrderStatus.Open && o.SubmittedAt is not null
+            || o.SubmittedAt is not null && Timestamp(o.SubmittedAt) is null)
         {
             return "Commande invalide.";
         }
 
-        if (e.Type == SyncEventTypes.Submit && o.Status != "submitted")
+        // Phase 2.2C (doc 20): attribution and cancellation.
+        if (!ValidOperator(e.Operator) || !ValidOperator(o.CreatedByOperator) || !ValidOperator(o.SubmittedByOperator)
+            || !ValidOperator(o.CancelledByOperator) || !ValidOperator(o.CancelApprovedBy)
+            || (o.Status == SyncOrderStatus.Cancelled) != (o.CancelledAt is not null)
+            || o.CancelledAt is not null && (Timestamp(o.CancelledAt) is null || o.CancelReason is null || !ValidText(o.CancelReason, 200))
+            || o.CancelledAt is null && (o.CancelReason is not null || o.CancelledByOperator is not null || o.CancelApprovedBy is not null))
+        {
+            return "Attribution ou annulation invalide.";
+        }
+
+        if (e.Type == SyncEventTypes.Submit && o.Status != SyncOrderStatus.Submitted)
         {
             return "Un envoi en préparation doit produire une commande envoyée.";
+        }
+
+        if (e.Type == SyncEventTypes.CancelOrder && o.Status != SyncOrderStatus.Cancelled)
+        {
+            return "Une annulation doit produire une commande annulée.";
         }
 
         if (o.Lines.Count > SyncProtocol.MaxOrderLines || o.Lines.Select(l => l.ProductId).Distinct(StringComparer.Ordinal).Count() != o.Lines.Count)
@@ -324,7 +340,8 @@ public sealed partial class SyncService(CloudDb db, TimeProvider time, ILogger<S
             order = new BranchOrder { OrganizationId = gateway.OrganizationId, BusinessId = gateway.BusinessId, BranchId = gateway.BranchId, Id = orderId };
             db.Orders.Add(order);
         }
-        else if (o.Version < order.Version || order.Status == "submitted" && o.Status == "open")
+        else if (o.Version < order.Version || order.Status == SyncOrderStatus.Submitted && o.Status == SyncOrderStatus.Open
+            || order.Status == SyncOrderStatus.Cancelled && o.Status != SyncOrderStatus.Cancelled)
         {
             // Events arrive in branch order, so this means the branch history is inconsistent: never regress.
             return $"La commande n°{o.Number} reviendrait à un état antérieur (version {o.Version} < {order.Version}).";
@@ -343,6 +360,11 @@ public sealed partial class SyncService(CloudDb db, TimeProvider time, ILogger<S
         order.CreatedAt = Timestamp(o.CreatedAt)!.Value;
         order.UpdatedAt = Timestamp(o.UpdatedAt)!.Value;
         order.SubmittedAt = Timestamp(o.SubmittedAt);
+        (order.CreatedByOperatorId, order.CreatedByOperatorName) = (o.CreatedByOperator?.Id, o.CreatedByOperator?.Name);
+        (order.SubmittedByOperatorId, order.SubmittedByOperatorName) = (o.SubmittedByOperator?.Id, o.SubmittedByOperator?.Name);
+        (order.CancelledAt, order.CancelReason) = (Timestamp(o.CancelledAt), o.CancelReason);
+        (order.CancelledByOperatorId, order.CancelledByOperatorName) = (o.CancelledByOperator?.Id, o.CancelledByOperator?.Name);
+        (order.CancelApprovedById, order.CancelApprovedByName) = (o.CancelApprovedBy?.Id, o.CancelApprovedBy?.Name);
         order.LastSequence = e.Sequence;
 
         var lines = order.Lines.ToDictionary(l => l.ProductId, StringComparer.Ordinal);
@@ -369,6 +391,9 @@ public sealed partial class SyncService(CloudDb db, TimeProvider time, ILogger<S
 
     internal static DateTimeOffset? Timestamp(string? value) =>
         DateTimeOffset.TryParse(value, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var t) ? t.ToUniversalTime() : null;
+
+    private static bool ValidOperator(SyncOperator? op) => op is null || SyncProtocol.IsId(op.Id) && ValidText(op.Name, 80);
+
 
     private static bool ValidText(string? value, int max) => value is { Length: > 0 } && value.Length <= max && !value.Any(char.IsControl);
 

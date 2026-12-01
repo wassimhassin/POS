@@ -267,6 +267,10 @@ public sealed class CloudSyncTests : IAsyncLifetime
             "DROP TABLE sync_outbox; DROP TABLE cloud_link; DROP TABLE sync_state; " +
             "DROP TRIGGER products_cloud_managed_insert; DROP TRIGGER products_cloud_managed_update; DROP TRIGGER products_cloud_managed_delete; " +
             "DROP TABLE catalog_state; DROP TABLE catalog_categories; DROP TABLE catalog_history; DROP TABLE catalog_write_guard; " +
+            "DROP TABLE staff_state; DROP TABLE staff_members; DROP TABLE pin_guard; DROP TABLE staff_audit; ALTER TABLE operations DROP COLUMN operator_id; " +
+            string.Concat(new[] { "created_by_operator_id", "created_by_operator_name", "updated_by_operator_name", "submitted_by_operator_id",
+                "submitted_by_operator_name", "cancelled_at", "cancelled_by_operator_id", "cancelled_by_operator_name", "cancel_reason",
+                "cancel_approved_by_id", "cancel_approved_by_name" }.Select(c => $"ALTER TABLE shared_orders DROP COLUMN {c}; ")) +
             "DELETE FROM gateway_schema WHERE version >= 2;");
         await branch.Gateway.StartAsync();
         await a.WaitConnectedAsync();

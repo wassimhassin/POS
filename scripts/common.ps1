@@ -2,6 +2,7 @@
 $ErrorActionPreference = 'Stop'
 $RepoRoot = Split-Path -Parent $PSScriptRoot
 $WebDir = Join-Path $RepoRoot 'apps\pos-web'
+$DashboardDir = Join-Path $RepoRoot 'apps\owner-dashboard'
 $Solution = Join-Path $RepoRoot 'PosSaaS.slnx'
 $env:DOTNET_NOLOGO = '1'
 $env:DOTNET_CLI_TELEMETRY_OPTOUT = '1'

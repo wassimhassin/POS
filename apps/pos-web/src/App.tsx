@@ -16,6 +16,9 @@ import { GatewaySetupDialog } from './gateway/GatewaySetupDialog';
 import { reportError, SharedOrdersPanel } from './gateway/SharedOrdersPanel';
 import { canMutate, newOperationId } from './gateway/shared';
 import { useGateway } from './gateway/useGateway';
+import { OperatorChip } from './staff/OperatorChip';
+import { useStaff } from './staff/StaffLayer';
+import { catalogChanged } from './gateway/shared';
 
 type LoadState =
   | { kind: 'loading' }
@@ -100,6 +103,24 @@ function PosScreen({ products: initialProducts, initialDraft }: { products: Prod
   const [gatewayDialog, setGatewayDialog] = useState(false);
   const sharedOrder = gateway?.orders.find((o) => o.id === sharedId) ?? null;
 
+  // Phase 2.2C: staff PIN (lock screen, operator, cancellation approval).
+  const staff = useStaff(gateway, notify);
+
+  // Live product grid: a cloud catalog applied on this till (pushed by the gateway) reloads the products.
+  const seenCatalog = useRef<number | null | undefined>(undefined);
+  const catalogRevision = gateway ? gateway.catalogRevision : undefined;
+  useEffect(() => {
+    if (catalogRevision === undefined || !catalogChanged(seenCatalog.current, catalogRevision)) return;
+    const first = seenCatalog.current === undefined;
+    seenCatalog.current = catalogRevision;
+    call('products.list', {})
+      .then((list) => {
+        setProducts(list);
+        if (!first) notify('ok', 'Carte mise à jour depuis le cloud.');
+      })
+      .catch((e: unknown) => logToHost('warn', 'Product reload failed', e instanceof Error ? e.message : String(e)));
+  }, [catalogRevision, notify]);
+
   // Outcomes of operations interrupted by a disconnection, reported once.
   const lastNotice = useRef(0);
   useEffect(() => {
@@ -116,6 +137,10 @@ function PosScreen({ products: initialProducts, initialDraft }: { products: Prod
         notify('danger', 'Passerelle indisponible : les commandes partagées sont bloquées.');
         return;
       }
+      if (staff.locked) {
+        notify('warning', 'Caisse verrouillée : identifiez-vous avec votre code PIN.');
+        return;
+      }
       if (!sharedOrder || sharedOrder.status !== 'open') {
         notify('warning', 'Sélectionnez ou créez une commande partagée ouverte.');
         return;
@@ -124,7 +149,7 @@ function PosScreen({ products: initialProducts, initialDraft }: { products: Prod
         reportError(e, notify),
       );
     },
-    [gateway?.status, sharedOrder, notify],
+    [gateway?.status, sharedOrder, notify, staff.locked],
   );
 
   const displayedQuantities = useMemo(
@@ -209,6 +234,7 @@ function PosScreen({ products: initialProducts, initialDraft }: { products: Prod
           </div>
         </div>
         <div className="flex items-center gap-4">
+          {staff.current && <OperatorChip operator={staff.current} onSwitch={staff.startSwitch} onLock={() => void staff.lock()} />}
           <GatewayBadge status={gateway?.status ?? null} onClick={() => setGatewayDialog(true)} />
           {mode === 'local' && <SaveStatusBadge status={sync.status} onRetry={sync.retry} />}
           <button
@@ -242,7 +268,7 @@ function PosScreen({ products: initialProducts, initialDraft }: { products: Prod
           </div>
         </main>
         {mode === 'shared' ? (
-          <SharedOrdersPanel snapshot={gateway} selectedId={sharedId} onSelect={setSharedId} notify={notify} />
+          <SharedOrdersPanel snapshot={gateway} selectedId={sharedId} onSelect={setSharedId} notify={notify} onCancel={staff.requestCancel} />
         ) : (
           <CartPanel
             view={view}
@@ -292,6 +318,7 @@ function PosScreen({ products: initialProducts, initialDraft }: { products: Prod
         />
       )}
       {confirm && <ConfirmDialog request={confirm} onCancel={() => setConfirm(null)} />}
+      {staff.layer}
     </div>
   );
 }

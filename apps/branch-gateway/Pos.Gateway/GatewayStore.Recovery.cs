@@ -241,8 +241,9 @@ public sealed partial class GatewayStore
             {
                 // request_hash NULL marks an imported operation: a terminal retrying the same id gets the stored result.
                 using var insert = Command(connection, tx, """
-                    INSERT INTO operations (operation_id, terminal_id, type, status, at) VALUES ($op, $terminal, $type, 'applied', $at) RETURNING position;
+                    INSERT INTO operations (operation_id, terminal_id, type, status, at, operator_id) VALUES ($op, $terminal, $type, 'applied', $at, $operator) RETURNING position;
                     """);
+                insert.Parameters.AddWithValue("$operator", (object?)e.Operator?.Id ?? DBNull.Value);
                 insert.Parameters.AddWithValue("$op", e.EventId);
                 insert.Parameters.AddWithValue("$terminal", terminal);
                 insert.Parameters.AddWithValue("$type", e.Type);
@@ -345,21 +346,41 @@ public sealed partial class GatewayStore
             return $"commande n°{order.Number} : version locale {existing} ≥ version confirmée {order.Version}";
         }
 
-        var submitted = order.Status == "submitted";
+        // A cancelled order keeps its stored status (open or submitted) with cancelled_at set (doc 20).
+        var submitted = order.SubmittedAt is not null;
         using (var upsert = Command(connection, tx, existingVersion is null
             ? """
-              INSERT INTO shared_orders (id, branch_id, number, label, status, version, currency, created_by, created_at, updated_by, updated_at, submitted_by, submitted_at)
-              VALUES ($id, (SELECT branch_id FROM gateway_identity WHERE id = 1), $number, $label, $status, $version, $currency, $terminal, $created, $terminal, $updated, $submittedBy, $submittedAt);
+              INSERT INTO shared_orders (id, branch_id, number, label, status, version, currency, created_by, created_at, updated_by, updated_at, submitted_by, submitted_at,
+                  created_by_operator_id, created_by_operator_name, submitted_by_operator_id, submitted_by_operator_name, cancelled_at,
+                  cancelled_by_operator_id, cancelled_by_operator_name, cancel_reason, cancel_approved_by_id, cancel_approved_by_name)
+              VALUES ($id, (SELECT branch_id FROM gateway_identity WHERE id = 1), $number, $label, $status, $version, $currency, $terminal, $created, $terminal, $updated, $submittedBy, $submittedAt,
+                  $coId, $coName, $soId, $soName, $cancelledAt, $caId, $caName, $reason, $apId, $apName);
               """
             : """
               UPDATE shared_orders SET label = $label, status = $status, version = $version, updated_by = $terminal, updated_at = $updated,
-                  submitted_by = COALESCE(submitted_by, $submittedBy), submitted_at = COALESCE(submitted_at, $submittedAt) WHERE id = $id;
+                  submitted_by = COALESCE(submitted_by, $submittedBy), submitted_at = COALESCE(submitted_at, $submittedAt),
+                  created_by_operator_id = COALESCE(created_by_operator_id, $coId), created_by_operator_name = COALESCE(created_by_operator_name, $coName),
+                  submitted_by_operator_id = COALESCE(submitted_by_operator_id, $soId), submitted_by_operator_name = COALESCE(submitted_by_operator_name, $soName),
+                  cancelled_at = COALESCE(cancelled_at, $cancelledAt), cancelled_by_operator_id = COALESCE(cancelled_by_operator_id, $caId),
+                  cancelled_by_operator_name = COALESCE(cancelled_by_operator_name, $caName), cancel_reason = COALESCE(cancel_reason, $reason),
+                  cancel_approved_by_id = COALESCE(cancel_approved_by_id, $apId), cancel_approved_by_name = COALESCE(cancel_approved_by_name, $apName)
+              WHERE id = $id;
               """))
         {
             upsert.Parameters.AddWithValue("$id", order.Id);
             upsert.Parameters.AddWithValue("$number", order.Number);
             upsert.Parameters.AddWithValue("$label", (object?)order.Label ?? DBNull.Value);
-            upsert.Parameters.AddWithValue("$status", order.Status);
+            upsert.Parameters.AddWithValue("$status", submitted ? "submitted" : "open");
+            upsert.Parameters.AddWithValue("$coId", (object?)order.CreatedByOperator?.Id ?? DBNull.Value);
+            upsert.Parameters.AddWithValue("$coName", (object?)order.CreatedByOperator?.Name ?? DBNull.Value);
+            upsert.Parameters.AddWithValue("$soId", (object?)order.SubmittedByOperator?.Id ?? DBNull.Value);
+            upsert.Parameters.AddWithValue("$soName", (object?)order.SubmittedByOperator?.Name ?? DBNull.Value);
+            upsert.Parameters.AddWithValue("$cancelledAt", (object?)order.CancelledAt ?? DBNull.Value);
+            upsert.Parameters.AddWithValue("$caId", (object?)order.CancelledByOperator?.Id ?? DBNull.Value);
+            upsert.Parameters.AddWithValue("$caName", (object?)order.CancelledByOperator?.Name ?? DBNull.Value);
+            upsert.Parameters.AddWithValue("$reason", (object?)order.CancelReason ?? DBNull.Value);
+            upsert.Parameters.AddWithValue("$apId", (object?)order.CancelApprovedBy?.Id ?? DBNull.Value);
+            upsert.Parameters.AddWithValue("$apName", (object?)order.CancelApprovedBy?.Name ?? DBNull.Value);
             upsert.Parameters.AddWithValue("$version", order.Version);
             upsert.Parameters.AddWithValue("$currency", order.Currency);
             upsert.Parameters.AddWithValue("$terminal", terminal);

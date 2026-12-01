@@ -283,6 +283,64 @@ public sealed partial class GatewayStore
         WHEN NOT EXISTS (SELECT 1 FROM catalog_write_guard)
         BEGIN SELECT RAISE(ABORT, 'catalog_cloud_managed'); END;
         """,
+
+        // 6 — Phase 2.2C: branch staff from the cloud, PIN guard, staff audit, operator attribution and cancellation (doc 20).
+        // shared_orders.status keeps its CHECK (open/submitted): a cancelled order is one with cancelled_at set (computed status).
+        """
+        CREATE TABLE staff_state (
+            id            INTEGER NOT NULL PRIMARY KEY CHECK (id = 1),
+            business_id   TEXT    NULL,
+            revision      INTEGER NULL,
+            content_hash  TEXT    NULL,
+            pin_key       BLOB    NULL, -- DPAPI-protected
+            applied_at    TEXT    NULL,
+            last_check_at TEXT    NULL,
+            last_error    TEXT    NULL,
+            CHECK ((revision IS NULL) = (pin_key IS NULL))
+        );
+
+        INSERT INTO staff_state (id) VALUES (1);
+
+        CREATE TABLE staff_members (
+            id           TEXT NOT NULL PRIMARY KEY,
+            display_name TEXT NOT NULL,
+            role         TEXT NOT NULL CHECK (role IN ('caissier', 'serveur', 'manager')),
+            permissions  TEXT NOT NULL, -- JSON array
+            pin_verifier TEXT NULL UNIQUE
+        );
+
+        -- PIN guessing guard, persisted so a restart does not reset it. scope: 'terminal:<id>' or 'branch'.
+        CREATE TABLE pin_guard (
+            scope        TEXT    NOT NULL PRIMARY KEY,
+            failures     INTEGER NOT NULL,
+            window_start TEXT    NOT NULL,
+            locked_until TEXT    NULL,
+            lockouts     INTEGER NOT NULL
+        );
+
+        -- Append-only: sign-ins, failures, lockouts, approvals, revocations. Never contains a PIN.
+        CREATE TABLE staff_audit (
+            id          INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+            at          TEXT    NOT NULL,
+            kind        TEXT    NOT NULL,
+            terminal_id TEXT    NULL,
+            staff_id    TEXT    NULL,
+            detail      TEXT    NULL
+        );
+
+        ALTER TABLE shared_orders ADD COLUMN created_by_operator_id TEXT NULL;
+        ALTER TABLE shared_orders ADD COLUMN created_by_operator_name TEXT NULL;
+        ALTER TABLE shared_orders ADD COLUMN updated_by_operator_name TEXT NULL;
+        ALTER TABLE shared_orders ADD COLUMN submitted_by_operator_id TEXT NULL;
+        ALTER TABLE shared_orders ADD COLUMN submitted_by_operator_name TEXT NULL;
+        ALTER TABLE shared_orders ADD COLUMN cancelled_at TEXT NULL;
+        ALTER TABLE shared_orders ADD COLUMN cancelled_by_operator_id TEXT NULL;
+        ALTER TABLE shared_orders ADD COLUMN cancelled_by_operator_name TEXT NULL;
+        ALTER TABLE shared_orders ADD COLUMN cancel_reason TEXT NULL;
+        ALTER TABLE shared_orders ADD COLUMN cancel_approved_by_id TEXT NULL;
+        ALTER TABLE shared_orders ADD COLUMN cancel_approved_by_name TEXT NULL;
+        ALTER TABLE operations ADD COLUMN operator_id TEXT NULL;
+        """,
     ];
 
     private const string CodeAlphabet = "ABCDEFGHJKMNPQRSTVWXYZ23456789"; // no I/L/O/U/0/1 look-alikes
@@ -318,19 +376,27 @@ public sealed partial class GatewayStore
             throw new InvalidOperationException($"Gateway schema version {version} is newer than this gateway supports ({Migrations.Length}).");
         }
 
+        if (version == Migrations.Length)
+        {
+            return;
+        }
+
+        // All pending migrations in ONE transaction (all or nothing). The migration-2 outbox backfill reads orders with the
+        // final schema, so it runs after the last migration, still inside that transaction.
+        using var tx = connection.BeginTransaction();
         for (var next = version; next < Migrations.Length; next++)
         {
-            using var tx = connection.BeginTransaction();
             Execute(connection, tx, Migrations[next]);
-            if (next + 1 == 2)
-            {
-                BackfillOutbox(connection, tx);
-            }
-
             Execute(connection, tx, $"INSERT INTO gateway_schema (version) VALUES ({next + 1});");
-            tx.Commit();
             _logger.LogInformation("Applied gateway migration {GatewaySchemaVersion}", next + 1);
         }
+
+        if (version < 2)
+        {
+            BackfillOutbox(connection, tx);
+        }
+
+        tx.Commit();
     }
 
     public string Now() => _time.GetUtcNow().ToString("O", CultureInfo.InvariantCulture);

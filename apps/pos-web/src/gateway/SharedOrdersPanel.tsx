@@ -11,6 +11,8 @@ interface Props {
   selectedId: string | null;
   onSelect: (orderId: string | null) => void;
   notify: Notify;
+  /** Phase 2.2C: asks for a reason (and a manager's PIN when needed) before cancelling. */
+  onCancel: (order: SharedOrder) => void;
 }
 
 const stepButton =
@@ -25,7 +27,7 @@ export function reportError(e: unknown, notify: Notify) {
   notify('danger', e instanceof Error ? e.message : String(e));
 }
 
-export function SharedOrdersPanel({ snapshot, selectedId, onSelect, notify }: Props) {
+export function SharedOrdersPanel({ snapshot, selectedId, onSelect, notify, onCancel }: Props) {
   const [busy, setBusy] = useState(false);
   const status = snapshot?.status ?? null;
   const writable = canMutate(status) && !busy;
@@ -113,9 +115,26 @@ export function SharedOrdersPanel({ snapshot, selectedId, onSelect, notify }: Pr
             <div className="px-2 py-3">
               <div className="text-lg font-bold">{orderTitle(selected)}</div>
               <div className="text-sm text-ink-muted">
-                v{selected.version} · modifiée par {selected.updatedByName}
-                {selected.status === 'submitted' && ` · envoyée par ${selected.submittedByName ?? '?'}`}
+                v{selected.version} · modifiée par {selected.updatedByOperatorName ?? selected.updatedByName}
+                {selected.status === 'submitted' && ` · envoyée par ${selected.submittedByOperatorName ?? selected.submittedByName ?? '?'}`}
               </div>
+              {selected.status === 'cancelled' && (
+                <div className="mt-2 rounded-xl bg-danger-soft p-3 text-sm font-semibold text-danger" data-testid="shared-cancelled">
+                  Annulée par {selected.cancelledByOperatorName ?? '?'} — {selected.cancelReason}
+                  {selected.cancelApprovedByName && ` (autorisée par ${selected.cancelApprovedByName})`}
+                </div>
+              )}
+              {selected.status !== 'cancelled' && (
+                <button
+                  type="button"
+                  disabled={!writable}
+                  onClick={() => onCancel(selected)}
+                  data-testid="shared-cancel"
+                  className="mt-2 h-10 rounded-xl border border-danger px-3 text-sm font-semibold text-danger disabled:opacity-40"
+                >
+                  Annuler la commande
+                </button>
+              )}
             </div>
             <ul>
               {selected.lines.map((l) => (
@@ -172,7 +191,8 @@ export function SharedOrdersPanel({ snapshot, selectedId, onSelect, notify }: Pr
                 data-testid="shared-submitted-row"
                 data-order-id={o.id}
               >
-                ✓ n°{o.number} · {o.itemCount} art. · {o.submittedByName}
+                {o.status === 'cancelled' ? '✕' : '✓'} n°{o.number} · {o.itemCount} art. ·{' '}
+                {o.status === 'cancelled' ? 'annulée' : (o.submittedByOperatorName ?? o.submittedByName)}
               </button>
             ))}
           </div>

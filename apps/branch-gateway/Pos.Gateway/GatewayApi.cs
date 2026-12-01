@@ -5,6 +5,7 @@ using System.Text.Json;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.SignalR;
 using Pos.Core.Gateway;
+using Pos.Sync;
 
 namespace Pos.Gateway;
 
@@ -13,6 +14,7 @@ public static class GatewayApi
 {
     public const string AnonymousRateLimit = "anonymous";
     public const string EnrollRateLimit = "enroll";
+    public const string PinRateLimit = "pin";
 
     public static void Map(WebApplication app)
     {
@@ -45,19 +47,58 @@ public static class GatewayApi
         branch.MapGet("/orders/{orderId}", (string orderId, OrderService orders) => orders.Get(orderId));
         branch.MapGet("/orders/{orderId}/print-intents", (string orderId, OrderService orders) => orders.PrintIntents(orderId));
 
-        branch.MapPost("/orders", (CreateOrderRequest request, HttpContext http, OrderService orders, Broadcaster hub) =>
-            hub.Publish(orders.CreateOrder(Session(http), request)));
-        branch.MapPost("/orders/{orderId}/items", (string orderId, AddItemRequest request, HttpContext http, OrderService orders, Broadcaster hub) =>
-            hub.Publish(orders.AddItem(Session(http), orderId, request)));
-        branch.MapPost("/orders/{orderId}/quantity", (string orderId, SetQuantityRequest request, HttpContext http, OrderService orders, Broadcaster hub) =>
-            hub.Publish(orders.SetQuantity(Session(http), orderId, request)));
-        branch.MapPost("/orders/{orderId}/submit", (string orderId, SubmitRequest request, HttpContext http, OrderService orders, Broadcaster hub) =>
-            hub.Publish(orders.Submit(Session(http), orderId, request)));
+        // Phase 2.2C (doc 20): staff PIN authentication. Once the branch has staff, every order mutation needs a signed-in
+        // operator holding the permission (X-Pos-Operator), on top of the terminal token.
+        branch.MapGet("/staff/status", (OperatorAuth ops) => ops.Status());
+        branch.MapGet("/operators/current", (HttpContext http, OperatorAuth ops) =>
+            ops.Current(http, Session(http)) is { } current ? Results.Ok(current) : Results.NoContent());
+        branch.MapPost("/operators/login", (OperatorLoginRequest request, HttpContext http, OperatorAuth ops) => ops.Login(Session(http), request))
+            .RequireRateLimiting(PinRateLimit);
+        branch.MapPost("/operators/logout", (OperatorLogoutRequest request, HttpContext http, OperatorAuth ops) =>
+        {
+            ops.Logout(http, Session(http), request);
+            return Results.NoContent();
+        });
+        branch.MapPost("/operators/authorize", (ApprovalRequest request, HttpContext http, OperatorAuth ops) => ops.Authorize(http, Session(http), request))
+            .RequireRateLimiting(PinRateLimit);
+
+        branch.MapPost("/orders", (CreateOrderRequest request, HttpContext http, OperatorAuth ops, OrderService orders, Broadcaster hub) =>
+            hub.Publish(orders.CreateOrder(Session(http), Actor(http, ops), request)));
+        branch.MapPost("/orders/{orderId}/items", (string orderId, AddItemRequest request, HttpContext http, OperatorAuth ops, OrderService orders, Broadcaster hub) =>
+            hub.Publish(orders.AddItem(Session(http), Actor(http, ops), orderId, request)));
+        branch.MapPost("/orders/{orderId}/quantity", (string orderId, SetQuantityRequest request, HttpContext http, OperatorAuth ops, OrderService orders, Broadcaster hub) =>
+            hub.Publish(orders.SetQuantity(Session(http), Actor(http, ops), orderId, request)));
+        branch.MapPost("/orders/{orderId}/submit", (string orderId, SubmitRequest request, HttpContext http, OperatorAuth ops, OrderService orders, Broadcaster hub) =>
+            hub.Publish(orders.Submit(Session(http), Actor(http, ops), orderId, request)));
+        branch.MapPost("/orders/{orderId}/cancel", (string orderId, CancelOrderRequest request, HttpContext http, OperatorAuth ops, OrderService orders, Broadcaster hub) =>
+        {
+            // A sensitive action: always attributed to a person, so it needs branch staff (a manager can authorize it).
+            var session = Session(http);
+            if (!ops.Required)
+            {
+                throw new GatewayException(409, "staff_required",
+                    "L'annulation nécessite le personnel de la succursale (configuré dans le cloud) : un responsable doit pouvoir l'autoriser.");
+            }
+
+            var actor = ops.RequireOperator(http, session, StaffPermissions.Orders)!;
+            var mayCancel = ops.Current(http, session)?.Permissions.Contains(StaffPermissions.OrdersCancel, StringComparer.Ordinal) ?? false;
+            OperatorRef? approver = null;
+            var result = orders.Cancel(session, actor, mayCancel, orderId, request,
+                () => approver = ops.ConsumeApproval(request.ApprovalToken, session.TerminalId, StaffPermissions.OrdersCancel, orderId));
+            if (approver is not null && !result.Replayed)
+            {
+                ops.RecordApprovalUsed(session.TerminalId, approver, StaffPermissions.OrdersCancel, orderId); // after commit
+            }
+
+            return hub.Publish(result);
+        });
         branch.MapPost("/operations/{operationId}/resolve", (string operationId, HttpContext http, OrderService orders) =>
             orders.Resolve(Session(http), operationId));
 
         app.MapHub<OrdersHub>(GatewayProtocol.HubPath, o => o.Transports = Microsoft.AspNetCore.Http.Connections.HttpTransportType.WebSockets);
     }
+
+    private static OperatorRef? Actor(HttpContext http, OperatorAuth ops) => ops.RequireOperator(http, Session(http), StaffPermissions.Orders);
 
     public static TerminalSession Session(HttpContext http) =>
         http.Items[typeof(TerminalSession)] as TerminalSession ?? throw TerminalAuth.Unauthorized();
@@ -139,6 +180,10 @@ public sealed class Broadcaster(IHubContext<OrdersHub> hub, GatewayStore store)
     /// <summary>Phase 2.2B: a cloud catalog revision is in service; connected terminals reload the catalog.</summary>
     public void CatalogChanged(long revision) =>
         _ = hub.Clients.Group(OrdersHub.Group(store.GetIdentity()!.BranchId)).SendAsync(GatewayProtocol.CatalogChangedMethod, new CatalogChangedEvent(revision));
+
+    /// <summary>Phase 2.2C: the branch staff changed; terminals re-check their operator (a revoked one is signed out).</summary>
+    public void StaffChanged(long revision) =>
+        _ = hub.Clients.Group(OrdersHub.Group(store.GetIdentity()!.BranchId)).SendAsync(GatewayProtocol.StaffChangedMethod, new StaffChangedEvent(revision));
 }
 
 /// <summary>Server → terminal notifications only; terminals cannot invoke anything on the hub.</summary>

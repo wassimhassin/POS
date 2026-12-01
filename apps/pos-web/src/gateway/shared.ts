@@ -35,13 +35,18 @@ export function openOrders(orders: readonly SharedOrder[]): SharedOrder[] {
 
 export function recentSubmitted(orders: readonly SharedOrder[], limit = 5): SharedOrder[] {
   return orders
-    .filter((o) => o.status === 'submitted')
+    .filter((o) => o.status === 'submitted' || o.status === 'cancelled')
     .sort((a, b) => b.number - a.number)
     .slice(0, limit);
 }
 
 export function orderTitle(order: SharedOrder): string {
   return `Commande n°${order.number}${order.label ? ` · ${order.label}` : ''}`;
+}
+
+/** The product grid reloads on the first snapshot and whenever the applied cloud catalog revision changes. */
+export function catalogChanged(seen: number | null | undefined, next: number | null): boolean {
+  return seen === undefined || seen !== next;
 }
 
 export function newOperationId(): string {

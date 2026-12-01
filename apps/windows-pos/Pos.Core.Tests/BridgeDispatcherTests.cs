@@ -54,6 +54,7 @@ public sealed class BridgeDispatcherTests : IDisposable
                 "print.jobs.reprint", "print.jobs.retry", "print.receipt", "print.tickets",
                 "printers.list", "products.list", "routing.update",
                 "gateway.enroll", "gateway.state", "gateway.unpair", "shared.addItem", "shared.create", "shared.setQuantity", "shared.submit",
+                "shared.cancel", "operator.login", "operator.lock", "operator.authorize", // Phase 2.2C (doc 20)
             }.Order(StringComparer.Ordinal),
             _dispatcher.Commands.Order(StringComparer.Ordinal));
     }

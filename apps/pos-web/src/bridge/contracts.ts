@@ -91,7 +91,7 @@ export interface SharedOrder {
   id: string;
   number: number;
   label: string | null;
-  status: 'open' | 'submitted';
+  status: 'open' | 'submitted' | 'cancelled';
   version: number;
   lines: SharedOrderLine[];
   itemCount: number;
@@ -103,6 +103,37 @@ export interface SharedOrder {
   updatedAt: string;
   submittedAt: string | null;
   submittedByName: string | null;
+  /** Phase 2.2C: the staff members (operators) who acted, when the branch has staff. */
+  createdByOperatorName?: string | null;
+  updatedByOperatorName?: string | null;
+  submittedByOperatorName?: string | null;
+  cancelledAt?: string | null;
+  cancelledByOperatorName?: string | null;
+  cancelReason?: string | null;
+  cancelApprovedByName?: string | null;
+}
+
+/** Phase 2.2C: operational permissions checked by the gateway. */
+export type StaffPermission = 'orders' | 'orders.cancel' | 'payments' | 'refunds' | 'discount' | 'reports';
+
+export interface OperatorInfo {
+  id: string;
+  name: string;
+  role: 'caissier' | 'serveur' | 'manager' | string;
+  permissions: StaffPermission[];
+}
+
+/** required: the branch has staff, so shared orders need a signed-in operator (PIN screen). */
+export interface OperatorState {
+  required: boolean;
+  pinLength: number;
+  current: OperatorInfo | null;
+}
+
+export interface ApprovalResult {
+  token: string;
+  approverName: string;
+  expiresAt: string;
 }
 
 export interface GatewayNotice {
@@ -116,6 +147,9 @@ export interface GatewaySnapshot {
   status: GatewayStatus;
   orders: SharedOrder[];
   notices: GatewayNotice[];
+  /** Phase 2.2B/2.2C: cloud catalog revision applied on this till; the product grid reloads when it changes. */
+  catalogRevision: number | null;
+  operator: OperatorState;
 }
 
 export interface OperationResult {
@@ -202,6 +236,13 @@ export interface BridgeCommands {
     response: OperationResult;
   };
   'shared.submit': { request: { operationId: string; orderId: string; expectedVersion: number }; response: OperationResult };
+  'shared.cancel': {
+    request: { operationId: string; orderId: string; expectedVersion: number; reason: string; approvalToken: string | null };
+    response: OperationResult;
+  };
+  'operator.login': { request: { pin: string }; response: GatewaySnapshot };
+  'operator.lock': { request: { reason: 'lock' | 'logout' }; response: GatewaySnapshot };
+  'operator.authorize': { request: { pin: string; action: StaffPermission; orderId: string | null }; response: ApprovalResult };
 }
 
 export type BridgeCommand = keyof BridgeCommands;

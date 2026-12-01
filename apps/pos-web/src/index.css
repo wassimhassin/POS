@@ -42,3 +42,39 @@ body {
     transition-duration: 0ms !important;
   }
 }
+
+/* Phase 2.2C: tokens of the approved Windows POS design ("Premium Café POS Interface"), scoped to the screens already
+   migrated to it (PIN / lock). System font fallbacks: the till works offline, no web fonts are fetched. */
+.pos-design {
+  --canvas: #f1ece4;
+  --surface: #faf7f2;
+  --raised: #fffdfa;
+  --sunken: #eae4da;
+  --ink: #211d19;
+  --ink2: #5f574f;
+  --ink3: #9a9187;
+  --line: rgba(33, 29, 25, 0.1);
+  --scrim: rgba(30, 22, 14, 0.34);
+  --accent: oklch(0.55 0.135 38);
+  --onAccent: #fff9f3;
+  --accentSoft: oklch(0.925 0.04 38);
+  --danger: oklch(0.54 0.17 27);
+  --dangerSoft: oklch(0.935 0.03 27);
+  --dangerInk: oklch(0.5 0.17 27);
+  --ok: oklch(0.5 0.08 135);
+  --shTile: 0 1px 1px rgba(70, 45, 20, 0.05), 0 6px 16px -8px rgba(70, 45, 20, 0.16);
+  --shSheet: 0 40px 100px -30px rgba(40, 25, 10, 0.5), 0 12px 30px -12px rgba(40, 25, 10, 0.18);
+  --serif: "Newsreader", "Georgia", "Times New Roman", serif;
+  font-family: "Geist", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  color: var(--ink);
+}
+
+@keyframes pos-sheet-in {
+  from { opacity: 0; transform: translateY(14px) scale(0.985); }
+  to { opacity: 1; transform: none; }
+}
+
+@keyframes pos-fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}

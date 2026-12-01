@@ -6,6 +6,7 @@ using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Logging;
 using Pos.Core.Gateway;
 using Pos.Core.Printing;
+using Pos.Sync;
 
 namespace Pos.Gateway;
 
@@ -67,7 +68,8 @@ public sealed partial class OrderService(GatewayStore store, PrintQueue printQue
         using var tx = connection.BeginTransaction(deferred: true);
         var position = Convert.ToInt64(GatewayStore.Scalar(connection, tx, "SELECT COALESCE(MAX(position), 0) FROM operations;"), CultureInfo.InvariantCulture);
         using var query = GatewayStore.Command(connection, tx, """
-            SELECT id FROM shared_orders WHERE status = 'open' OR submitted_at >= $since ORDER BY number DESC LIMIT 100;
+            SELECT id FROM shared_orders WHERE (status = 'open' AND cancelled_at IS NULL) OR submitted_at >= $since OR cancelled_at >= $since
+            ORDER BY number DESC LIMIT 100;
             """);
         query.Parameters.AddWithValue("$since", DateTimeOffset.UtcNow.Subtract(SubmittedVisibleFor).ToString("O", CultureInfo.InvariantCulture));
         var ids = new List<string>();
@@ -98,10 +100,10 @@ public sealed partial class OrderService(GatewayStore store, PrintQueue printQue
         return LoadIntents(connection, null, orderId);
     }
 
-    public OperationResult CreateOrder(TerminalSession session, CreateOrderRequest request)
+    public OperationResult CreateOrder(TerminalSession session, OperatorRef? actor, CreateOrderRequest request)
     {
         var label = ValidateLabel(request.Label);
-        return Execute(session, "create_order", null, request.OperationId, request, (connection, tx, now) =>
+        return Execute(session, actor, "create_order", null, request.OperationId, request, (connection, tx, now) =>
         {
             var id = Guid.NewGuid().ToString("D");
             var number = Convert.ToInt32(GatewayStore.Scalar(connection, tx, "SELECT COALESCE(MAX(number), 0) + 1 FROM shared_orders;"), CultureInfo.InvariantCulture);
@@ -109,9 +111,12 @@ public sealed partial class OrderService(GatewayStore store, PrintQueue printQue
                 SELECT COALESCE((SELECT currency FROM catalog_state WHERE id = 1 AND mode = 'cloud'), (SELECT currency FROM products ORDER BY sort_order LIMIT 1));
                 """) as string ?? "TND";
             using var insert = GatewayStore.Command(connection, tx, """
-                INSERT INTO shared_orders (id, branch_id, number, label, status, version, currency, created_by, created_at, updated_by, updated_at)
-                VALUES ($id, $branch, $number, $label, 'open', 1, $currency, $terminal, $now, $terminal, $now);
+                INSERT INTO shared_orders (id, branch_id, number, label, status, version, currency, created_by, created_at, updated_by, updated_at,
+                    created_by_operator_id, created_by_operator_name, updated_by_operator_name)
+                VALUES ($id, $branch, $number, $label, 'open', 1, $currency, $terminal, $now, $terminal, $now, $opId, $opName, $opName);
                 """);
+            insert.Parameters.AddWithValue("$opId", (object?)actor?.Id ?? DBNull.Value);
+            insert.Parameters.AddWithValue("$opName", (object?)actor?.Name ?? DBNull.Value);
             insert.Parameters.AddWithValue("$id", id);
             insert.Parameters.AddWithValue("$branch", session.BranchId);
             insert.Parameters.AddWithValue("$number", number);
@@ -124,7 +129,7 @@ public sealed partial class OrderService(GatewayStore store, PrintQueue printQue
         });
     }
 
-    public OperationResult AddItem(TerminalSession session, string orderId, AddItemRequest request)
+    public OperationResult AddItem(TerminalSession session, OperatorRef? actor, string orderId, AddItemRequest request)
     {
         RequireId(orderId, "order_not_found");
         if (string.IsNullOrWhiteSpace(request.ProductId) || request.ProductId.Length > 64)
@@ -137,7 +142,7 @@ public sealed partial class OrderService(GatewayStore store, PrintQueue printQue
             throw new GatewayException(400, "invalid_quantity", $"La quantité doit être comprise entre 1 et {MaxAddQuantity}.");
         }
 
-        return Execute(session, "add_item", orderId, request.OperationId, request, (connection, tx, now) =>
+        return Execute(session, actor, "add_item", orderId, request.OperationId, request, (connection, tx, now) =>
         {
             var order = RequireOpen(connection, tx, orderId);
             var existing = order.Lines.FirstOrDefault(l => l.ProductId == request.ProductId);
@@ -173,12 +178,12 @@ public sealed partial class OrderService(GatewayStore store, PrintQueue printQue
                 insert.ExecuteNonQuery();
             }
 
-            BumpVersion(connection, tx, orderId, session.TerminalId, now);
+            BumpVersion(connection, tx, orderId, session.TerminalId, actor, now);
             return new Applied(orderId, null, [], []);
         });
     }
 
-    public OperationResult SetQuantity(TerminalSession session, string orderId, SetQuantityRequest request)
+    public OperationResult SetQuantity(TerminalSession session, OperatorRef? actor, string orderId, SetQuantityRequest request)
     {
         RequireId(orderId, "order_not_found");
         if (request.Quantity is < 0 or > GatewayProtocol.MaxQuantity)
@@ -186,7 +191,7 @@ public sealed partial class OrderService(GatewayStore store, PrintQueue printQue
             throw new GatewayException(400, "invalid_quantity", $"La quantité doit être comprise entre 0 et {GatewayProtocol.MaxQuantity}.");
         }
 
-        return Execute(session, "set_quantity", orderId, request.OperationId, request, (connection, tx, now) =>
+        return Execute(session, actor, "set_quantity", orderId, request.OperationId, request, (connection, tx, now) =>
         {
             var order = RequireOpen(connection, tx, orderId);
             RequireVersion(order, request.ExpectedVersion);
@@ -196,15 +201,15 @@ public sealed partial class OrderService(GatewayStore store, PrintQueue printQue
             }
 
             SetLineQuantity(connection, tx, orderId, request.ProductId, request.Quantity);
-            BumpVersion(connection, tx, orderId, session.TerminalId, now);
+            BumpVersion(connection, tx, orderId, session.TerminalId, actor, now);
             return new Applied(orderId, request.ExpectedVersion, [], []);
         });
     }
 
-    public OperationResult Submit(TerminalSession session, string orderId, SubmitRequest request)
+    public OperationResult Submit(TerminalSession session, OperatorRef? actor, string orderId, SubmitRequest request)
     {
         RequireId(orderId, "order_not_found");
-        var result = Execute(session, "submit", orderId, request.OperationId, request, (connection, tx, now) =>
+        var result = Execute(session, actor, "submit", orderId, request.OperationId, request, (connection, tx, now) =>
         {
             var order = RequireOpen(connection, tx, orderId);
             RequireVersion(order, request.ExpectedVersion);
@@ -214,16 +219,19 @@ public sealed partial class OrderService(GatewayStore store, PrintQueue printQue
             }
 
             using (var update = GatewayStore.Command(connection, tx, """
-                UPDATE shared_orders SET status = 'submitted', submitted_by = $terminal, submitted_at = $now WHERE id = $id;
+                UPDATE shared_orders SET status = 'submitted', submitted_by = $terminal, submitted_at = $now,
+                    submitted_by_operator_id = $opId, submitted_by_operator_name = $opName WHERE id = $id;
                 """))
             {
                 update.Parameters.AddWithValue("$id", orderId);
+                update.Parameters.AddWithValue("$opId", (object?)actor?.Id ?? DBNull.Value);
+                update.Parameters.AddWithValue("$opName", (object?)actor?.Name ?? DBNull.Value);
                 update.Parameters.AddWithValue("$terminal", session.TerminalId);
                 update.Parameters.AddWithValue("$now", now);
                 update.ExecuteNonQuery();
             }
 
-            BumpVersion(connection, tx, orderId, session.TerminalId, now);
+            BumpVersion(connection, tx, orderId, session.TerminalId, actor, now);
             var (intents, unrouted) = CreatePrintIntents(connection, tx, order, request.OperationId, now);
             return new Applied(orderId, request.ExpectedVersion, intents, unrouted);
         });
@@ -234,6 +242,55 @@ public sealed partial class OrderService(GatewayStore store, PrintQueue printQue
         }
 
         return result;
+    }
+
+    /// <summary>
+    /// Phase 2.2C: cancels an open or sent order with a reason (final). <paramref name="approve"/> is called only when the
+    /// operator lacks orders.cancel, inside the writer lock and only if the cancellation is about to apply (a replay never
+    /// consumes an approval); it returns the approving manager or throws.
+    /// </summary>
+    public OperationResult Cancel(TerminalSession session, OperatorRef actor, bool actorMayCancel, string orderId, CancelOrderRequest request,
+        Func<OperatorRef> approve)
+    {
+        ArgumentNullException.ThrowIfNull(actor);
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(approve);
+        RequireId(orderId, "order_not_found");
+        var reason = request.Reason?.Trim() ?? "";
+        if (reason.Length is 0 or > GatewayProtocol.MaxCancelReasonLength || reason.Any(char.IsControl))
+        {
+            throw new GatewayException(400, "invalid_reason", $"Indiquez le motif de l'annulation ({GatewayProtocol.MaxCancelReasonLength} caractères maximum).");
+        }
+
+        // The approval token is single-use and not part of the request identity: a retry with the same operation id replays.
+        return Execute(session, actor, SyncEventTypes.CancelOrder, orderId, request.OperationId, request with { ApprovalToken = null }, (connection, tx, now) =>
+        {
+            var order = LoadOrder(connection, tx, orderId) ?? throw NotFound();
+            if (order.Status == SharedOrderStatus.Cancelled)
+            {
+                throw new GatewayException(409, "order_cancelled", $"La commande n°{order.Number} est déjà annulée.", order);
+            }
+
+            RequireVersion(order, request.ExpectedVersion);
+            var approver = actorMayCancel ? null : approve();
+            using (var update = GatewayStore.Command(connection, tx, """
+                UPDATE shared_orders SET cancelled_at = $now, cancelled_by_operator_id = $opId, cancelled_by_operator_name = $opName,
+                    cancel_reason = $reason, cancel_approved_by_id = $apId, cancel_approved_by_name = $apName WHERE id = $id;
+                """))
+            {
+                update.Parameters.AddWithValue("$id", orderId);
+                update.Parameters.AddWithValue("$now", now);
+                update.Parameters.AddWithValue("$opId", actor.Id);
+                update.Parameters.AddWithValue("$opName", actor.Name);
+                update.Parameters.AddWithValue("$reason", reason);
+                update.Parameters.AddWithValue("$apId", (object?)approver?.Id ?? DBNull.Value);
+                update.Parameters.AddWithValue("$apName", (object?)approver?.Name ?? DBNull.Value);
+                update.ExecuteNonQuery();
+            }
+
+            BumpVersion(connection, tx, orderId, session.TerminalId, actor, now);
+            return new Applied(orderId, request.ExpectedVersion, [], []);
+        });
     }
 
     /// <summary>
@@ -283,6 +340,7 @@ public sealed partial class OrderService(GatewayStore store, PrintQueue printQue
 
     private OperationResult Execute(
         TerminalSession session,
+        OperatorRef? actor,
         string type,
         string? orderId,
         string operationId,
@@ -323,10 +381,11 @@ public sealed partial class OrderService(GatewayStore store, PrintQueue printQue
             var now = store.Now();
             long position;
             using (var insert = GatewayStore.Command(connection, tx, """
-                INSERT INTO operations (operation_id, terminal_id, type, status, request_hash, at)
-                VALUES ($op, $terminal, $type, 'applied', $hash, $now) RETURNING position;
+                INSERT INTO operations (operation_id, terminal_id, type, status, request_hash, at, operator_id)
+                VALUES ($op, $terminal, $type, 'applied', $hash, $now, $operator) RETURNING position;
                 """))
             {
+                insert.Parameters.AddWithValue("$operator", (object?)actor?.Id ?? DBNull.Value);
                 insert.Parameters.AddWithValue("$op", operationId);
                 insert.Parameters.AddWithValue("$terminal", session.TerminalId);
                 insert.Parameters.AddWithValue("$type", type);
@@ -353,8 +412,9 @@ public sealed partial class OrderService(GatewayStore store, PrintQueue printQue
             }
 
             // Same transaction: the change and its cloud outbox event commit (or roll back) together.
-            var sequence = GatewayStore.AppendOutbox(connection, tx, operationId, type, position, session.TerminalId, GatewayStore.ToSyncOrder(order),
-                type == "submit" ? [.. applied.Intents.Select(i => i.StationId)] : null, null, now);
+            var sequence = GatewayStore.AppendOutbox(connection, tx, operationId, type, position, session.TerminalId,
+                GatewayStore.ToSyncOrder(order, LoadOperatorIds(connection, tx, order.Id)),
+                type == "submit" ? [.. applied.Intents.Select(i => i.StationId)] : null, null, now, actor?.ToSync());
 
             tx.Commit();
             LogApplied(logger, type, operationId, session.TerminalId, order.Id, order.Version, position);
@@ -447,9 +507,12 @@ public sealed partial class OrderService(GatewayStore store, PrintQueue printQue
     private static SharedOrder RequireOpen(SqliteConnection connection, SqliteTransaction tx, string orderId)
     {
         var order = LoadOrder(connection, tx, orderId) ?? throw NotFound();
-        return order.Status == SharedOrderStatus.Open
-            ? order
-            : throw new GatewayException(409, "order_already_submitted", $"La commande n°{order.Number} a déjà été envoyée en préparation.", order);
+        return order.Status switch
+        {
+            SharedOrderStatus.Open => order,
+            SharedOrderStatus.Cancelled => throw new GatewayException(409, "order_cancelled", $"La commande n°{order.Number} a été annulée.", order),
+            _ => throw new GatewayException(409, "order_already_submitted", $"La commande n°{order.Number} a déjà été envoyée en préparation.", order),
+        };
     }
 
     private static void RequireVersion(SharedOrder order, long expectedVersion)
@@ -472,11 +535,12 @@ public sealed partial class OrderService(GatewayStore store, PrintQueue printQue
         command.ExecuteNonQuery();
     }
 
-    private static void BumpVersion(SqliteConnection connection, SqliteTransaction tx, string orderId, string terminalId, string now)
+    private static void BumpVersion(SqliteConnection connection, SqliteTransaction tx, string orderId, string terminalId, OperatorRef? actor, string now)
     {
         using var update = GatewayStore.Command(connection, tx, """
-            UPDATE shared_orders SET version = version + 1, updated_by = $terminal, updated_at = $now WHERE id = $id;
+            UPDATE shared_orders SET version = version + 1, updated_by = $terminal, updated_at = $now, updated_by_operator_name = $opName WHERE id = $id;
             """);
+        update.Parameters.AddWithValue("$opName", (object?)actor?.Name ?? DBNull.Value);
         update.Parameters.AddWithValue("$id", orderId);
         update.Parameters.AddWithValue("$terminal", terminalId);
         update.Parameters.AddWithValue("$now", now);
@@ -486,7 +550,10 @@ public sealed partial class OrderService(GatewayStore store, PrintQueue printQue
     internal static SharedOrder? LoadOrder(SqliteConnection connection, SqliteTransaction? tx, string orderId)
     {
         using var query = GatewayStore.Command(connection, tx, """
-            SELECT o.id, o.number, o.label, o.status, o.version, o.currency, c.name, u.name, o.created_at, o.updated_at, o.submitted_at, s.name
+            SELECT o.id, o.number, o.label, CASE WHEN o.cancelled_at IS NULL THEN o.status ELSE 'cancelled' END, o.version, o.currency,
+                   c.name, u.name, o.created_at, o.updated_at, o.submitted_at, s.name,
+                   o.created_by_operator_name, o.updated_by_operator_name, o.submitted_by_operator_name, o.cancelled_at, o.cancelled_by_operator_name,
+                   o.cancel_reason, o.cancel_approved_by_name
             FROM shared_orders o
             JOIN terminals c ON c.id = o.created_by
             JOIN terminals u ON u.id = o.updated_by
@@ -505,6 +572,8 @@ public sealed partial class OrderService(GatewayStore store, PrintQueue printQue
             (reader.GetString(0), reader.GetInt32(1), Text(2), reader.GetString(3), reader.GetInt64(4), reader.GetString(5));
         var (createdBy, updatedBy, createdAt, updatedAt, submittedAt, submittedBy) =
             (reader.GetString(6), reader.GetString(7), reader.GetString(8), reader.GetString(9), Text(10), Text(11));
+        var (createdOp, updatedOp, submittedOp, cancelledAt, cancelledOp, cancelReason, approvedBy) =
+            (Text(12), Text(13), Text(14), Text(15), Text(16), Text(17), Text(18));
 
         var lines = new List<SharedOrderLine>();
         using var linesQuery = GatewayStore.Command(connection, tx, """
@@ -525,7 +594,21 @@ public sealed partial class OrderService(GatewayStore store, PrintQueue printQue
         }
 
         return new SharedOrder(id, number, label, status, version, lines, lines.Sum(l => l.Quantity), lines.Sum(l => l.LineTotalMinor),
-            currency, createdBy, updatedBy, createdAt, updatedAt, submittedAt, submittedBy);
+            currency, createdBy, updatedBy, createdAt, updatedAt, submittedAt, submittedBy,
+            createdOp, updatedOp, submittedOp, cancelledAt, cancelledOp, cancelReason, approvedBy);
+    }
+
+    /// <summary>Operator ids for the cloud event (the terminal-facing <see cref="SharedOrder"/> carries names only).</summary>
+    internal static OrderOperatorIds LoadOperatorIds(SqliteConnection connection, SqliteTransaction? tx, string orderId)
+    {
+        using var query = GatewayStore.Command(connection, tx, """
+            SELECT created_by_operator_id, submitted_by_operator_id, cancelled_by_operator_id, cancel_approved_by_id FROM shared_orders WHERE id = $id;
+            """);
+        query.Parameters.AddWithValue("$id", orderId);
+        using var reader = query.ExecuteReader();
+        reader.Read();
+        string? Text(int i) => reader.IsDBNull(i) ? null : reader.GetString(i);
+        return new OrderOperatorIds(Text(0), Text(1), Text(2), Text(3));
     }
 
     private static List<PrintIntent> LoadIntents(SqliteConnection connection, SqliteTransaction? tx, string orderId)

@@ -167,6 +167,35 @@ namespace Pos.Cloud.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("business_id");
 
+                    b.Property<string>("CancelApprovedById")
+                        .HasMaxLength(36)
+                        .HasColumnType("character varying(36)")
+                        .HasColumnName("cancel_approved_by_id");
+
+                    b.Property<string>("CancelApprovedByName")
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)")
+                        .HasColumnName("cancel_approved_by_name");
+
+                    b.Property<string>("CancelReason")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("cancel_reason");
+
+                    b.Property<DateTimeOffset?>("CancelledAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("cancelled_at");
+
+                    b.Property<string>("CancelledByOperatorId")
+                        .HasMaxLength(36)
+                        .HasColumnType("character varying(36)")
+                        .HasColumnName("cancelled_by_operator_id");
+
+                    b.Property<string>("CancelledByOperatorName")
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)")
+                        .HasColumnName("cancelled_by_operator_name");
+
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
@@ -175,6 +204,16 @@ namespace Pos.Cloud.Migrations
                         .IsRequired()
                         .HasColumnType("text")
                         .HasColumnName("created_by_name");
+
+                    b.Property<string>("CreatedByOperatorId")
+                        .HasMaxLength(36)
+                        .HasColumnType("character varying(36)")
+                        .HasColumnName("created_by_operator_id");
+
+                    b.Property<string>("CreatedByOperatorName")
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)")
+                        .HasColumnName("created_by_operator_name");
 
                     b.Property<string>("Currency")
                         .IsRequired()
@@ -218,6 +257,16 @@ namespace Pos.Cloud.Migrations
                         .HasColumnType("text")
                         .HasColumnName("submitted_by_name");
 
+                    b.Property<string>("SubmittedByOperatorId")
+                        .HasMaxLength(36)
+                        .HasColumnType("character varying(36)")
+                        .HasColumnName("submitted_by_operator_id");
+
+                    b.Property<string>("SubmittedByOperatorName")
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)")
+                        .HasColumnName("submitted_by_operator_name");
+
                     b.Property<long>("TotalMinor")
                         .HasColumnType("bigint")
                         .HasColumnName("total_minor");
@@ -247,7 +296,9 @@ namespace Pos.Cloud.Migrations
 
                     b.ToTable("orders", null, t =>
                         {
-                            t.HasCheckConstraint("ck_orders_status", "status IN ('open', 'submitted')");
+                            t.HasCheckConstraint("ck_orders_cancelled", "(status = 'cancelled') = (cancelled_at IS NOT NULL)");
+
+                            t.HasCheckConstraint("ck_orders_status", "status IN ('open', 'submitted', 'cancelled')");
 
                             t.HasCheckConstraint("ck_orders_total", "total_minor >= 0");
 
@@ -445,6 +496,19 @@ namespace Pos.Cloud.Migrations
                     b.Property<Guid>("OrganizationId")
                         .HasColumnType("uuid")
                         .HasColumnName("organization_id");
+
+                    b.Property<byte[]>("StaffPinKey")
+                        .HasColumnType("bytea")
+                        .HasColumnName("staff_pin_key");
+
+                    b.Property<string>("StaffPinKeyId")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("staff_pin_key_id");
+
+                    b.Property<long>("StaffRevision")
+                        .HasColumnType("bigint")
+                        .HasColumnName("staff_revision");
 
                     b.Property<DateTimeOffset?>("UpdatedAt")
                         .HasColumnType("timestamp with time zone")
@@ -1318,6 +1382,114 @@ namespace Pos.Cloud.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Pos.Cloud.StaffBranchAssignment", b =>
+                {
+                    b.Property<Guid>("StaffId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("staff_id");
+
+                    b.Property<Guid>("BranchId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("branch_id");
+
+                    b.Property<Guid>("BusinessId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("business_id");
+
+                    b.Property<Guid>("OrganizationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("organization_id");
+
+                    b.HasKey("StaffId", "BranchId")
+                        .HasName("pk_staff_branch_assignments");
+
+                    b.HasIndex("OrganizationId", "BusinessId", "BranchId")
+                        .HasDatabaseName("ix_staff_branch_assignments_organization_id_business_id_branch~");
+
+                    b.HasIndex("OrganizationId", "BusinessId", "StaffId")
+                        .HasDatabaseName("ix_staff_branch_assignments_organization_id_business_id_staff_~");
+
+                    b.ToTable("staff_branch_assignments", (string)null);
+                });
+
+            modelBuilder.Entity("Pos.Cloud.StaffMember", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("BusinessId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("business_id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<DateTimeOffset?>("DeactivatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("deactivated_at");
+
+                    b.Property<string>("DisplayName")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)")
+                        .HasColumnName("display_name");
+
+                    b.Property<Guid>("OrganizationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("organization_id");
+
+                    b.PrimitiveCollection<string[]>("Permissions")
+                        .IsRequired()
+                        .HasColumnType("text[]")
+                        .HasColumnName("permissions");
+
+                    b.Property<DateTimeOffset?>("PinSetAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("pin_set_at");
+
+                    b.Property<string>("PinVerifier")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("pin_verifier");
+
+                    b.Property<string>("Role")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("role");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<int>("Version")
+                        .HasColumnType("integer")
+                        .HasColumnName("version");
+
+                    b.HasKey("Id")
+                        .HasName("pk_staff_members");
+
+                    b.HasAlternateKey("OrganizationId", "BusinessId", "Id")
+                        .HasName("ak_staff_members_organization_id_business_id_id");
+
+                    b.HasIndex(new[] { "OrganizationId", "BusinessId", "PinVerifier" }, "ux_staff_members_pin")
+                        .IsUnique()
+                        .HasDatabaseName("ux_staff_members_pin")
+                        .HasFilter("pin_verifier IS NOT NULL AND deactivated_at IS NULL");
+
+                    b.ToTable("staff_members", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_staff_members_permissions", "permissions <@ ARRAY['orders', 'orders.cancel', 'payments', 'refunds', 'discount', 'reports']::text[]");
+
+                            t.HasCheckConstraint("ck_staff_members_pin_verifier", "pin_verifier IS NULL OR pin_verifier ~ '^[0-9A-F]{64}$'");
+
+                            t.HasCheckConstraint("ck_staff_members_role", "role IN ('caissier', 'serveur', 'manager')");
+                        });
+                });
+
             modelBuilder.Entity("Pos.Cloud.SyncEventRecord", b =>
                 {
                     b.Property<Guid>("BranchId")
@@ -1659,6 +1831,36 @@ namespace Pos.Cloud.Migrations
                         .HasPrincipalKey("OrganizationId", "BusinessId", "Id")
                         .OnDelete(DeleteBehavior.Restrict)
                         .HasConstraintName("fk_report_keys_branches_organization_id_business_id_branch_id");
+                });
+
+            modelBuilder.Entity("Pos.Cloud.StaffBranchAssignment", b =>
+                {
+                    b.HasOne("Pos.Cloud.Branch", null)
+                        .WithMany()
+                        .HasForeignKey("OrganizationId", "BusinessId", "BranchId")
+                        .HasPrincipalKey("OrganizationId", "BusinessId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_staff_branch_assignments_branches_organization_id_business_~");
+
+                    b.HasOne("Pos.Cloud.StaffMember", null)
+                        .WithMany()
+                        .HasForeignKey("OrganizationId", "BusinessId", "StaffId")
+                        .HasPrincipalKey("OrganizationId", "BusinessId", "Id")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_staff_branch_assignments_staff_members_organization_id_busi~");
+                });
+
+            modelBuilder.Entity("Pos.Cloud.StaffMember", b =>
+                {
+                    b.HasOne("Pos.Cloud.Business", null)
+                        .WithMany()
+                        .HasForeignKey("OrganizationId", "BusinessId")
+                        .HasPrincipalKey("OrganizationId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_staff_members_businesses_organization_id_business_id");
                 });
 
             modelBuilder.Entity("Pos.Cloud.SyncEventRecord", b =>

@@ -422,3 +422,19 @@ See [docs/18-CLOUD-CATALOG.md](docs/18-CLOUD-CATALOG.md).
 - **Operations:** `Pos.Gateway status` shows the catalog revision and errors; `run --catalog-poll <s>`.
 
 See [docs/19-CLOUD-CATALOG-SYNC.md](docs/19-CLOUD-CATALOG-SYNC.md).
+
+## Staff, PIN authentication and permissions (Phase 2.2C)
+
+- **Staff in the cloud:** roles (`caissier`, `serveur`, `manager`), permissions and branch assignments under
+  `v1/organizations/{org}/businesses/{biz}/staff`. The 4-digit PIN is returned once; the cloud keeps only a keyed verifier.
+- **Offline PIN sign-in:** gateways pull their branch's staff (`GET /v1/sync/staff`). Tills unlock with a PIN through
+  the gateway, without internet. Lock, auto-lock, operator switching, and lockouts per till and per branch.
+- **Attribution and manager authorization:** orders record who created, submitted and cancelled them. A cancellation
+  without `orders.cancel` needs a manager's PIN (single-use approval). Deactivation revokes access on the tills.
+- **Owner Dashboard:** `apps/owner-dashboard` (Products module on the real catalog API), served by the cloud under
+  `/app` (built by `scripts/build.ps1`).
+- **POS:** lock screen, PIN keypad and operator chip from the approved design; the product grid refreshes live after a
+  catalog synchronization.
+- **E2E:** `node tests/e2e/staff-dashboard.mjs` (needs PostgreSQL binaries and Microsoft Edge).
+
+See [docs/20-STAFF-PIN-PERMISSIONS.md](docs/20-STAFF-PIN-PERMISSIONS.md).

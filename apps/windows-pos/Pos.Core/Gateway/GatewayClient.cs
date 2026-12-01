@@ -34,7 +34,19 @@ public sealed record GatewayStatus(
 /// <summary>Operator-facing message, e.g. the outcome of an operation interrupted by a disconnection.</summary>
 public sealed record GatewayNotice(long Id, string Tone, string Message, string At);
 
-public sealed record GatewaySnapshot(GatewayStatus Status, IReadOnlyList<SharedOrder> Orders, IReadOnlyList<GatewayNotice> Notices);
+/// <summary>
+/// Phase 2.2C: staff sign-in on this till. <see cref="Required"/>: the branch has staff, so shared orders need a signed-in
+/// operator (the UI shows the PIN screen). The operator token stays in memory only: a POS restart asks for the PIN again.
+/// </summary>
+public sealed record OperatorState(bool Required, int PinLength, OperatorInfo? Current);
+
+/// <summary><see cref="CatalogRevision"/>: the cloud catalog revision applied on this till (the UI reloads products when it changes).</summary>
+public sealed record GatewaySnapshot(
+    GatewayStatus Status,
+    IReadOnlyList<SharedOrder> Orders,
+    IReadOnlyList<GatewayNotice> Notices,
+    long? CatalogRevision,
+    OperatorState Operator);
 
 /// <summary>
 /// A terminal's connection to the branch gateway.
@@ -75,6 +87,8 @@ public sealed partial class GatewayClient : IAsyncDisposable
     private GatewayLink? _link;
     private string? _token;
     private CancellationTokenSource? _session; // the current connection; cancelled by an unpair
+    private StaffStatusInfo? _staff;
+    private OperatorLoginResponse? _operator; // memory only
 
     public GatewayClient(TerminalStore store, ILogger<GatewayClient> logger)
     {
@@ -96,7 +110,9 @@ public sealed partial class GatewayClient : IAsyncDisposable
             return new GatewaySnapshot(
                 _status with { PendingOperations = _store.ListPending().Count },
                 [.. _orders.Values.OrderByDescending(o => o.Status == SharedOrderStatus.Open).ThenByDescending(o => o.Number)],
-                [.. _notices]);
+                [.. _notices],
+                _catalog?.Revision,
+                new OperatorState(_staff?.Required ?? false, _staff?.PinLength ?? 4, _operator?.Operator));
         }
     }
 
@@ -237,6 +253,8 @@ public sealed partial class GatewayClient : IAsyncDisposable
         {
             _link = null;
             _token = null;
+            _staff = null;
+            _operator = null;
             _orders = new(StringComparer.Ordinal);
             _status = NewStatus(GatewayState.NotConfigured, null);
             session = _session;
@@ -293,6 +311,7 @@ public sealed partial class GatewayClient : IAsyncDisposable
                 hub = BuildHub(link);
                 hub.On<OrderChangedEvent>(GatewayProtocol.OrderChangedMethod, e => Apply(e.Order));
                 hub.On<CatalogChangedEvent>(GatewayProtocol.CatalogChangedMethod, e => _ = ReloadCatalogAsync(link, e.Revision, session.Token));
+                hub.On<StaffChangedEvent>(GatewayProtocol.StaffChangedMethod, e => _ = ReloadStaffAsync(link, e.Revision, session.Token));
                 hub.Closed += ex =>
                 {
                     closed.TrySetResult(ex);
@@ -304,6 +323,7 @@ public sealed partial class GatewayClient : IAsyncDisposable
                 await ResolvePendingAsync(link, session.Token).ConfigureAwait(false);
                 await RefreshAsync(link, session.Token).ConfigureAwait(false);
                 await RefreshCatalogAsync(link, session.Token).ConfigureAwait(false);
+                await RefreshStaffAsync(link, session.Token).ConfigureAwait(false);
                 failures = 0;
                 SetStatus(GatewayState.Connected, null);
                 LogConnected(_logger, link.GatewayUrl);
@@ -369,6 +389,85 @@ public sealed partial class GatewayClient : IAsyncDisposable
         MutateAsync(operationId, "submit", "Envoi en préparation", $"orders/{RequireId(orderId)}/submit",
             new SubmitRequest(operationId, expectedVersion), ct);
 
+    /// <summary>Phase 2.2C: cancels an order with a reason; <paramref name="approvalToken"/> comes from <see cref="AuthorizeAsync"/>.</summary>
+    public Task<OperationResult> CancelOrderAsync(string operationId, string orderId, long expectedVersion, string reason, string? approvalToken, CancellationToken ct = default) =>
+        MutateAsync(operationId, "cancel_order", "Annulation de commande", $"orders/{RequireId(orderId)}/cancel",
+            new CancelOrderRequest(operationId, expectedVersion, reason, approvalToken), ct);
+
+    // ------------------------------------------------------------------ Phase 2.2C: operators (staff PIN)
+
+    /// <summary>Signs a staff member in on this till with their PIN (replaces the current operator). The PIN is never logged.</summary>
+    public async Task<OperatorInfo> LoginOperatorAsync(string pin, CancellationToken ct = default)
+    {
+        RequirePinShape(pin);
+        var link = RequireConnected();
+        using var response = await SendAsync(link, HttpMethod.Post, "operators/login", new OperatorLoginRequest(pin), ct).ConfigureAwait(false);
+        await EnsureSuccess(response).ConfigureAwait(false);
+        var login = (await response.Content.ReadFromJsonAsync<OperatorLoginResponse>(GatewayProtocol.Json, ct).ConfigureAwait(false))!;
+        lock (_gate)
+        {
+            _operator = login;
+        }
+
+        LogOperator(_logger, login.Operator.Id, "signed in");
+        RaiseChanged();
+        return login.Operator;
+    }
+
+    /// <summary>Locks the till (or signs the operator out): the operator token is discarded locally even if the gateway is unreachable.</summary>
+    public async Task LockOperatorAsync(string reason, CancellationToken ct = default)
+    {
+        OperatorLoginResponse? current;
+        GatewayLink? link;
+        lock (_gate)
+        {
+            current = _operator;
+            link = _link;
+        }
+
+        if (current is not null && link is not null && Status.State == GatewayState.Connected)
+        {
+            try
+            {
+                using var response = await SendAsync(link, HttpMethod.Post, "operators/logout", new OperatorLogoutRequest(reason == "logout" ? "logout" : "lock"), ct)
+                    .ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException && !ct.IsCancellationRequested)
+            {
+                LogOperator(_logger, current.Operator.Id, "lock not confirmed by the gateway (session expires there)");
+            }
+        }
+
+        lock (_gate)
+        {
+            if (ReferenceEquals(_operator, current))
+            {
+                _operator = null;
+            }
+        }
+
+        RaiseChanged();
+    }
+
+    /// <summary>A manager authorizes one sensitive action (e.g. orders.cancel) on one order with their PIN; returns a single-use token.</summary>
+    public async Task<ApprovalResponse> AuthorizeAsync(string pin, string action, string? orderId, CancellationToken ct = default)
+    {
+        RequirePinShape(pin);
+        var link = RequireConnected();
+        using var response = await SendAsync(link, HttpMethod.Post, "operators/authorize",
+            new ApprovalRequest(pin, action, orderId is null ? null : RequireId(orderId)), ct).ConfigureAwait(false);
+        await EnsureSuccess(response).ConfigureAwait(false);
+        return (await response.Content.ReadFromJsonAsync<ApprovalResponse>(GatewayProtocol.Json, ct).ConfigureAwait(false))!;
+    }
+
+    private static void RequirePinShape(string pin)
+    {
+        if (pin is null || pin.Length is < 4 or > 8 || !pin.All(char.IsAsciiDigit))
+        {
+            throw new PosValidationException("pin_invalid", "Code incorrect.");
+        }
+    }
+
     public async Task<IReadOnlyList<PrintIntent>> PrintIntentsAsync(string orderId, CancellationToken ct = default)
     {
         var link = RequireConnected();
@@ -405,6 +504,11 @@ public sealed partial class GatewayClient : IAsyncDisposable
                     if (error.Current is not null)
                     {
                         Apply(error.Current);
+                    }
+
+                    if (error.Code == "operator_required")
+                    {
+                        DropOperator(); // expired, revoked or gateway restarted: the UI shows the PIN screen
                     }
 
                     throw new PosValidationException(error.Code, error.Message);
@@ -515,6 +619,67 @@ public sealed partial class GatewayClient : IAsyncDisposable
         RaiseChanged();
     }
 
+    private async Task RefreshStaffAsync(GatewayLink link, CancellationToken ct)
+    {
+        using var response = await SendAsync(link, HttpMethod.Get, "staff/status", null, ct).ConfigureAwait(false);
+        await EnsureSuccess(response).ConfigureAwait(false);
+        var staff = (await response.Content.ReadFromJsonAsync<StaffStatusInfo>(GatewayProtocol.Json, ct).ConfigureAwait(false))!;
+        bool hasOperator;
+        lock (_gate)
+        {
+            _staff = staff;
+            hasOperator = _operator is not null;
+        }
+
+        if (hasOperator)
+        {
+            // Still valid? (gateway restarted: sessions live in its memory; member deactivated or moved).
+            using var current = await SendAsync(link, HttpMethod.Get, "operators/current", null, ct).ConfigureAwait(false);
+            await EnsureSuccess(current).ConfigureAwait(false);
+            if (current.StatusCode == HttpStatusCode.NoContent)
+            {
+                DropOperator();
+            }
+            else
+            {
+                var info = (await current.Content.ReadFromJsonAsync<OperatorInfo>(GatewayProtocol.Json, ct).ConfigureAwait(false))!;
+                lock (_gate)
+                {
+                    if (_operator is not null)
+                    {
+                        _operator = _operator with { Operator = info }; // permissions may have changed
+                    }
+                }
+            }
+        }
+
+        RaiseChanged();
+    }
+
+    private async Task ReloadStaffAsync(GatewayLink link, long revision, CancellationToken ct)
+    {
+        try
+        {
+            await RefreshStaffAsync(link, ct).ConfigureAwait(false);
+        }
+#pragma warning disable CA1031 // a notification must never break the connection; the next (re)connection re-checks anyway
+        catch (Exception ex)
+#pragma warning restore CA1031
+        {
+            LogStaffReloadFailed(_logger, revision, Describe(ex));
+        }
+    }
+
+    private void DropOperator()
+    {
+        lock (_gate)
+        {
+            _operator = null;
+        }
+
+        RaiseChanged();
+    }
+
     private async Task ReloadCatalogAsync(GatewayLink link, long revision, CancellationToken ct)
     {
         try
@@ -579,6 +744,16 @@ public sealed partial class GatewayClient : IAsyncDisposable
             }
 
             request.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", token);
+            string? operatorToken;
+            lock (_gate)
+            {
+                operatorToken = _operator?.Token;
+            }
+
+            if (operatorToken is not null)
+            {
+                request.Headers.Add(GatewayProtocol.OperatorHeader, operatorToken);
+            }
             if (body is not null)
             {
                 request.Content = JsonContent.Create(body, body.GetType(), options: GatewayProtocol.Json);
@@ -779,6 +954,12 @@ public sealed partial class GatewayClient : IAsyncDisposable
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Interrupted operation {OperationId} ({OperationType}) resolved as {Resolution}")]
     private static partial void LogResolved(ILogger logger, string operationId, string operationType, string resolution);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Operator {StaffId}: {What}")]
+    private static partial void LogOperator(ILogger logger, string staffId, string what);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Staff reload after revision {Revision} failed: {Reason}")]
+    private static partial void LogStaffReloadFailed(ILogger logger, long revision, string reason);
 
     [LoggerMessage(Level = LogLevel.Error, Message = "Gateway change listener failed")]
     private static partial void LogListenerFailed(ILogger logger, Exception exception);

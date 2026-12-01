@@ -257,6 +257,15 @@ try
                 Console.WriteLine($"Catalogue — dernière vérification {catalog.LastCheckAt} : {catalog.LastError}");
             }
 
+            var staff = store.GetStaffStatus();
+            Console.WriteLine(staff.Revision is { } staffRevision
+                ? $"Personnel : révision {staffRevision} appliquée le {staff.AppliedAt}, {staff.Members} membres ({staff.WithPin} avec code PIN)" + (staff.Members == 0 ? " — code PIN non requis." : " — code PIN requis.")
+                : "Personnel : non configuré (code PIN non requis).");
+            if (staff.LastError is not null)
+            {
+                Console.WriteLine($"Personnel — dernière vérification {staff.LastCheckAt} : {staff.LastError}");
+            }
+
             var recovery = store.GetRecoveryState();
             Console.WriteLine(recovery.IsNormal
                 ? "Récupération : aucune (service normal)."
@@ -358,6 +367,7 @@ static async Task<int> RunAsync(GatewayStore store, Cli options, string dataDir,
     builder.Services.AddSingleton(store);
     builder.Services.AddSingleton(certificate);
     builder.Services.AddSingleton<TerminalAuth>();
+    builder.Services.AddSingleton<OperatorAuth>();
     builder.Services.AddSingleton<ConnectedTerminals>();
     builder.Services.AddSingleton<Broadcaster>();
     builder.Services.AddHostedService<HubSessionMonitor>();
@@ -427,11 +437,17 @@ static async Task<int> RunAsync(GatewayStore store, Cli options, string dataDir,
             http.Connection.RemoteIpAddress?.ToString() ?? "?", _ => new FixedWindowRateLimiterOptions { PermitLimit = 60, Window = TimeSpan.FromMinutes(1) }));
         o.AddPolicy(GatewayApi.EnrollRateLimit, http => RateLimitPartition.GetFixedWindowLimiter(
             http.Connection.RemoteIpAddress?.ToString() ?? "?", _ => new FixedWindowRateLimiterOptions { PermitLimit = 10, Window = TimeSpan.FromMinutes(1) }));
+        // PIN entry (doc 20): on top of the persisted lockout, a per-address ceiling.
+        o.AddPolicy(GatewayApi.PinRateLimit, http => RateLimitPartition.GetFixedWindowLimiter(
+            http.Connection.RemoteIpAddress?.ToString() ?? "?", _ => new FixedWindowRateLimiterOptions { PermitLimit = 30, Window = TimeSpan.FromMinutes(1) }));
     });
 
     var app = builder.Build();
     var broadcaster = app.Services.GetRequiredService<Broadcaster>();
     syncWorker.CatalogApplied = broadcaster.CatalogChanged;
+    var operators = app.Services.GetRequiredService<OperatorAuth>();
+    operators.StaffChanged = broadcaster.StaffChanged;
+    syncWorker.StaffApplied = operators.Reload;
     app.Use(async (http, next) =>
     {
         if (!GatewayApi.IsLocalNetwork(http.Connection.RemoteIpAddress))

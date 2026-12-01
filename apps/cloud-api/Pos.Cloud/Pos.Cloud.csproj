@@ -18,6 +18,14 @@
     </PackageReference>
   </ItemGroup>
 
+  <!-- Phase 2.2C: the Owner Dashboard build (apps/owner-dashboard, npm run build), served under /app when present. -->
+  <PropertyGroup>
+    <DashboardDist>$(MSBuildThisFileDirectory)..\..\owner-dashboard\dist\</DashboardDist>
+  </PropertyGroup>
+  <ItemGroup Condition="Exists('$(DashboardDist)index.html')">
+    <None Include="$(DashboardDist)**\*" Link="dashboard\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" Visible="false" />
+  </ItemGroup>
+
   <ItemGroup>
     <ProjectReference Include="..\..\shared\Pos.Sync.Contracts\Pos.Sync.Contracts.csproj" />
   </ItemGroup>

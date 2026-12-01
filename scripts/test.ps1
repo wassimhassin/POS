@@ -27,6 +27,13 @@ try {
 }
 finally { Pop-Location }
 
+Push-Location $DashboardDir
+try {
+    Invoke-Step 'Dashboard typecheck' { npm run typecheck }
+    Invoke-Step 'Dashboard unit tests (Vitest)' { npm test }
+}
+finally { Pop-Location }
+
 Invoke-Step '.NET tests, Debug (xUnit)' { dotnet test $Solution -c Debug --no-build -m:1 -- xUnit.MaxParallelThreads=2 }
 Invoke-Step 'Deployment rehearsal (Debug)' { & "$PSScriptRoot\ci-deploy-check.ps1" -Configuration Debug }
 Invoke-Step 'Build .NET solution (Release)' { dotnet build $Solution -c Release }

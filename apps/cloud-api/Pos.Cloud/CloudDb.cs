@@ -40,6 +40,18 @@ public sealed class Business
     /// </summary>
     public long CatalogRevision { get; set; }
 
+    /// <summary>Staff revision (doc 20): incremented by database triggers on every change of the business's staff or assignments.</summary>
+    public long StaffRevision { get; set; }
+
+    /// <summary>
+    /// Per-business key of the staff PIN verifiers (HMAC-SHA256), sealed with the application data keys (AES-256-GCM, bound to
+    /// the business id; <see cref="StaffPinKeyId"/> names the data key). Created with the first staff member; sent to the
+    /// business's gateways so they verify PINs offline.
+    /// </summary>
+    public byte[]? StaffPinKey { get; set; }
+
+    public string? StaffPinKeyId { get; set; }
+
     public string Name { get; set; } = "";
     public DateTimeOffset CreatedAt { get; set; }
 
@@ -153,6 +165,18 @@ public sealed class BranchOrder
     public DateTimeOffset CreatedAt { get; set; }
     public DateTimeOffset UpdatedAt { get; set; }
     public DateTimeOffset? SubmittedAt { get; set; }
+
+    // Phase 2.2C (doc 20): staff attribution (ids and names as recorded by the branch) and cancellation.
+    public string? CreatedByOperatorId { get; set; }
+    public string? CreatedByOperatorName { get; set; }
+    public string? SubmittedByOperatorId { get; set; }
+    public string? SubmittedByOperatorName { get; set; }
+    public DateTimeOffset? CancelledAt { get; set; }
+    public string? CancelledByOperatorId { get; set; }
+    public string? CancelledByOperatorName { get; set; }
+    public string? CancelReason { get; set; }
+    public string? CancelApprovedById { get; set; }
+    public string? CancelApprovedByName { get; set; }
     public long LastSequence { get; set; }
     public List<BranchOrderLine> Lines { get; set; } = [];
 }
@@ -168,6 +192,35 @@ public sealed class BranchOrderLine
     public int Quantity { get; set; }
     public long LineTotalMinor { get; set; }
     public string? StationId { get; set; }
+}
+
+/// <summary>
+/// A branch staff member of a business (doc 20): NOT a cloud account. Authenticates only at a branch gateway with a PIN,
+/// of which only the keyed verifier is stored. Deactivated members keep their row (attribution of past sales).
+/// </summary>
+public sealed class StaffMember
+{
+    public Guid OrganizationId { get; set; }
+    public Guid BusinessId { get; set; }
+    public Guid Id { get; set; }
+    public string DisplayName { get; set; } = "";
+    public string Role { get; set; } = "";
+    public string[] Permissions { get; set; } = [];
+    public string? PinVerifier { get; set; }
+    public DateTimeOffset? PinSetAt { get; set; }
+    public int Version { get; set; } = 1;
+    public DateTimeOffset CreatedAt { get; set; }
+    public DateTimeOffset? UpdatedAt { get; set; }
+    public DateTimeOffset? DeactivatedAt { get; set; }
+}
+
+/// <summary>A staff member may work in a branch of their business (the gateway of that branch receives them).</summary>
+public sealed class StaffBranchAssignment
+{
+    public Guid OrganizationId { get; set; }
+    public Guid BusinessId { get; set; }
+    public Guid StaffId { get; set; }
+    public Guid BranchId { get; set; }
 }
 
 /// <summary>A category of a business's catalog (doc 18). Archived categories keep their name reserved.</summary>
@@ -252,6 +305,8 @@ public sealed class CloudDb(DbContextOptions<CloudDb> options) : IdentityUserCon
     public DbSet<CatalogCategory> CatalogCategories => Set<CatalogCategory>();
     public DbSet<CatalogProduct> CatalogProducts => Set<CatalogProduct>();
     public DbSet<ReportKey> ReportKeys => Set<ReportKey>();
+    public DbSet<StaffMember> StaffMembers => Set<StaffMember>();
+    public DbSet<StaffBranchAssignment> StaffBranchAssignments => Set<StaffBranchAssignment>();
     public DbSet<UserSession> UserSessions => Set<UserSession>();
     public DbSet<AuthToken> AuthTokens => Set<AuthToken>();
     public DbSet<UserMfa> UserMfa => Set<UserMfa>();
@@ -277,6 +332,7 @@ public sealed class CloudDb(DbContextOptions<CloudDb> options) : IdentityUserCon
             e.Property(x => x.Name).HasMaxLength(120);
             e.HasIndex(x => new { x.OrganizationId, x.Name }).IsUnique();
             e.Property(x => x.Currency).HasMaxLength(3).IsFixedLength();
+            e.Property(x => x.StaffPinKeyId).HasMaxLength(32);
             e.ToTable(t => t.HasCheckConstraint("ck_businesses_currency", "currency IS NULL OR currency ~ '^[A-Z]{3}$'"));
             e.HasOne<Organization>().WithMany().HasForeignKey(x => x.OrganizationId).OnDelete(DeleteBehavior.Restrict);
         });
@@ -314,6 +370,44 @@ public sealed class CloudDb(DbContextOptions<CloudDb> options) : IdentityUserCon
             e.HasIndex(x => new { x.OrganizationId, x.BusinessId, x.CategoryId });
             e.HasOne<CatalogCategory>().WithMany()
                 .HasForeignKey(x => new { x.OrganizationId, x.BusinessId, x.CategoryId })
+                .HasPrincipalKey(x => new { x.OrganizationId, x.BusinessId, x.Id })
+                .OnDelete(DeleteBehavior.Restrict);
+        });
+
+        builder.Entity<StaffMember>(e =>
+        {
+            e.ToTable("staff_members", t =>
+            {
+                t.HasCheckConstraint("ck_staff_members_role", "role IN ('caissier', 'serveur', 'manager')");
+                t.HasCheckConstraint("ck_staff_members_pin_verifier", "pin_verifier IS NULL OR pin_verifier ~ '^[0-9A-F]{64}$'");
+                t.HasCheckConstraint("ck_staff_members_permissions",
+                    "permissions <@ ARRAY['orders', 'orders.cancel', 'payments', 'refunds', 'discount', 'reports']::text[]");
+            });
+            e.HasKey(x => x.Id);
+            e.HasAlternateKey(x => new { x.OrganizationId, x.BusinessId, x.Id });
+            e.Property(x => x.DisplayName).HasMaxLength(80);
+            e.Property(x => x.Role).HasMaxLength(16);
+            e.Property(x => x.PinVerifier).HasMaxLength(64);
+            // A PIN identifies its owner: unique among the business's active staff (doc 20 §3).
+            e.HasIndex(x => new { x.OrganizationId, x.BusinessId, x.PinVerifier }, "ux_staff_members_pin").IsUnique()
+                .HasFilter("pin_verifier IS NOT NULL AND deactivated_at IS NULL");
+            e.HasOne<Business>().WithMany()
+                .HasForeignKey(x => new { x.OrganizationId, x.BusinessId })
+                .HasPrincipalKey(x => new { x.OrganizationId, x.Id })
+                .OnDelete(DeleteBehavior.Restrict);
+        });
+
+        builder.Entity<StaffBranchAssignment>(e =>
+        {
+            e.ToTable("staff_branch_assignments");
+            e.HasKey(x => new { x.StaffId, x.BranchId });
+            e.HasIndex(x => new { x.OrganizationId, x.BusinessId, x.BranchId });
+            e.HasOne<StaffMember>().WithMany()
+                .HasForeignKey(x => new { x.OrganizationId, x.BusinessId, x.StaffId })
+                .HasPrincipalKey(x => new { x.OrganizationId, x.BusinessId, x.Id })
+                .OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<Branch>().WithMany()
+                .HasForeignKey(x => new { x.OrganizationId, x.BusinessId, x.BranchId })
                 .HasPrincipalKey(x => new { x.OrganizationId, x.BusinessId, x.Id })
                 .OnDelete(DeleteBehavior.Restrict);
         });
@@ -372,7 +466,8 @@ public sealed class CloudDb(DbContextOptions<CloudDb> options) : IdentityUserCon
         {
             e.ToTable("orders", t =>
             {
-                t.HasCheckConstraint("ck_orders_status", "status IN ('open', 'submitted')");
+                t.HasCheckConstraint("ck_orders_status", "status IN ('open', 'submitted', 'cancelled')");
+                t.HasCheckConstraint("ck_orders_cancelled", "(status = 'cancelled') = (cancelled_at IS NOT NULL)");
                 t.HasCheckConstraint("ck_orders_version", "version >= 1");
                 t.HasCheckConstraint("ck_orders_total", "total_minor >= 0");
             });
@@ -382,6 +477,15 @@ public sealed class CloudDb(DbContextOptions<CloudDb> options) : IdentityUserCon
             e.Property(x => x.Status).HasMaxLength(20);
             e.Property(x => x.Currency).HasMaxLength(3).IsFixedLength();
             e.Property(x => x.Label).HasMaxLength(60);
+            e.Property(x => x.CreatedByOperatorId).HasMaxLength(36);
+            e.Property(x => x.CreatedByOperatorName).HasMaxLength(80);
+            e.Property(x => x.SubmittedByOperatorId).HasMaxLength(36);
+            e.Property(x => x.SubmittedByOperatorName).HasMaxLength(80);
+            e.Property(x => x.CancelledByOperatorId).HasMaxLength(36);
+            e.Property(x => x.CancelledByOperatorName).HasMaxLength(80);
+            e.Property(x => x.CancelReason).HasMaxLength(200);
+            e.Property(x => x.CancelApprovedById).HasMaxLength(36);
+            e.Property(x => x.CancelApprovedByName).HasMaxLength(80);
             e.HasMany(x => x.Lines).WithOne()
                 .HasForeignKey(x => new { x.BranchId, x.OrderId })
                 .HasPrincipalKey(x => new { x.BranchId, x.Id })

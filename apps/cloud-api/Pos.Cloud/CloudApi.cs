@@ -102,6 +102,21 @@ public static class CloudApi
             .Produces<CatalogPull>()
             .Produces<CloudError>(StatusCodes.Status403Forbidden);
 
+        // Phase 2.2C (doc 20): the staff of the gateway's branch and the PIN key, as a versioned snapshot (from the credential).
+        v1.MapGet("/sync/staff", async (long? known, HttpContext http, CloudDb db, Identity.SecretKeyRing keys, TimeProvider time, CancellationToken ct) =>
+        {
+            if (known is < 0)
+            {
+                return Results.BadRequest(new CloudError("invalid_query", "known >= 0."));
+            }
+
+            return Results.Ok(await Staff.StaffSync.PullAsync(db, Gateway(http), known, keys, time, ct));
+        }).RequireAuthorization(GatewayPolicy).InTenantOf(http => Gateway(http).OrganizationId)
+            .WithName("GetStaffSnapshot").WithTags("Sync")
+            .WithSummary("The authenticated gateway's branch staff (active, assigned) with PIN verifiers and key: snapshot at the current revision, or none when known equals it.")
+            .Produces<StaffPull>()
+            .Produces<CloudError>(StatusCodes.Status403Forbidden);
+
         // Cloud users (sessions); separate from the gateway and report-key schemes.
         AuthApi.Map(v1);
         MembershipApi.Map(v1); // organization access (roles, scopes, memberships): deny by default
@@ -159,9 +174,9 @@ public static class CloudApi
                 return NotFound();
             }
 
-            if (status is not (null or "open" or "submitted") || limit is < 1 or > MaxReportOrders)
+            if (status is not (null or "open" or "submitted" or "cancelled") || limit is < 1 or > MaxReportOrders)
             {
-                return Results.BadRequest(new CloudError("invalid_query", $"status = open|submitted, limit = 1..{MaxReportOrders}."));
+                return Results.BadRequest(new CloudError("invalid_query", $"status = open|submitted|cancelled, limit = 1..{MaxReportOrders}."));
             }
 
             var query = db.Orders.AsNoTracking().Include(o => o.Lines)
@@ -174,7 +189,7 @@ public static class CloudApi
             var orders = await query.OrderBy(o => o.Number).Take(limit ?? MaxReportOrders).ToListAsync(ct);
             return Results.Ok(orders.Select(ToReport).ToList());
         })
-            .WithName("ListBranchOrders").WithSummary("Synced orders of a branch, by number (status = open|submitted, limit 1..500).")
+            .WithName("ListBranchOrders").WithSummary("Synced orders of a branch, by number (status = open|submitted|cancelled, limit 1..500).")
             .Produces<List<ReportOrder>>();
 
         reports.MapGet("/branches/{branchId:guid}/catalog", async (Guid branchId, HttpContext http, CloudDb db, CancellationToken ct) =>
@@ -324,7 +339,12 @@ public static class CloudApi
         o.Id.ToString("D"), o.Number, o.Label, o.Status, o.Version, o.Currency,
         [.. o.Lines.OrderBy(l => l.LineNo).Select(l => new SyncOrderLine(l.ProductId, l.Name, l.UnitPriceMinor, l.Quantity, l.LineTotalMinor, l.StationId))],
         o.ItemCount, o.TotalMinor, o.CreatedByName, o.UpdatedByName, o.SubmittedByName,
-        Iso(o.CreatedAt), Iso(o.UpdatedAt), o.SubmittedAt is { } s ? Iso(s) : null));
+        Iso(o.CreatedAt), Iso(o.UpdatedAt), o.SubmittedAt is { } s ? Iso(s) : null,
+        Operator(o.CreatedByOperatorId, o.CreatedByOperatorName), Operator(o.SubmittedByOperatorId, o.SubmittedByOperatorName),
+        o.CancelledAt is { } c ? Iso(c) : null, Operator(o.CancelledByOperatorId, o.CancelledByOperatorName), o.CancelReason,
+        Operator(o.CancelApprovedById, o.CancelApprovedByName)));
+
+    private static SyncOperator? Operator(string? id, string? name) => id is null || name is null ? null : new SyncOperator(id, name);
 
     private static string Iso(DateTimeOffset value) => value.ToString("O", System.Globalization.CultureInfo.InvariantCulture);
 

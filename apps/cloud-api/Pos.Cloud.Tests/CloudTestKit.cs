@@ -720,12 +720,24 @@ public static class Compare
         CreatedAt = Micro(o.CreatedAt)!,
         UpdatedAt = Micro(o.UpdatedAt)!,
         SubmittedAt = Micro(o.SubmittedAt),
+        CancelledAt = Micro(o.CancelledAt),
+        // Phase 2.2C: terminals see operator names only; ids are checked by the staff tests.
+        CreatedByOperator = NameOnly(o.CreatedByOperator),
+        SubmittedByOperator = NameOnly(o.SubmittedByOperator),
+        CancelledByOperator = NameOnly(o.CancelledByOperator),
+        CancelApprovedBy = NameOnly(o.CancelApprovedBy),
     }, SyncProtocol.Json);
 
     public static SyncOrder FromGateway(SharedOrder o) => new(
         o.Id, o.Number, o.Label, o.Status, o.Version, o.Currency,
         [.. o.Lines.Select(l => new SyncOrderLine(l.ProductId, l.Name, l.UnitPriceMinor, l.Quantity, l.LineTotalMinor, l.StationId))],
-        o.ItemCount, o.TotalMinor, o.CreatedByName, o.UpdatedByName, o.SubmittedByName, o.CreatedAt, o.UpdatedAt, o.SubmittedAt);
+        o.ItemCount, o.TotalMinor, o.CreatedByName, o.UpdatedByName, o.SubmittedByName, o.CreatedAt, o.UpdatedAt, o.SubmittedAt,
+        Named(o.CreatedByOperatorName), Named(o.SubmittedByOperatorName), o.CancelledAt, Named(o.CancelledByOperatorName), o.CancelReason,
+        Named(o.CancelApprovedByName));
+
+    private static SyncOperator? NameOnly(SyncOperator? o) => o is null ? null : new SyncOperator("", o.Name);
+
+    private static SyncOperator? Named(string? name) => name is null ? null : new SyncOperator("", name);
 
     private static string? Micro(string? value)
     {

@@ -19,6 +19,13 @@ public static class GatewayProtocol
 
     /// <summary>Phase 2.2B: the branch catalog changed (cloud snapshot applied); terminals reload it.</summary>
     public const string CatalogChangedMethod = "catalogChanged";
+
+    /// <summary>Phase 2.2C: the branch staff changed (cloud snapshot applied); terminals re-check their operator.</summary>
+    public const string StaffChangedMethod = "staffChanged";
+
+    /// <summary>Phase 2.2C: the operator session token (from a PIN sign-in), sent with every request made for that operator.</summary>
+    public const string OperatorHeader = "X-Pos-Operator";
+    public const int MaxCancelReasonLength = 200;
     public const int MaxBodyBytes = 64 * 1024;
     public const int MaxLabelLength = 60;
     public const int MaxQuantity = 999;
@@ -70,6 +77,9 @@ public static class SharedOrderStatus
 {
     public const string Open = "open";
     public const string Submitted = "submitted";
+
+    /// <summary>Phase 2.2C: cancelled with a reason (final).</summary>
+    public const string Cancelled = "cancelled";
 }
 
 public sealed record EnrollRequest(string Code, string TerminalId, string PublicKey, string Signature);
@@ -101,7 +111,14 @@ public sealed record SharedOrder(
     string CreatedAt,
     string UpdatedAt,
     string? SubmittedAt,
-    string? SubmittedByName);
+    string? SubmittedByName,
+    string? CreatedByOperatorName = null,
+    string? UpdatedByOperatorName = null,
+    string? SubmittedByOperatorName = null,
+    string? CancelledAt = null,
+    string? CancelledByOperatorName = null,
+    string? CancelReason = null,
+    string? CancelApprovedByName = null);
 
 /// <summary>Full state at log position <see cref="Position"/> (recovery after connect/reconnect).</summary>
 public sealed record OrdersSnapshot(long Position, IReadOnlyList<SharedOrder> Orders);
@@ -160,5 +177,30 @@ public sealed record CatalogChangedEvent(long Revision);
 
 /// <summary>The catalog a till last applied from its gateway (kept across restarts and unpairing).</summary>
 public sealed record TerminalCatalogInfo(string Source, long? Revision, string? ContentHash, string ReceivedAt);
+
+// --- Phase 2.2C: staff PIN authentication at the gateway (doc 20) ---
+
+/// <summary>An operator (branch staff member) as the gateway knows them. Permissions: Pos.Sync.StaffPermissions values.</summary>
+public sealed record OperatorInfo(string Id, string Name, string Role, IReadOnlyList<string> Permissions);
+
+/// <summary><see cref="Required"/>: the branch has staff, so every shared-order operation needs a signed-in operator.</summary>
+public sealed record StaffStatusInfo(bool Required, int PinLength, long Revision);
+
+public sealed record OperatorLoginRequest(string Pin);
+
+public sealed record OperatorLoginResponse(string Token, DateTimeOffset ExpiresAt, OperatorInfo Operator);
+
+/// <summary><see cref="Reason"/>: "lock" (screen locked) or "logout".</summary>
+public sealed record OperatorLogoutRequest(string Reason);
+
+/// <summary>A manager (any member holding <see cref="Action"/>) authorizes one sensitive action on one order with their PIN.</summary>
+public sealed record ApprovalRequest(string Pin, string Action, string? OrderId);
+
+/// <summary>Single-use, short-lived, bound to the terminal, the action and the order.</summary>
+public sealed record ApprovalResponse(string Token, string ApproverName, DateTimeOffset ExpiresAt);
+
+public sealed record CancelOrderRequest(string OperationId, long ExpectedVersion, string Reason, string? ApprovalToken = null);
+
+public sealed record StaffChangedEvent(long Revision);
 
 public sealed record TerminalInfo(string TerminalId, string TerminalName, string BranchId, string BranchName);

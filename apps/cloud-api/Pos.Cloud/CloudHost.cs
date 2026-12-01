@@ -73,6 +73,7 @@ internal static class CloudHost
         builder.Services.AddScoped<MembershipService>();
         builder.Services.AddScoped<StructureService>();
         builder.Services.AddScoped<Catalog.CatalogService>();
+        builder.Services.AddScoped<Staff.StaffService>();
         builder.Services.AddIdentityCore<CloudUser>(o =>
             {
                 // Length over composition rules (NIST SP 800-63B); upper bound in AuthService (hashing cost).
@@ -133,9 +134,10 @@ internal static class CloudHost
         return builder.Build();
     }
 
-    public static void UsePipeline(WebApplication app, bool exposeOpenApi)
+    public static bool UsePipeline(WebApplication app, bool exposeOpenApi, string? dashboardDirectory = null)
     {
         ArgumentNullException.ThrowIfNull(app);
+        var dashboard = UseDashboard(app, dashboardDirectory);
         app.UseStatusCodePages(CloudApi.WriteStatusCodeError);
         app.Use(CloudApi.HandleErrors);
         app.Use((http, next) => AuthApi.GuardAsync(http, next, http.RequestServices.GetRequiredService<AuthSettings>()));
@@ -148,6 +150,68 @@ internal static class CloudHost
             // Public contract only (see CloudOpenApi); opt-in so a production host does not advertise its surface by default.
             app.MapOpenApi(CloudOpenApi.Route).AllowAnonymous();
         }
+
+        return dashboard;
+    }
+
+    /// <summary>The URL prefix of the Owner Dashboard (Phase 2.2C).</summary>
+    public const string DashboardPath = "/app";
+
+    /// <summary>
+    /// Phase 2.2C: serves the Owner Dashboard (static build) under /app on the API's own origin, which its session cookie
+    /// requires (__Host-, SameSite=Strict, Origin check). Registered before authentication: only these public static files
+    /// and the client-side routes under /app are anonymous; every other path keeps deny-by-default and its JSON errors.
+    /// Returns false (nothing served) when the directory has no index.html.
+    /// </summary>
+    private static bool UseDashboard(WebApplication app, string? directory)
+    {
+        if (string.IsNullOrWhiteSpace(directory) || !File.Exists(Path.Combine(directory, "index.html")))
+        {
+            return false;
+        }
+
+        var files = new Microsoft.Extensions.FileProviders.PhysicalFileProvider(Path.GetFullPath(directory));
+        app.UseWhen(http => http.Request.Path.StartsWithSegments(DashboardPath, StringComparison.Ordinal), branch =>
+        {
+            branch.Use((http, next) =>
+            {
+                var h = http.Response.Headers;
+                h.ContentSecurityPolicy = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
+                    + "font-src https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'";
+                h.XContentTypeOptions = "nosniff";
+                h.XFrameOptions = "DENY";
+                h["Referrer-Policy"] = "no-referrer";
+                if (!HttpMethods.IsGet(http.Request.Method) && !HttpMethods.IsHead(http.Request.Method))
+                {
+                    http.Response.StatusCode = StatusCodes.Status405MethodNotAllowed;
+                    return Task.CompletedTask;
+                }
+
+                return next();
+            });
+            branch.UseStaticFiles(new StaticFileOptions
+            {
+                FileProvider = files,
+                RequestPath = DashboardPath,
+                OnPrepareResponse = ctx => ctx.Context.Response.Headers.CacheControl =
+                    ctx.File.Name.Equals("index.html", StringComparison.OrdinalIgnoreCase) ? "no-cache" : "public, max-age=31536000, immutable",
+            });
+            // Client-side routes (and /app itself): the SPA shell. Missing assets (a dot in the last segment) stay 404.
+            branch.Run(async http =>
+            {
+                var last = http.Request.Path.Value?.Split('/')[^1] ?? "";
+                if (last.Contains('.', StringComparison.Ordinal))
+                {
+                    http.Response.StatusCode = StatusCodes.Status404NotFound;
+                    return;
+                }
+
+                http.Response.ContentType = "text/html; charset=utf-8";
+                http.Response.Headers.CacheControl = "no-cache";
+                await http.Response.SendFileAsync(files.GetFileInfo("index.html"));
+            });
+        });
+        return true;
     }
 
     /// <summary>The OpenAPI 3.1 document as JSON, generated from endpoint metadata (the host must be started).</summary>
