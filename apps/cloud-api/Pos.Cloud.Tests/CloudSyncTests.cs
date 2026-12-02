@@ -267,7 +267,7 @@ public sealed class CloudSyncTests : IAsyncLifetime
             "DROP TABLE sync_outbox; DROP TABLE cloud_link; DROP TABLE sync_state; " +
             "DROP TRIGGER products_cloud_managed_insert; DROP TRIGGER products_cloud_managed_update; DROP TRIGGER products_cloud_managed_delete; " +
             "DROP TABLE catalog_state; DROP TABLE catalog_categories; DROP TABLE catalog_history; DROP TABLE catalog_write_guard; " +
-            "DROP TABLE order_payments; DROP TABLE order_refunds; DROP TRIGGER order_lines_frozen_insert; DROP TRIGGER order_lines_frozen_update; " +
+            "DROP TABLE order_payments; DROP TABLE order_refunds; DROP TABLE cash_movements; DROP TABLE cash_counts; DROP TABLE cash_sessions; DROP TRIGGER order_lines_frozen_insert; DROP TRIGGER order_lines_frozen_update; " +
             "DROP TRIGGER order_lines_frozen_delete; DROP TRIGGER order_discount_frozen; DROP TRIGGER order_paid_final; " +
             string.Concat(new[] { "discount_kind", "discount_value", "discount_reason", "discount_by_operator_id", "discount_by_operator_name",
                 "discount_approved_by_id", "discount_approved_by_name", "discount_at", "split_parts", "split_base_minor", "paid_at" }

@@ -44,7 +44,7 @@ body {
 }
 
 /* Phase 2.2C: tokens of the approved Windows POS design ("Premium Café POS Interface"), scoped to the screens already
-   migrated to it (PIN / lock). System font fallbacks: the till works offline, no web fonts are fetched. */
+   migrated to it. Phase 2.4B: Newsreader and Geist are bundled locally (fonts.css); the till fetches no web font. */
 .pos-design {
   --canvas: #f1ece4;
   --surface: #faf7f2;
@@ -74,8 +74,8 @@ body {
   color: var(--ink);
 }
 
-/* Phase 2.4A: the design's dark theme (THEMES.dark + dark accent), applied when the till's theme is set to dark
-   (html[data-pos-theme="dark"]); the till has no theme switch yet, so the light theme is the default. */
+/* Phase 2.4A: the design's dark theme (THEMES.dark + dark accent), applied with html[data-pos-theme="dark"].
+   Phase 2.4B: set by the approved Light/Dark switch (lib/theme.ts), remembered per till. */
 :root[data-pos-theme="dark"] .pos-design {
   --canvas: #161412;
   --surface: #1f1c19;
@@ -115,6 +115,9 @@ body {
 .pos-press-bg-canvas:active { background: var(--canvas) !important; }
 .pos-press-bg-surface:active { background: var(--surface) !important; }
 .pos-press-bg-accent:active { background: var(--accentSoft) !important; }
+/* The design hides scrollbars everywhere (touch scrolling); Phase 2.4B scopes that to the migrated screens. */
+.pos-design, .pos-design * { scrollbar-width: none; }
+.pos-design ::-webkit-scrollbar, .pos-design::-webkit-scrollbar { display: none; }
 .pos-design button { cursor: pointer; }
 .pos-design button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 

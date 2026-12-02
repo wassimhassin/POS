@@ -453,6 +453,116 @@ public sealed partial class GatewayClient : IAsyncDisposable
         }
     }
 
+    // ------------------------------------------------------------------ Phase 2.4B: cash sessions (doc 23)
+
+    /// <summary>The open cash session of this till, or null (masked for operators without <c>reports</c>).</summary>
+    public async Task<CashSession?> CurrentCashSessionAsync(CancellationToken ct = default)
+    {
+        var link = RequireConnected();
+        using var response = await SendAsync(link, HttpMethod.Get, "cash-sessions/current", null, ct).ConfigureAwait(false);
+        await EnsureSuccess(response).ConfigureAwait(false);
+        return response.StatusCode == HttpStatusCode.NoContent ? null
+            : await response.Content.ReadFromJsonAsync<CashSession>(GatewayProtocol.Json, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>The branch's cash sessions, most recent first.</summary>
+    public async Task<CashSessionList> CashSessionsAsync(CancellationToken ct = default)
+    {
+        var link = RequireConnected();
+        using var response = await SendAsync(link, HttpMethod.Get, "cash-sessions", null, ct).ConfigureAwait(false);
+        await EnsureSuccess(response).ConfigureAwait(false);
+        return (await response.Content.ReadFromJsonAsync<CashSessionList>(GatewayProtocol.Json, ct).ConfigureAwait(false))!;
+    }
+
+    /// <summary>One session as the gateway holds it now (the closing report is printed from this, never from UI data).</summary>
+    public async Task<CashSession> CashSessionAsync(string sessionId, CancellationToken ct = default)
+    {
+        var link = RequireConnected();
+        using var response = await SendAsync(link, HttpMethod.Get, $"cash-sessions/{RequireId(sessionId)}", null, ct).ConfigureAwait(false);
+        await EnsureSuccess(response).ConfigureAwait(false);
+        return (await response.Content.ReadFromJsonAsync<CashSession>(GatewayProtocol.Json, ct).ConfigureAwait(false))!;
+    }
+
+    public Task<CashOperationResult> OpenCashSessionAsync(string operationId, OpenCashSessionRequest request, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        return CashMutateAsync(operationId, "cash_session_opened", $"Ouverture de caisse · fond {Money.FormatTnd(request.FloatMinor)}", "cash-sessions",
+            request with { OperationId = operationId }, ct);
+    }
+
+    public Task<CashOperationResult> CashMovementAsync(string operationId, string sessionId, CashMovementRequest request, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        return CashMutateAsync(operationId, "cash_movement",
+            $"{(request.Kind == CashMovementKinds.In ? "Entrée" : "Sortie")} d'espèces {Money.FormatTnd(request.AmountMinor)}",
+            $"cash-sessions/{RequireId(sessionId)}/movements", request with { OperationId = operationId }, ct);
+    }
+
+    public Task<CashOperationResult> CountCashAsync(string operationId, string sessionId, CashCountRequest request, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        return CashMutateAsync(operationId, "cash_count", "Comptage du tiroir", $"cash-sessions/{RequireId(sessionId)}/counts",
+            request with { OperationId = operationId }, ct);
+    }
+
+    public Task<CashOperationResult> CloseCashSessionAsync(string operationId, string sessionId, CloseCashSessionRequest request, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        return CashMutateAsync(operationId, "cash_session_closed", "Clôture de caisse", $"cash-sessions/{RequireId(sessionId)}/close",
+            request with { OperationId = operationId }, ct);
+    }
+
+    /// <summary>Same delivery rules as order operations: pending durably before sending, retried with the same id.</summary>
+    private async Task<CashOperationResult> CashMutateAsync(string operationId, string type, string description, string path, object body, CancellationToken ct)
+    {
+        if (!GatewayProtocol.IsId(operationId))
+        {
+            throw new PosValidationException("invalid_operation_id", "Identifiant d'opération invalide.");
+        }
+
+        var link = RequireConnected();
+        _store.AddPending(operationId, type, description);
+        for (var attempt = 1; ; attempt++)
+        {
+            try
+            {
+                using var response = await SendAsync(link, HttpMethod.Post, path, body, ct).ConfigureAwait(false);
+                if ((int)response.StatusCode >= 500)
+                {
+                    throw new HttpRequestException($"Gateway error {(int)response.StatusCode}");
+                }
+
+                if (!response.IsSuccessStatusCode)
+                {
+                    _store.RemovePending(operationId);
+                    var error = await ReadError(response).ConfigureAwait(false);
+                    if (error.Code == "operator_required")
+                    {
+                        DropOperator();
+                    }
+
+                    throw new PosValidationException(error.Code, error.Message);
+                }
+
+                var result = (await response.Content.ReadFromJsonAsync<CashOperationResult>(GatewayProtocol.Json, ct).ConfigureAwait(false))!;
+                _store.RemovePending(operationId);
+                return result;
+            }
+            catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException && !ct.IsCancellationRequested)
+            {
+                LogUncertain(_logger, type, operationId, attempt, ex.Message);
+                if (attempt >= 3)
+                {
+                    RaiseChanged();
+                    throw new PosValidationException("gateway_unavailable",
+                        "La passerelle ne répond pas : résultat inconnu. Il sera vérifié automatiquement à la reconnexion (jamais appliqué deux fois).");
+                }
+
+                await Task.Delay(TimeSpan.FromMilliseconds(400 * attempt), ct).ConfigureAwait(false);
+            }
+        }
+    }
+
     // ------------------------------------------------------------------ Phase 2.2C: operators (staff PIN)
 
     /// <summary>Signs a staff member in on this till with their PIN (replaces the current operator). The PIN is never logged.</summary>
@@ -639,7 +749,11 @@ public sealed partial class GatewayClient : IAsyncDisposable
             _store.RemovePending(pending.OperationId);
             if (resolution.Status == OperationStatus.Applied)
             {
-                Apply(resolution.Result!.Order);
+                if (resolution.Result is { } result)
+                {
+                    Apply(result.Order); // a cash-session operation has no order result (the till reads the session again)
+                }
+
                 AddNotice("ok", $"Opération interrompue « {pending.Description} » : appliquée une seule fois par la passerelle.");
             }
             else

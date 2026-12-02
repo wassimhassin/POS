@@ -424,9 +424,127 @@ export interface BridgeCommands {
   'gateway.branchStatus': { request: Record<string, never>; response: BranchStatus };
   'terminal.enrollCode': { request: { name: string }; response: EnrollmentCode };
   'print.test': { request: { printerName: string; paperWidthMm: PaperWidthMm; destinationName: string | null }; response: PrintTestResult };
+  // Phase 2.4B (doc 23): cash sessions on the gateway
+  'cash.current': { request: Record<string, never>; response: { session: CashSession | null } };
+  'cash.list': { request: Record<string, never>; response: { sessions: CashSession[] } };
+  'cash.get': { request: { sessionId: string }; response: CashSession };
+  'cash.open': { request: { operationId: string; floatMinor: number; note: string | null }; response: CashOperationResult };
+  'cash.movement': {
+    request: {
+      operationId: string;
+      sessionId: string;
+      expectedVersion: number;
+      kind: CashMovementKind;
+      amountMinor: number;
+      reason: string;
+      note: string | null;
+      approvalToken: string | null;
+    };
+    response: CashOperationResult;
+  };
+  'cash.count': {
+    request: {
+      operationId: string;
+      sessionId: string;
+      expectedVersion: number;
+      mode: CashCountMode;
+      counts: Record<string, number> | null;
+      countedMinor: number | null;
+    };
+    response: CashOperationResult;
+  };
+  'cash.close': {
+    request: { operationId: string; sessionId: string; expectedVersion: number; reason: string | null; approvalToken: string | null };
+    response: CashOperationResult;
+  };
+  'cash.print': { request: { sessionId: string; confirmDuplicate: boolean }; response: EnqueueResult };
 }
 
 export type BridgeCommand = keyof BridgeCommands;
+
+// --- Phase 2.4B: cash sessions (doc 23). Amounts are integer millimes; the gateway computes every figure. ---
+
+export type CashMovementKind = 'in' | 'out';
+export type CashCountMode = 'denom' | 'manual';
+
+export interface CashMovement {
+  id: string;
+  seq: number;
+  kind: CashMovementKind;
+  amountMinor: number;
+  reason: string;
+  note: string | null;
+  operatorName: string | null;
+  approvedByName: string | null;
+  at: string;
+}
+
+export interface CashCount {
+  seq: number;
+  mode: CashCountMode;
+  counts: Record<string, number> | null;
+  countedMinor: number;
+  expectedMinor: number;
+  diffMinor: number;
+  operatorName: string | null;
+  at: string;
+}
+
+export interface CashReport {
+  ordersCount: number;
+  salesMinor: number;
+  cashSalesMinor: number;
+  cashPayments: number;
+  cardSalesMinor: number;
+  cardPayments: number;
+  refundsMinor: number;
+  cashRefundsMinor: number;
+  discountMinor: number;
+  cancelledCount: number;
+  cancelledMinor: number;
+  insMinor: number;
+  outsMinor: number;
+  partialOrders: number;
+  partialMinor: number;
+  partialCashMinor: number;
+  pendingOrders: number;
+}
+
+/** Expected and difference are null when masked (blind count: operators without the reports permission). */
+export interface CashSession {
+  id: string;
+  code: string;
+  number: number;
+  terminalId: string;
+  terminalName: string;
+  status: 'open' | 'closed';
+  version: number;
+  floatMinor: number;
+  openNote: string | null;
+  openedAt: string;
+  openedByName: string | null;
+  closedAt: string | null;
+  closedByName: string | null;
+  movements: CashMovement[];
+  report: CashReport;
+  masked: boolean;
+  expectedMinor: number | null;
+  countedMinor: number | null;
+  diffMinor: number | null;
+  balanced: boolean | null;
+  countMode: CashCountMode | null;
+  counts: Record<string, number> | null;
+  diffReason: string | null;
+  approvedByName: string | null;
+  recounts: number;
+  lastCount: CashCount | null;
+}
+
+export interface CashOperationResult {
+  operationId: string;
+  replayed: boolean;
+  session: CashSession;
+}
 
 export interface BridgeErrorBody {
   code: string;

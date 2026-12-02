@@ -432,6 +432,95 @@ public sealed partial class GatewayStore
         WHEN OLD.paid_at IS NOT NULL AND NEW.paid_at IS NOT OLD.paid_at
         BEGIN SELECT RAISE(ABORT, 'order_paid_final'); END;
         """,
+
+        // 9 — Phase 2.4B: cash sessions (doc 23). At most one open session per terminal (partial unique index). Movements
+        // and blind counts are immutable; a closed session is final (no update, never deleted). Payments and refunds keep
+        // the session of the till that recorded them (cash_session_id, set at insert: those rows are immutable already).
+        """
+        CREATE TABLE cash_sessions (
+            id               TEXT    NOT NULL PRIMARY KEY,
+            number           INTEGER NOT NULL UNIQUE CHECK (number >= 1),
+            terminal_id      TEXT    NOT NULL,
+            status           TEXT    NOT NULL CHECK (status IN ('open', 'closed')),
+            version          INTEGER NOT NULL CHECK (version >= 1),
+            float_minor      INTEGER NOT NULL CHECK (float_minor >= 0),
+            open_note        TEXT    NULL,
+            opened_at        TEXT    NOT NULL,
+            opened_by_id     TEXT    NULL,
+            opened_by_name   TEXT    NULL,
+            closed_at        TEXT    NULL,
+            closed_by_id     TEXT    NULL,
+            closed_by_name   TEXT    NULL,
+            expected_minor   INTEGER NULL,
+            counted_minor    INTEGER NULL CHECK (counted_minor >= 0),
+            diff_reason      TEXT    NULL,
+            approved_by_id   TEXT    NULL,
+            approved_by_name TEXT    NULL,
+            report_json      TEXT    NULL,
+            CHECK ((status = 'closed') = (closed_at IS NOT NULL AND expected_minor IS NOT NULL AND counted_minor IS NOT NULL AND report_json IS NOT NULL))
+        );
+
+        CREATE UNIQUE INDEX ux_cash_sessions_open ON cash_sessions (terminal_id) WHERE status = 'open';
+
+        CREATE TABLE cash_movements (
+            id               TEXT    NOT NULL PRIMARY KEY,
+            session_id       TEXT    NOT NULL REFERENCES cash_sessions (id),
+            seq              INTEGER NOT NULL CHECK (seq >= 1),
+            kind             TEXT    NOT NULL CHECK (kind IN ('in', 'out')),
+            amount_minor     INTEGER NOT NULL CHECK (amount_minor > 0),
+            reason           TEXT    NOT NULL CHECK (length(reason) BETWEEN 1 AND 200),
+            note             TEXT    NULL,
+            operator_id      TEXT    NULL,
+            operator_name    TEXT    NULL,
+            approved_by_id   TEXT    NULL,
+            approved_by_name TEXT    NULL,
+            terminal_id      TEXT    NOT NULL,
+            operation_id     TEXT    NOT NULL UNIQUE,
+            created_at       TEXT    NOT NULL,
+            UNIQUE (session_id, seq)
+        );
+
+        -- Every blind count (recounts included) is kept: the expected amount is only revealed once a count is recorded.
+        CREATE TABLE cash_counts (
+            id             TEXT    NOT NULL PRIMARY KEY,
+            session_id     TEXT    NOT NULL REFERENCES cash_sessions (id),
+            seq            INTEGER NOT NULL CHECK (seq >= 1),
+            mode           TEXT    NOT NULL CHECK (mode IN ('denom', 'manual')),
+            counts_json    TEXT    NULL,
+            counted_minor  INTEGER NOT NULL CHECK (counted_minor >= 0),
+            expected_minor INTEGER NOT NULL,
+            operator_id    TEXT    NULL,
+            operator_name  TEXT    NULL,
+            terminal_id    TEXT    NOT NULL,
+            operation_id   TEXT    NOT NULL UNIQUE,
+            created_at     TEXT    NOT NULL,
+            UNIQUE (session_id, seq),
+            CHECK ((mode = 'denom') = (counts_json IS NOT NULL))
+        );
+
+        ALTER TABLE order_payments ADD COLUMN cash_session_id TEXT NULL REFERENCES cash_sessions (id);
+        ALTER TABLE order_refunds ADD COLUMN cash_session_id TEXT NULL REFERENCES cash_sessions (id);
+        CREATE INDEX ix_order_payments_session ON order_payments (cash_session_id) WHERE cash_session_id IS NOT NULL;
+        CREATE INDEX ix_order_refunds_session ON order_refunds (cash_session_id) WHERE cash_session_id IS NOT NULL;
+
+        CREATE TRIGGER cash_sessions_closed_final BEFORE UPDATE ON cash_sessions WHEN OLD.status = 'closed'
+        BEGIN SELECT RAISE(ABORT, 'cash_session_closed'); END;
+        CREATE TRIGGER cash_sessions_identity BEFORE UPDATE OF id, number, terminal_id, float_minor, opened_at, opened_by_id ON cash_sessions
+        WHEN NEW.id IS NOT OLD.id OR NEW.number IS NOT OLD.number OR NEW.terminal_id IS NOT OLD.terminal_id OR NEW.float_minor IS NOT OLD.float_minor
+            OR NEW.opened_at IS NOT OLD.opened_at OR NEW.opened_by_id IS NOT OLD.opened_by_id
+        BEGIN SELECT RAISE(ABORT, 'cash_session_immutable'); END;
+        CREATE TRIGGER cash_sessions_no_delete BEFORE DELETE ON cash_sessions BEGIN SELECT RAISE(ABORT, 'cash_session_immutable'); END;
+        CREATE TRIGGER cash_movements_immutable_update BEFORE UPDATE ON cash_movements BEGIN SELECT RAISE(ABORT, 'financial_record_immutable'); END;
+        CREATE TRIGGER cash_movements_immutable_delete BEFORE DELETE ON cash_movements BEGIN SELECT RAISE(ABORT, 'financial_record_immutable'); END;
+        CREATE TRIGGER cash_counts_immutable_update BEFORE UPDATE ON cash_counts BEGIN SELECT RAISE(ABORT, 'financial_record_immutable'); END;
+        CREATE TRIGGER cash_counts_immutable_delete BEFORE DELETE ON cash_counts BEGIN SELECT RAISE(ABORT, 'financial_record_immutable'); END;
+        CREATE TRIGGER cash_movements_session_open BEFORE INSERT ON cash_movements
+        WHEN (SELECT status FROM cash_sessions WHERE id = NEW.session_id) IS NOT 'open'
+        BEGIN SELECT RAISE(ABORT, 'cash_session_closed'); END;
+        CREATE TRIGGER cash_counts_session_open BEFORE INSERT ON cash_counts
+        WHEN (SELECT status FROM cash_sessions WHERE id = NEW.session_id) IS NOT 'open'
+        BEGIN SELECT RAISE(ABORT, 'cash_session_closed'); END;
+        """,
     ];
 
     private const string CodeAlphabet = "ABCDEFGHJKMNPQRSTVWXYZ23456789"; // no I/L/O/U/0/1 look-alikes

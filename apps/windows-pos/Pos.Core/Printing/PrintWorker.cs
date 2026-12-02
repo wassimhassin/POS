@@ -115,7 +115,7 @@ public sealed partial class PrintWorker(
 
     private static string DocumentName(ClaimedJob job)
     {
-        var what = job.Kind == TicketLayout.ReceiptKind ? "Ticket client" : $"Bon {job.Source.StationName}";
+        var what = job.Source.CashReport is not null ? "Rapport de clôture" : job.Kind == TicketLayout.ReceiptKind ? "Ticket client" : $"Bon {job.Source.StationName}";
         var copy = job.CopyNumber > 0 ? $" (copie {job.CopyNumber})" : string.Empty;
         return $"POS {what} #{job.OrderNumber}{copy}";
     }

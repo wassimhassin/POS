@@ -1,0 +1,460 @@
+<section ref="{{rgRef}}" data-screen-label="Ouverture &amp; Clôture de caisse" aria-label="Ouverture et clôture de caisse" style="position:absolute;inset:0;z-index:3;background:var(--canvas);display:flex;flex-direction:column;opacity:{{rgOp}};transform:translateX({{rgX}});visibility:{{rgVis}};pointer-events:{{rgPE}};transition:{{rgTrans}};">
+  <header style="height:70px;flex:none;display:flex;align-items:center;gap:14px;padding:0 28px 0 26px;">
+    <button onClick="{{toggleMenu}}" aria-label="{{menuAria}}" aria-expanded="{{menuOpen}}" style="display:flex;align-items:center;gap:11px;flex:none;height:52px;margin-left:-8px;padding:0 12px 0 8px;border-radius:18px;background:{{logoBg}};text-align:left;transition:background-color 200ms ease, transform 140ms ease;" style-active="transform:scale(.97)">
+      <span style="width:38px;height:38px;border-radius:12px;background:var(--ink);color:var(--canvas);display:grid;place-items:center;font-family:'Newsreader',serif;font-style:italic;font-size:25px;line-height:1;padding-bottom:4px;">y</span>
+      <span style="display:flex;flex-direction:column;line-height:1.15;">
+        <span style="font-size:15px;font-weight:600;letter-spacing:-0.01em;">Dar Yasmine</span>
+        <span style="font-size:12px;color:var(--ink2);">Caisse 02 · Service du midi</span>
+      </span>
+      <svg width="15" height="15" viewBox="0 0 24 24" style="flex:none;margin-left:5px;fill:var(--ink2);"><rect x="3" y="3" width="7.5" height="7.5" rx="2.2"></rect><rect x="13.5" y="3" width="7.5" height="7.5" rx="2.2"></rect><rect x="3" y="13.5" width="7.5" height="7.5" rx="2.2"></rect><rect x="13.5" y="13.5" width="7.5" height="7.5" rx="2.2"></rect></svg>
+    </button>
+    <div style="flex:1;"></div>
+    <button data-nwind="1" onClick="{{nwTap}}" aria-label="{{nwAria}}" aria-expanded="{{nwPopOpen}}" style="height:46px;padding:0 {{nwPadR}} 0 14px;border-radius:23px;background:{{nwBg}};color:{{nwColor}};display:flex;align-items:center;gap:9px;flex:none;max-width:290px;min-width:0;transition:background-color 320ms ease, color 320ms ease, padding 320ms ease;" style-active="transform:scale(.95)">
+      <span style="position:relative;width:18px;height:18px;flex:none;display:grid;place-items:center;"><svg width="18" height="18" viewBox="0 0 24 24" style="fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;animation:{{nwSpin}};"><path d="{{nwIcon}}"></path></svg><span style="position:absolute;right:-3px;bottom:-2px;width:8px;height:8px;border-radius:50%;background:{{nwDot}};box-shadow:0 0 0 2px {{nwBg}};transition:background-color 320ms ease;"></span></span>
+      <sc-if value="{{nwHasLabel}}" hint-placeholder-val="{{false}}"><span style="font-size:13px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">{{nwLabel}}</span></sc-if>
+    </button>
+    <div style="display:flex;flex-direction:column;align-items:flex-end;line-height:1.2;margin-right:6px;">
+      <span style="font-size:16px;font-weight:600;font-variant-numeric:tabular-nums;letter-spacing:-0.01em;">{{clock}}</span>
+      <span style="font-size:12px;color:var(--ink2);">{{dateLabel}}</span>
+    </div>
+    <button onClick="{{toggleTheme}}" aria-label="{{themeLabel}}" style="width:46px;height:46px;border-radius:23px;background:var(--sunken);display:grid;place-items:center;flex:none;transition:transform 160ms ease;" style-active="transform:scale(.9)">
+      <sc-if value="{{isLight}}" hint-placeholder-val="{{true}}"><span style="width:18px;height:18px;border-radius:50%;box-shadow:inset 5px -3px 0 0 var(--ink);transform:rotate(-15deg);"></span></sc-if>
+      <sc-if value="{{isDark}}" hint-placeholder-val="{{false}}"><span style="width:10px;height:10px;border-radius:50%;background:var(--ink);box-shadow:0 0 0 3px var(--sunken), 0 0 0 5px var(--ink);"></span></sc-if>
+    </button>
+    <button onClick="{{openSwitch}}" aria-label="{{chipAria}}" style="display:flex;align-items:center;gap:10px;padding:4px 14px 4px 4px;border-radius:24px;background:var(--sunken);flex:none;text-align:left;transition:transform 140ms ease;" style-active="transform:scale(.96)">
+      <span style="width:38px;height:38px;border-radius:50%;background:var(--ink);color:var(--canvas);display:grid;place-items:center;font-size:13px;font-weight:600;letter-spacing:.02em;">{{sesInitials}}</span>
+      <span style="display:flex;flex-direction:column;line-height:1.15;">
+        <span style="font-size:13.5px;font-weight:600;">{{sesFirst}}</span>
+        <span style="font-size:11.5px;color:var(--ink2);">{{sesRole}}</span>
+      </span>
+    </button>
+  </header>
+  <div data-rgtitle="1" style="flex:none;display:flex;align-items:center;gap:16px;padding:2px 24px 12px 30px;min-width:0;">
+    <div style="display:flex;align-items:baseline;gap:14px;flex:1;min-width:0;">
+      <h1 style="margin:0;font-family:'Newsreader',serif;font-weight:400;font-size:42px;line-height:1;letter-spacing:-0.025em;white-space:nowrap;">{{rg.h1}}</h1>
+      <span style="font-family:'Newsreader',serif;font-style:italic;font-size:19px;color:var(--ink2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">{{rg.sub}}</span>
+    </div>
+    <div role="tablist" style="position:relative;display:grid;grid-template-columns:repeat(2, minmax(0, 1fr));width:330px;height:52px;padding:4px;border-radius:18px;background:var(--sunken);flex:none;opacity:{{rg.tabsOp}};pointer-events:{{rg.tabsPE}};transition:opacity 240ms ease;">
+      <span aria-hidden="true" style="position:absolute;top:4px;bottom:4px;left:{{rg.tabThumb}};width:calc((100% - 8px) / 2);border-radius:14px;background:var(--raised);box-shadow:var(--shTile);transition:left 380ms cubic-bezier(.3,.9,.25,1);"></span>
+      <button role="tab" aria-selected="{{rg.isSess}}" onClick="{{rgTabSess}}" style="position:relative;border-radius:14px;display:flex;align-items:center;justify-content:center;font-size:14.5px;font-weight:600;color:{{rg.sessColor}};transition:color 200ms ease;">Session</button>
+      <button role="tab" aria-selected="{{rg.isHist}}" onClick="{{rgTabHist}}" style="position:relative;border-radius:14px;display:flex;align-items:center;justify-content:center;font-size:14.5px;font-weight:600;color:{{rg.histColor}};transition:color 200ms ease;">Historique</button>
+    </div>
+  </div>
+
+  <div ref="{{rgBodyRef}}" style="position:relative;flex:1;min-height:0;padding:0 24px 22px 24px;">
+    <sc-if value="{{rg.showOpen}}" hint-placeholder-val="{{false}}">
+      <div data-rgv="open" style="height:100%;display:grid;grid-template-columns:minmax(0, 1fr) 420px;gap:18px;">
+        <div style="border-radius:28px;background:var(--surface);padding:30px 32px;display:flex;flex-direction:column;gap:22px;min-height:0;">
+          <div data-rgs="1" style="display:flex;flex-direction:column;gap:8px;">
+            <span style="display:flex;align-items:center;gap:8px;font-size:12.5px;font-weight:600;color:var(--ink2);"><span style="width:8px;height:8px;border-radius:50%;background:var(--ink3);"></span>Caisse fermée</span>
+            <span style="font-family:'Newsreader',serif;font-size:40px;line-height:1.05;letter-spacing:-0.02em;">Ouvrir la caisse</span>
+            <span style="font-size:14.5px;line-height:1.5;color:var(--ink2);max-width:520px;text-wrap:pretty;">Comptez le fond de caisse placé dans le tiroir, puis confirmez. Une seule session peut être active sur ce terminal.</span>
+          </div>
+          <div data-rgs="2" style="display:grid;grid-template-columns:repeat(2, minmax(0, 1fr));gap:14px 20px;">
+            <sc-for list="{{op.facts}}" as="f" hint-placeholder-count="4">
+              <span style="display:flex;flex-direction:column;gap:3px;min-width:0;"><span style="font-size:12px;color:var(--ink2);">{{f.k}}</span><span style="font-size:16px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">{{f.v}}</span></span>
+            </sc-for>
+          </div>
+          <label data-rgs="3" style="position:relative;display:flex;flex-direction:column;gap:6px;">
+            <input value="{{op.note}}" onChange="{{rgOpenNote}}" placeholder="Ex. Fond complété avec des pièces de 1 DT" aria-label="Note d’ouverture" style="width:100%;height:62px;border-radius:17px;background:var(--sunken);padding:22px 16px 0;font-size:15px;font-weight:500;" style-focus="background:var(--raised);box-shadow:inset 0 0 0 2px var(--accent)">
+            <span style="position:absolute;left:16px;top:11px;font-size:12px;color:var(--ink2);pointer-events:none;">Note d’ouverture · facultative</span>
+          </label>
+          <span style="flex:1;"></span>
+          <sc-if value="{{op.hasLast}}" hint-placeholder-val="{{false}}">
+            <div data-rgs="4" style="display:flex;gap:10px;align-items:flex-start;padding:13px 15px;border-radius:17px;background:var(--canvas);color:var(--ink2);font-size:13px;line-height:1.45;">
+              <svg width="16" height="16" viewBox="0 0 24 24" style="flex:none;margin-top:1px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;"><path d="M12 3.5a8.5 8.5 0 1 1 0 17a8.5 8.5 0 1 1 0-17z"></path><path d="M12 8v4.5l3 2"></path></svg>
+              <span style="text-wrap:pretty;">{{op.last}}</span>
+            </div>
+          </sc-if>
+        </div>
+        <div style="border-radius:28px;background:var(--surface);padding:24px;display:flex;flex-direction:column;gap:12px;min-height:0;">
+          <span style="font-size:12.5px;font-weight:600;color:var(--ink2);">Fond de caisse initial</span>
+          <div data-rgentry="open" style="height:84px;border-radius:22px;background:var(--sunken);box-shadow:{{op.ring}};display:flex;align-items:center;justify-content:flex-end;gap:8px;padding:0 22px;transition:box-shadow 200ms ease;">
+            <span style="font-family:'Newsreader',serif;font-size:46px;line-height:1;letter-spacing:-0.02em;color:{{op.color}};font-variant-numeric:tabular-nums lining-nums;">{{op.entry}}</span>
+            <span style="font-size:15px;font-weight:600;color:var(--ink2);">DT</span>
+          </div>
+          <div style="display:grid;grid-template-columns:repeat(4, minmax(0, 1fr));gap:6px;">
+            <sc-for list="{{op.quick}}" as="b" hint-placeholder-count="4">
+              <button onClick="{{b.tap}}" style="height:50px;border-radius:15px;background:{{b.bg}};color:{{b.color}};font-size:14px;font-weight:600;font-variant-numeric:tabular-nums;display:flex;align-items:center;justify-content:center;transition:background-color 160ms ease;" style-active="transform:scale(.95)">{{b.label}}</button>
+            </sc-for>
+          </div>
+          <div style="flex:1;min-height:0;display:grid;grid-template-columns:repeat(3, minmax(0, 1fr));grid-auto-rows:minmax(0, 1fr);gap:8px;">
+            <sc-for list="{{rgKeysOpen}}" as="k" hint-placeholder-count="12">
+              <button onClick="{{k.tap}}" aria-label="{{k.aria}}" style="border-radius:17px;background:var(--raised);box-shadow:var(--shTile);font-size:24px;font-weight:500;display:grid;place-items:center;font-variant-numeric:tabular-nums;transition:transform 90ms ease;" style-active="transform:scale(.93);background:var(--sunken)">{{k.label}}</button>
+            </sc-for>
+          </div>
+          <button data-rgopenok="1" onClick="{{rgDoOpen}}" style="height:66px;border-radius:20px;background:{{op.okBg}};color:{{op.okColor}};box-shadow:{{op.okSh}};display:flex;align-items:center;justify-content:space-between;padding:0 22px;font-size:16px;font-weight:600;white-space:nowrap;transition:background-color 220ms ease, color 220ms ease;" style-active="transform:scale(.98)"><span>Ouvrir la caisse</span><span style="font-variant-numeric:tabular-nums;">{{op.okAmt}}</span></button>
+        </div>
+      </div>
+    </sc-if>
+
+    <sc-if value="{{rg.showActive}}" hint-placeholder-val="{{false}}">
+      <div data-rgv="active" style="height:100%;display:grid;grid-template-columns:340px minmax(0, 1fr) 380px;gap:16px;">
+        <div data-rgs="1" style="border-radius:28px;background:var(--surface);padding:24px 22px 20px;display:flex;flex-direction:column;gap:16px;min-height:0;">
+          <span style="display:flex;align-items:center;gap:8px;font-size:12.5px;font-weight:600;color:var(--ok);"><span data-rglive="1" style="width:8px;height:8px;border-radius:50%;background:var(--ok);box-shadow:0 0 0 4px var(--okSoft);"></span>Session ouverte</span>
+          <div style="display:flex;flex-direction:column;gap:2px;">
+            <span style="font-family:'Newsreader',serif;font-size:44px;line-height:1;letter-spacing:-0.025em;font-variant-numeric:tabular-nums lining-nums;">{{ac.dur}}</span>
+            <span style="font-size:13px;color:var(--ink2);">depuis l’ouverture</span>
+          </div>
+          <div style="display:flex;flex-direction:column;">
+            <sc-for list="{{ac.facts}}" as="f" hint-placeholder-count="4">
+              <div style="display:flex;justify-content:space-between;gap:12px;min-height:42px;align-items:center;box-shadow:0 1px 0 var(--line);font-size:13.5px;"><span style="color:var(--ink2);">{{f.k}}</span><span style="font-weight:600;text-align:right;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums;">{{f.v}}</span></div>
+            </sc-for>
+          </div>
+          <span style="flex:1;"></span>
+          <div style="display:flex;flex-direction:column;gap:8px;">
+            <div style="display:grid;grid-template-columns:repeat(2, minmax(0, 1fr));gap:8px;">
+              <button onClick="{{rgMovIn}}" style="height:64px;border-radius:19px;background:var(--sunken);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;font-size:14px;font-weight:600;" style-active="transform:scale(.97)"><svg width="18" height="18" viewBox="0 0 24 24" style="fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;"><path d="M12 19V5M6 11l6-6 6 6"></path></svg>Entrée d’espèces</button>
+              <button onClick="{{rgMovOut}}" style="height:64px;border-radius:19px;background:var(--sunken);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;font-size:14px;font-weight:600;" style-active="transform:scale(.97)"><svg width="18" height="18" viewBox="0 0 24 24" style="fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;"><path d="M12 5v14M6 13l6 6 6-6"></path></svg>Sortie d’espèces</button>
+            </div>
+            <button onClick="{{rgStartClose}}" style="height:66px;border-radius:20px;background:var(--accent);color:var(--onAccent);box-shadow:0 12px 26px -14px var(--accent);display:flex;align-items:center;justify-content:center;gap:9px;font-size:16px;font-weight:600;" style-active="transform:scale(.98)"><svg width="18" height="18" viewBox="0 0 24 24" style="flex:none;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;"><path d="M6 11h12v9H6zM8.5 11V8a3.5 3.5 0 0 1 7 0v3"></path></svg>Clôturer la caisse</button>
+          </div>
+        </div>
+        <div data-rgs="2" style="border-radius:28px;background:var(--surface);padding:24px 26px 20px;display:flex;flex-direction:column;gap:14px;min-height:0;">
+          <div style="display:flex;align-items:flex-end;justify-content:space-between;gap:12px;">
+            <span style="display:flex;flex-direction:column;gap:4px;"><span style="font-size:12.5px;font-weight:600;color:var(--ink2);">Ventes de la session</span><span style="display:flex;align-items:baseline;gap:8px;"><span data-rgsales="1" style="font-family:'Newsreader',serif;font-size:52px;line-height:.95;letter-spacing:-0.03em;font-variant-numeric:tabular-nums lining-nums;">{{ac.sales}}</span><span style="font-size:16px;font-weight:600;color:var(--ink2);">DT</span></span></span>
+            <span style="font-size:13px;color:var(--ink2);text-align:right;">{{ac.salesSub}}</span>
+          </div>
+          <div style="flex:1;min-height:0;overflow-y:auto;display:flex;flex-direction:column;">
+            <span style="font-size:10.5px;font-weight:600;letter-spacing:.16em;text-transform:uppercase;color:var(--ink2);padding:6px 0 4px;">Par moyen de paiement</span>
+            <sc-for list="{{ac.methods}}" as="m" hint-placeholder-count="3">
+              <div style="display:flex;align-items:center;gap:12px;min-height:58px;box-shadow:0 1px 0 var(--line);">
+                <span style="width:38px;height:38px;border-radius:12px;flex:none;background:var(--sunken);display:grid;place-items:center;"><svg width="18" height="18" viewBox="0 0 24 24" style="fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;"><path d="{{m.d1}}"></path><path d="{{m.d2}}"></path></svg></span>
+                <span style="flex:1;min-width:0;display:flex;flex-direction:column;gap:1px;"><span style="font-size:15px;font-weight:600;">{{m.name}}</span><span style="font-size:12.5px;color:var(--ink2);">{{m.sub}}</span></span>
+                <span style="font-size:16px;font-weight:600;font-variant-numeric:tabular-nums;">{{m.amt}}</span>
+              </div>
+            </sc-for>
+            <div style="display:flex;flex-direction:column;padding-top:10px;">
+              <sc-for list="{{ac.extra}}" as="x" hint-placeholder-count="3">
+                <div style="display:flex;justify-content:space-between;gap:12px;min-height:40px;align-items:center;font-size:13.5px;"><span style="color:var(--ink2);">{{x.k}}</span><span style="font-weight:600;font-variant-numeric:tabular-nums;color:{{x.color}};">{{x.v}}</span></div>
+              </sc-for>
+            </div>
+          </div>
+        </div>
+        <div data-rgs="3" style="border-radius:28px;background:var(--surface);padding:24px 22px 18px;display:flex;flex-direction:column;gap:14px;min-height:0;">
+          <span style="font-size:12.5px;font-weight:600;color:var(--ink2);">Espèces attendues dans le tiroir</span>
+          <sc-if value="{{ac.canSee}}" hint-placeholder-val="{{true}}">
+            <span style="display:flex;align-items:baseline;gap:8px;margin-top:-6px;"><span data-rgexp="1" style="font-family:'Newsreader',serif;font-size:44px;line-height:1;letter-spacing:-0.025em;font-variant-numeric:tabular-nums lining-nums;">{{ac.exp}}</span><span style="font-size:15px;font-weight:600;color:var(--ink2);">DT</span></span>
+            <div style="display:flex;flex-direction:column;gap:5px;font-size:13px;">
+              <sc-for list="{{ac.comp}}" as="x" hint-placeholder-count="4"><div style="display:flex;justify-content:space-between;gap:10px;color:var(--ink2);"><span>{{x.k}}</span><span style="font-variant-numeric:tabular-nums;color:{{x.color}};">{{x.v}}</span></div></sc-for>
+            </div>
+          </sc-if>
+          <sc-if value="{{ac.masked}}" hint-placeholder-val="{{false}}">
+            <div style="display:flex;align-items:center;gap:12px;padding:14px 16px;border-radius:18px;background:var(--sunken);">
+              <svg width="20" height="20" viewBox="0 0 24 24" style="flex:none;fill:none;stroke:var(--ink2);stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round;"><path d="M6 11h12v9H6zM8.5 11V8a3.5 3.5 0 0 1 7 0v3"></path></svg>
+              <span style="display:flex;flex-direction:column;gap:2px;"><span style="font-size:14.5px;font-weight:600;letter-spacing:.2em;">••• •••</span><span style="font-size:12.5px;color:var(--ink2);">Montant réservé aux responsables</span></span>
+            </div>
+          </sc-if>
+          <div style="flex:1;min-height:0;display:flex;flex-direction:column;box-shadow:0 -1px 0 var(--line);padding-top:12px;">
+            <span style="font-size:10.5px;font-weight:600;letter-spacing:.16em;text-transform:uppercase;color:var(--ink2);padding-bottom:6px;">Mouvements d’espèces</span>
+            <div style="flex:1;min-height:0;overflow-y:auto;display:flex;flex-direction:column;">
+              <sc-for list="{{ac.movs}}" as="v" hint-placeholder-count="2">
+                <div data-rgmov="{{v.id}}" style="display:flex;align-items:center;gap:12px;min-height:58px;box-shadow:0 1px 0 var(--line);">
+                  <span style="width:34px;height:34px;border-radius:11px;flex:none;background:{{v.bg}};color:{{v.color}};display:grid;place-items:center;"><svg width="16" height="16" viewBox="0 0 24 24" style="fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round;"><path d="{{v.icon}}"></path></svg></span>
+                  <span style="flex:1;min-width:0;display:flex;flex-direction:column;gap:1px;"><span style="font-size:14px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">{{v.reason}}</span><span style="font-size:12px;color:var(--ink2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">{{v.sub}}</span></span>
+                  <span style="font-size:15px;font-weight:600;font-variant-numeric:tabular-nums;color:{{v.color}};">{{v.amt}}</span>
+                </div>
+              </sc-for>
+              <sc-if value="{{ac.noMovs}}" hint-placeholder-val="{{false}}"><span style="padding:14px 0;font-size:13.5px;color:var(--ink2);">Aucun mouvement depuis l’ouverture.</span></sc-if>
+            </div>
+          </div>
+        </div>
+      </div>
+    </sc-if>
+
+    <sc-if value="{{rg.showFlow}}" hint-placeholder-val="{{false}}">
+      <div data-rgv="flow" style="height:100%;border-radius:28px;background:var(--surface);display:flex;flex-direction:column;overflow:hidden;">
+        <div style="flex:none;display:flex;align-items:center;gap:18px;padding:18px 22px 14px 28px;box-shadow:0 1px 0 var(--line);">
+          <div style="display:flex;align-items:center;gap:6px;flex:1;min-width:0;">
+            <sc-for list="{{fw.steps}}" as="p" hint-placeholder-count="4">
+              <div style="display:flex;align-items:center;gap:6px;flex:1;min-width:0;">
+                <span style="width:30px;height:30px;border-radius:50%;flex:none;background:{{p.bg}};color:{{p.color}};display:grid;place-items:center;font-size:13px;font-weight:700;transition:background-color 320ms ease, color 320ms ease;">{{p.mark}}</span>
+                <span style="font-size:14px;font-weight:600;color:{{p.tColor}};white-space:nowrap;transition:color 320ms ease;">{{p.name}}</span>
+                <span style="flex:1;height:2px;border-radius:1px;background:var(--line);overflow:hidden;opacity:{{p.lineOp}};"><span style="display:block;height:100%;width:{{p.fill}};background:var(--accent);transition:width 500ms cubic-bezier(.3,.9,.25,1);"></span></span>
+              </div>
+            </sc-for>
+          </div>
+          <button onClick="{{rgFlowExit}}" aria-label="{{fw.exitAria}}" style="height:48px;padding:0 16px;border-radius:15px;background:var(--sunken);display:flex;align-items:center;justify-content:center;gap:8px;font-size:14px;font-weight:600;flex:none;opacity:{{fw.exitOp}};" style-active="transform:scale(.96)">{{fw.exitLabel}}</button>
+        </div>
+        <div ref="{{rgStepRef}}" style="flex:1;min-height:0;position:relative;overflow:hidden;">
+          <sc-if value="{{fw.isReview}}" hint-placeholder-val="{{false}}">
+            <div data-rgstep="1" style="position:absolute;inset:0;overflow-y:auto;padding:26px 32px;display:grid;grid-template-columns:minmax(0, 1fr) minmax(0, 1fr);gap:24px;align-content:start;">
+              <div style="display:flex;flex-direction:column;gap:6px;grid-column:span 2;">
+                <span style="font-family:'Newsreader',serif;font-size:34px;line-height:1.05;letter-spacing:-0.02em;">{{rv.title}}</span>
+                <span style="font-size:14.5px;line-height:1.5;color:var(--ink2);max-width:760px;text-wrap:pretty;">{{rv.sub}}</span>
+              </div>
+              <div style="display:flex;flex-direction:column;gap:8px;">
+                <span style="display:flex;justify-content:space-between;font-size:15px;font-weight:600;"><span>Commandes ouvertes</span><span style="color:var(--ink2);font-weight:500;">{{rv.openN}}</span></span>
+                <sc-for list="{{rv.open}}" as="o" hint-placeholder-count="3">
+                  <div style="display:flex;align-items:center;gap:12px;min-height:56px;padding:0 14px;border-radius:16px;background:var(--canvas);">
+                    <span style="font-family:'Newsreader',serif;font-size:19px;font-variant-numeric:tabular-nums lining-nums;width:52px;">{{o.no}}</span>
+                    <span style="flex:1;min-width:0;display:flex;flex-direction:column;gap:1px;"><span style="font-size:14px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">{{o.ctx}}</span><span style="font-size:12px;color:{{o.subColor}};white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">{{o.sub}}</span></span>
+                    <span style="font-size:14.5px;font-weight:600;font-variant-numeric:tabular-nums;">{{o.total}}</span>
+                  </div>
+                </sc-for>
+                <sc-if value="{{rv.noOpen}}" hint-placeholder-val="{{false}}"><div style="display:flex;align-items:center;gap:10px;padding:16px;border-radius:16px;background:var(--okSoft);color:var(--ok);font-size:14px;font-weight:600;"><svg width="18" height="18" viewBox="0 0 24 24" style="fill:none;stroke:currentColor;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round;"><path d="M5 12.5l4.5 4.5L19 7.5"></path></svg>Aucune commande en attente</div></sc-if>
+              </div>
+              <div style="display:flex;flex-direction:column;gap:8px;">
+                <span style="display:flex;justify-content:space-between;font-size:15px;font-weight:600;"><span>Paiements partiels</span><span style="color:var(--ink2);font-weight:500;">{{rv.partN}}</span></span>
+                <sc-for list="{{rv.parts}}" as="o" hint-placeholder-count="1">
+                  <div style="display:flex;align-items:center;gap:12px;min-height:56px;padding:0 14px;border-radius:16px;background:var(--accentSoft);color:var(--accentInk);">
+                    <span style="flex:1;min-width:0;display:flex;flex-direction:column;gap:1px;"><span style="font-size:14px;font-weight:600;">{{o.title}}</span><span style="font-size:12px;">{{o.sub}}</span></span>
+                    <span style="font-size:14.5px;font-weight:600;font-variant-numeric:tabular-nums;">{{o.amt}}</span>
+                  </div>
+                </sc-for>
+                <sc-if value="{{rv.noParts}}" hint-placeholder-val="{{false}}"><div style="display:flex;align-items:center;gap:10px;padding:16px;border-radius:16px;background:var(--okSoft);color:var(--ok);font-size:14px;font-weight:600;"><svg width="18" height="18" viewBox="0 0 24 24" style="fill:none;stroke:currentColor;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round;"><path d="M5 12.5l4.5 4.5L19 7.5"></path></svg>Aucun paiement en suspens</div></sc-if>
+                <span style="font-size:12.5px;line-height:1.45;color:var(--ink2);padding:4px 2px;text-wrap:pretty;">{{rv.note}}</span>
+              </div>
+            </div>
+          </sc-if>
+          <sc-if value="{{fw.isCount}}" hint-placeholder-val="{{false}}">
+            <div data-rgstep="1" style="position:absolute;inset:0;display:grid;grid-template-columns:minmax(0, 1fr) 360px;gap:22px;padding:20px 26px 18px 28px;">
+              <div style="display:flex;flex-direction:column;gap:12px;min-height:0;">
+                <div style="display:flex;align-items:center;gap:14px;">
+                  <div style="position:relative;display:grid;grid-template-columns:repeat(2, minmax(0, 1fr));width:320px;height:50px;padding:4px;border-radius:17px;background:var(--sunken);">
+                    <span style="position:absolute;top:4px;bottom:4px;left:{{ct.thumb}};width:calc((100% - 8px) / 2);border-radius:13px;background:var(--raised);box-shadow:var(--shTile);transition:left 360ms cubic-bezier(.3,.9,.25,1);"></span>
+                    <button onClick="{{rgCountDenom}}" style="position:relative;border-radius:13px;display:flex;align-items:center;justify-content:center;font-size:14px;font-weight:600;color:{{ct.dColor}};">Par coupures</button>
+                    <button onClick="{{rgCountManual}}" style="position:relative;border-radius:13px;display:flex;align-items:center;justify-content:center;font-size:14px;font-weight:600;color:{{ct.mColor}};">Montant total</button>
+                  </div>
+                  <span style="display:flex;align-items:center;gap:8px;font-size:12.5px;color:var(--ink2);"><svg width="15" height="15" viewBox="0 0 24 24" style="flex:none;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;"><path d="M3 12s3.5-6.5 9-6.5S21 12 21 12s-3.5 6.5-9 6.5S3 12 3 12z"></path><path d="M4 4l16 16"></path></svg>Comptage à l’aveugle · le montant attendu sera révélé ensuite</span>
+                </div>
+                <sc-if value="{{ct.isDenom}}" hint-placeholder-val="{{true}}">
+                  <div style="flex:1;min-height:0;overflow-y:auto;display:flex;flex-direction:column;gap:12px;padding:2px;">
+                    <sc-for list="{{ct.groups}}" as="g" hint-placeholder-count="2">
+                      <div style="display:flex;flex-direction:column;gap:8px;">
+                        <span style="font-size:10.5px;font-weight:600;letter-spacing:.16em;text-transform:uppercase;color:var(--ink2);">{{g.name}}</span>
+                        <div style="display:grid;grid-template-columns:repeat({{g.cols}}, minmax(0, 1fr));gap:8px;">
+                          <sc-for list="{{g.items}}" as="d" hint-placeholder-count="4">
+                            <div role="button" tabindex="0" onClick="{{d.sel}}" data-denom="{{d.k}}" style="display:flex;flex-direction:column;gap:6px;padding:10px 10px 8px 14px;border-radius:18px;background:{{d.bg}};box-shadow:{{d.ring}};cursor:pointer;transition:background-color 180ms ease, box-shadow 180ms ease;">
+                              <div style="display:flex;align-items:baseline;justify-content:space-between;gap:6px;"><span style="font-size:16px;font-weight:700;font-variant-numeric:tabular-nums;">{{d.label}}</span><span style="font-size:12px;color:var(--ink2);font-variant-numeric:tabular-nums;">{{d.sum}}</span></div>
+                              <div style="display:flex;align-items:center;justify-content:space-between;">
+                                <button onClick="{{d.dec}}" aria-label="{{d.decAria}}" style="width:44px;height:44px;border-radius:13px;background:var(--surface);display:grid;place-items:center;opacity:{{d.decOp}};" style-active="transform:scale(.9)"><svg width="15" height="15" viewBox="0 0 24 24" style="fill:none;stroke:currentColor;stroke-width:2.4;stroke-linecap:round;"><path d="M5 12h14"></path></svg></button>
+                                <span data-dn="{{d.k}}" style="font-family:'Newsreader',serif;font-size:28px;line-height:1;font-variant-numeric:tabular-nums lining-nums;color:{{d.nColor}};">{{d.n}}</span>
+                                <button onClick="{{d.inc}}" aria-label="{{d.incAria}}" style="width:44px;height:44px;border-radius:13px;background:var(--surface);display:grid;place-items:center;" style-active="transform:scale(.9)"><svg width="15" height="15" viewBox="0 0 24 24" style="fill:none;stroke:currentColor;stroke-width:2.4;stroke-linecap:round;"><path d="M12 5v14M5 12h14"></path></svg></button>
+                              </div>
+                            </div>
+                          </sc-for>
+                        </div>
+                      </div>
+                    </sc-for>
+                  </div>
+                </sc-if>
+                <sc-if value="{{ct.isManual}}" hint-placeholder-val="{{false}}">
+                  <div style="flex:1;display:flex;flex-direction:column;justify-content:center;gap:10px;padding:0 6px;">
+                    <span style="font-family:'Newsreader',serif;font-size:30px;line-height:1.1;letter-spacing:-0.015em;">Saisissez le total compté</span>
+                    <span style="font-size:14px;line-height:1.5;color:var(--ink2);max-width:520px;text-wrap:pretty;">Utilisez le clavier pour indiquer le montant total des espèces présentes dans le tiroir, billets et pièces compris.</span>
+                  </div>
+                </sc-if>
+              </div>
+              <div style="display:flex;flex-direction:column;gap:10px;min-height:0;">
+                <span style="font-size:12.5px;font-weight:600;color:var(--ink2);">{{ct.padLabel}}</span>
+                <div data-rgentry="count" style="height:80px;border-radius:22px;background:var(--sunken);display:flex;align-items:center;justify-content:flex-end;gap:8px;padding:0 20px;">
+                  <span style="font-family:'Newsreader',serif;font-size:42px;line-height:1;letter-spacing:-0.02em;font-variant-numeric:tabular-nums lining-nums;color:{{ct.padColor}};">{{ct.padVal}}</span>
+                  <span style="font-size:14px;font-weight:600;color:var(--ink2);">{{ct.padUnit}}</span>
+                </div>
+                <div style="flex:1;min-height:0;display:grid;grid-template-columns:repeat(3, minmax(0, 1fr));grid-auto-rows:minmax(0, 1fr);gap:8px;">
+                  <sc-for list="{{rgKeysCount}}" as="k" hint-placeholder-count="12">
+                    <button onClick="{{k.tap}}" aria-label="{{k.aria}}" style="border-radius:17px;background:var(--raised);box-shadow:var(--shTile);font-size:24px;font-weight:500;display:grid;place-items:center;font-variant-numeric:tabular-nums;opacity:{{k.op}};transition:transform 90ms ease;" style-active="transform:scale(.93);background:var(--sunken)">{{k.label}}</button>
+                  </sc-for>
+                </div>
+                <div style="display:flex;align-items:baseline;justify-content:space-between;padding:10px 4px 0;box-shadow:0 -1px 0 var(--line);">
+                  <span style="font-size:14px;font-weight:600;">Total compté</span>
+                  <span style="display:flex;align-items:baseline;gap:6px;"><span data-rgtotal="1" style="font-family:'Newsreader',serif;font-size:34px;line-height:1;letter-spacing:-0.02em;font-variant-numeric:tabular-nums lining-nums;">{{ct.total}}</span><span style="font-size:13px;font-weight:600;color:var(--ink2);">DT</span></span>
+                </div>
+              </div>
+            </div>
+          </sc-if>
+          <sc-if value="{{fw.isCompare}}" hint-placeholder-val="{{false}}">
+            <div data-rgstep="1" style="position:absolute;inset:0;overflow-y:auto;padding:26px 32px;display:flex;flex-direction:column;gap:22px;">
+              <div style="display:grid;grid-template-columns:repeat(3, minmax(0, 1fr));gap:14px;">
+                <div style="display:flex;flex-direction:column;gap:6px;padding:20px 22px;border-radius:22px;background:var(--canvas);"><span style="font-size:12.5px;font-weight:600;color:var(--ink2);">Compté</span><span style="display:flex;align-items:baseline;gap:6px;"><span data-cu="{{cm.countedV}}" style="font-family:'Newsreader',serif;font-size:44px;line-height:1;letter-spacing:-0.025em;font-variant-numeric:tabular-nums lining-nums;">{{cm.counted}}</span><span style="font-size:14px;font-weight:600;color:var(--ink2);">DT</span></span></div>
+                <div style="display:flex;flex-direction:column;gap:6px;padding:20px 22px;border-radius:22px;background:var(--canvas);"><span style="font-size:12.5px;font-weight:600;color:var(--ink2);">Attendu</span><span style="display:flex;align-items:baseline;gap:6px;"><span data-cu="{{cm.expectedV}}" style="font-family:'Newsreader',serif;font-size:44px;line-height:1;letter-spacing:-0.025em;font-variant-numeric:tabular-nums lining-nums;">{{cm.expected}}</span><span style="font-size:14px;font-weight:600;color:var(--ink2);">DT</span></span></div>
+                <div data-rgdiff="1" style="display:flex;flex-direction:column;gap:6px;padding:20px 22px;border-radius:22px;background:{{cm.bg}};color:{{cm.color}};"><span style="font-size:12.5px;font-weight:600;">{{cm.label}}</span><span style="display:flex;align-items:baseline;gap:6px;"><span style="font-family:'Newsreader',serif;font-size:44px;line-height:1;letter-spacing:-0.025em;font-variant-numeric:tabular-nums lining-nums;">{{cm.diff}}</span><span style="font-size:14px;font-weight:600;">DT</span></span></div>
+              </div>
+              <div style="display:flex;flex-direction:column;gap:5px;padding:0 4px;font-size:13.5px;">
+                <sc-for list="{{cm.comp}}" as="x" hint-placeholder-count="4"><div style="display:flex;justify-content:space-between;gap:10px;color:var(--ink2);max-width:520px;"><span>{{x.k}}</span><span style="font-variant-numeric:tabular-nums;color:{{x.color}};">{{x.v}}</span></div></sc-for>
+              </div>
+              <sc-if value="{{cm.hasDiff}}" hint-placeholder-val="{{false}}">
+                <div style="display:flex;flex-direction:column;gap:10px;">
+                  <span style="font-size:15px;font-weight:600;">Motif de l’écart <span style="font-weight:500;color:var(--ink2);">· obligatoire</span></span>
+                  <div data-rgreason="1" style="display:flex;flex-wrap:wrap;gap:8px;">
+                    <sc-for list="{{cm.reasons}}" as="r" hint-placeholder-count="4">
+                      <button onClick="{{r.tap}}" aria-pressed="{{r.on}}" style="height:48px;padding:0 16px;border-radius:24px;background:{{r.bg}};color:{{r.color}};box-shadow:{{r.ring}};display:flex;align-items:center;justify-content:center;font-size:14px;font-weight:500;white-space:nowrap;transition:background-color 160ms ease, box-shadow 160ms ease;" style-active="transform:scale(.95)">{{r.label}}</button>
+                    </sc-for>
+                  </div>
+                  <input data-rgnote="1" value="{{cm.note}}" onChange="{{rgDiffNote}}" placeholder="{{cm.notePh}}" aria-label="Précision sur l’écart" style="width:100%;max-width:640px;height:56px;border-radius:17px;background:var(--sunken);padding:0 16px;font-size:15px;font-weight:500;" style-focus="background:var(--raised);box-shadow:inset 0 0 0 2px var(--accent)">
+                </div>
+              </sc-if>
+              <sc-if value="{{cm.hasAuth}}" hint-placeholder-val="{{false}}">
+                <div style="display:flex;gap:10px;align-items:flex-start;padding:13px 15px;border-radius:17px;background:var(--accentSoft);color:var(--accentInk);font-size:13px;line-height:1.45;max-width:760px;">
+                  <svg width="16" height="16" viewBox="0 0 24 24" style="flex:none;margin-top:1px;fill:none;stroke:currentColor;stroke-width:2.1;stroke-linecap:round;stroke-linejoin:round;"><path d="M6 11h12v9H6zM8.5 11V8a3.5 3.5 0 0 1 7 0v3"></path></svg>
+                  <span style="text-wrap:pretty;">{{cm.auth}}</span>
+                </div>
+              </sc-if>
+            </div>
+          </sc-if>
+          <sc-if value="{{fw.isReport}}" hint-placeholder-val="{{false}}">
+            <div data-rgstep="1" style="position:absolute;inset:0;display:grid;grid-template-columns:minmax(0, 1fr) 400px;gap:24px;padding:22px 28px;">
+              <div style="display:flex;flex-direction:column;align-items:flex-start;justify-content:center;gap:12px;padding-left:20px;">
+                <span data-rgok="1" style="width:96px;height:96px;border-radius:50%;background:var(--okSoft);color:var(--ok);display:grid;place-items:center;"><svg width="42" height="42" viewBox="0 0 24 24" style="fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round;"><path data-rgck="1" d="M5 12.5l4.5 4.5L19 7.5" style="stroke-dasharray:24;stroke-dashoffset:0;"></path></svg></span>
+                <span style="font-family:'Newsreader',serif;font-size:44px;line-height:1.05;letter-spacing:-0.025em;margin-top:8px;">Caisse clôturée</span>
+                <span style="font-size:15px;line-height:1.5;color:var(--ink2);max-width:500px;text-wrap:pretty;">{{rp2.sub}}</span>
+                <sc-if value="{{rp2.prErr}}" hint-placeholder-val="{{false}}">
+                  <div data-rgprerr="1" style="display:flex;gap:10px;align-items:flex-start;padding:12px 14px;border-radius:16px;background:var(--dangerSoft);color:var(--dangerInk);font-size:13px;line-height:1.45;max-width:520px;">
+                    <svg width="16" height="16" viewBox="0 0 24 24" style="flex:none;margin-top:1px;fill:none;stroke:currentColor;stroke-width:2.1;stroke-linecap:round;stroke-linejoin:round;"><path d="M12 3.5l9 16H3z"></path><path d="M12 10v4M12 17h.01"></path></svg>
+                    <span style="text-wrap:pretty;">{{rp2.prMsg}}</span>
+                  </div>
+                </sc-if>
+                <div style="display:flex;gap:10px;margin-top:16px;width:100%;max-width:540px;">
+                  <button onClick="{{rgReportPrint}}" style="flex:1;height:64px;border-radius:20px;background:{{rp2.prBg}};color:{{rp2.prColor}};display:flex;align-items:center;justify-content:center;gap:9px;font-size:15px;font-weight:600;white-space:nowrap;" style-active="transform:scale(.97)">
+                    <sc-if value="{{rp2.prSpin}}" hint-placeholder-val="{{false}}"><span style="width:16px;height:16px;border-radius:50%;flex:none;border:2px solid currentColor;border-right-color:transparent;animation:dyspin .8s linear infinite;"></span></sc-if>{{rp2.prLabel}}
+                  </button>
+                  <button onClick="{{rgToMenu}}" style="flex:1;height:64px;border-radius:20px;background:var(--sunken);font-size:15px;font-weight:600;display:flex;align-items:center;justify-content:center;" style-active="transform:scale(.97)">Menu principal</button>
+                  <button onClick="{{rgToOpen}}" style="flex:1.2;height:64px;border-radius:20px;background:var(--accent);color:var(--onAccent);box-shadow:0 12px 26px -14px var(--accent);font-size:15px;font-weight:600;display:flex;align-items:center;justify-content:center;white-space:nowrap;" style-active="transform:scale(.97)">Nouvelle session</button>
+                </div>
+              </div>
+              <div style="min-height:0;overflow-y:auto;padding:4px 6px 14px;"><div data-ztk="1" style="display:flex;flex-direction:column;filter:drop-shadow(0 14px 22px rgba(60,35,10,0.16));"><div style="position:relative;border-radius:8px 8px 0 0;background:var(--raised);padding:20px 20px 16px;display:flex;flex-direction:column;"><sc-if value="{{zr.dup}}" hint-placeholder-val="{{false}}"><span style="position:absolute;top:14px;right:12px;padding:3px 8px;border-radius:6px;box-shadow:inset 0 0 0 1.5px var(--accentInk);color:var(--accentInk);font-size:10px;font-weight:700;letter-spacing:.14em;transform:rotate(6deg);">DUPLICATA</span></sc-if><div style="display:flex;flex-direction:column;align-items:center;gap:3px;text-align:center;"><span style="font-family:'Newsreader',serif;font-size:21px;line-height:1.1;">{{zr.biz}}</span><span style="font-size:11px;line-height:1.35;color:var(--ink2);">{{zr.addr}}</span><span style="margin-top:6px;font-size:10.5px;font-weight:700;letter-spacing:.14em;color:var(--ink2);">{{zr.doc}}</span></div><sc-for list="{{zr.secs}}" as="z" hint-placeholder-count="3"><div style="display:flex;flex-direction:column;gap:4px;"><span style="margin:12px 0 8px;border-top:1.5px dashed var(--line);"></span><span style="font-size:10px;font-weight:700;letter-spacing:.16em;text-transform:uppercase;color:var(--ink2);padding-bottom:2px;">{{z.t}}</span><sc-for list="{{z.rows}}" as="w" hint-placeholder-count="3"><div style="display:flex;justify-content:space-between;gap:10px;font-size:12px;"><span style="color:var(--ink2);min-width:0;">{{w.k}}</span><span style="font-variant-numeric:tabular-nums;text-align:right;font-weight:{{w.fw}};color:{{w.color}};">{{w.v}}</span></div></sc-for></div></sc-for></div><span style="height:10px;background:var(--raised);-webkit-mask-image:radial-gradient(circle at 6px 10px, transparent 5px, #000 5.5px);-webkit-mask-size:12px 10px;mask-image:radial-gradient(circle at 6px 10px, transparent 5px, #000 5.5px);mask-size:12px 10px;"></span></div></div>
+            </div>
+          </sc-if>
+        </div>
+        <sc-if value="{{fw.hasFoot}}" hint-placeholder-val="{{true}}">
+          <div style="flex:none;display:flex;align-items:center;gap:10px;padding:12px 16px 16px 28px;box-shadow:0 -1px 0 var(--line);">
+            <span style="flex:1;min-width:0;font-size:13px;color:var(--ink2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">{{fw.hint}}</span>
+            <sc-if value="{{fw.hasBack}}" hint-placeholder-val="{{false}}"><button onClick="{{rgBack}}" style="height:62px;padding:0 24px;border-radius:19px;background:var(--sunken);font-size:15px;font-weight:600;display:flex;align-items:center;justify-content:center;" style-active="transform:scale(.97)">{{fw.backLabel}}</button></sc-if>
+            <button data-rgnext="1" onClick="{{rgNext}}" style="min-width:300px;height:62px;padding:0 24px;border-radius:19px;background:{{fw.nextBg}};color:{{fw.nextColor}};box-shadow:{{fw.nextSh}};display:flex;align-items:center;justify-content:space-between;gap:16px;font-size:16px;font-weight:600;white-space:nowrap;transition:background-color 220ms ease, color 220ms ease;" style-active="transform:scale(.98)">
+              <span style="display:flex;align-items:center;gap:8px;"><sc-if value="{{fw.nextLock}}" hint-placeholder-val="{{false}}"><svg width="16" height="16" viewBox="0 0 24 24" style="flex:none;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round;"><path d="M6 11h12v9H6zM8.5 11V8a3.5 3.5 0 0 1 7 0v3"></path></svg></sc-if>{{fw.next}}</span>
+              <span style="font-variant-numeric:tabular-nums;">{{fw.nextAmt}}</span>
+            </button>
+          </div>
+        </sc-if>
+      </div>
+    </sc-if>
+
+    <sc-if value="{{rg.showHist}}" hint-placeholder-val="{{false}}">
+      <div data-rgv="hist" style="height:100%;display:flex;flex-direction:column;gap:12px;">
+        <div style="position:relative;z-index:6;flex:none;display:flex;align-items:center;gap:8px;">
+          <label style="position:relative;display:flex;align-items:center;width:320px;height:52px;border-radius:18px;background:var(--sunken);flex:none;">
+            <svg width="18" height="18" viewBox="0 0 24 24" style="position:absolute;left:16px;fill:none;stroke:var(--ink2);stroke-width:2;stroke-linecap:round;"><path d="M10.5 4a6.5 6.5 0 1 1 0 13a6.5 6.5 0 1 1 0-13zM15.5 15.5L20 20"></path></svg>
+            <input value="{{hs.q}}" onChange="{{rgHQ}}" placeholder="N° de session, opérateur…" aria-label="Rechercher une session" style="width:100%;height:52px;padding:0 16px 0 46px;font-size:15px;font-weight:500;background:transparent;">
+          </label>
+          <span style="flex:1;"></span>
+          <sc-for list="{{hs.chips}}" as="c" hint-placeholder-count="3">
+            <div style="position:relative;flex:none;">
+              <button onClick="{{c.tap}}" aria-expanded="{{c.open}}" style="height:52px;padding:0 14px 0 16px;border-radius:17px;background:{{c.bg}};color:{{c.color}};box-shadow:{{c.ring}};display:flex;align-items:center;gap:8px;font-size:14px;font-weight:600;white-space:nowrap;" style-active="transform:scale(.96)">{{c.label}}<svg width="14" height="14" viewBox="0 0 24 24" style="flex:none;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round;transform:rotate({{c.rot}});transition:transform 260ms ease;"><path d="M6 9l6 6 6-6"></path></svg></button>
+              <sc-if value="{{c.open}}" hint-placeholder-val="{{false}}">
+                <div data-rgpop="1" style="position:absolute;top:60px;right:0;min-width:220px;padding:6px;border-radius:20px;background:var(--raised);box-shadow:var(--shSheet);display:flex;flex-direction:column;gap:2px;">
+                  <sc-for list="{{c.opts}}" as="o" hint-placeholder-count="3">
+                    <button onClick="{{o.tap}}" style="height:50px;padding:0 12px 0 14px;border-radius:14px;display:flex;align-items:center;gap:10px;font-size:14.5px;font-weight:{{o.fw}};background:{{o.bg}};text-align:left;white-space:nowrap;" style-active="background:var(--sunken)"><span style="flex:1;">{{o.label}}</span><svg width="16" height="16" viewBox="0 0 24 24" style="flex:none;fill:none;stroke:var(--accent);stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round;opacity:{{o.ck}};"><path d="M5 12.5l4.5 4.5L19 7.5"></path></svg></button>
+                  </sc-for>
+                </div>
+              </sc-if>
+            </div>
+          </sc-for>
+        </div>
+        <sc-if value="{{hs.popOpen}}" hint-placeholder-val="{{false}}"><div onClick="{{rgHPopClose}}" style="position:absolute;inset:0;z-index:5;"></div></sc-if>
+        <div style="flex:none;display:grid;grid-template-columns:120px minmax(0, 1fr) 190px 150px 150px 16px;gap:14px;padding:0 16px;font-size:10.5px;font-weight:600;letter-spacing:.16em;text-transform:uppercase;color:var(--ink2);">
+          <span>Session</span><span>Terminal · opérateurs</span><span>Période</span><span style="text-align:right;">Ventes</span><span style="text-align:right;">Écart</span><span></span>
+        </div>
+        <div ref="{{rgHListRef}}" style="flex:1;min-height:0;overflow-y:auto;display:flex;flex-direction:column;gap:4px;">
+          <sc-for list="{{hs.rows}}" as="r" hint-placeholder-count="5">
+            <div role="button" tabindex="0" data-rghrow="{{r.id}}" onClick="{{r.open}}" aria-label="{{r.aria}}" style="flex:none;display:grid;grid-template-columns:120px minmax(0, 1fr) 190px 150px 150px 16px;gap:14px;align-items:center;min-height:72px;padding:8px 16px;border-radius:20px;background:{{r.bg}};cursor:pointer;transition:background-color 220ms ease;" style-active="background:var(--sunken)">
+              <span style="display:flex;flex-direction:column;gap:2px;"><span style="font-family:'Newsreader',serif;font-size:21px;line-height:1.05;font-variant-numeric:tabular-nums lining-nums;">{{r.code}}</span><span style="font-size:12px;color:var(--ink2);">{{r.day}}</span></span>
+              <span style="display:flex;flex-direction:column;gap:2px;min-width:0;"><span style="font-size:15px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">{{r.term}}</span><span style="font-size:12.5px;color:var(--ink2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">{{r.ops}}</span></span>
+              <span style="font-size:13.5px;color:var(--ink2);font-variant-numeric:tabular-nums;">{{r.period}}</span>
+              <span style="text-align:right;font-size:15.5px;font-weight:600;font-variant-numeric:tabular-nums;">{{r.sales}}</span>
+              <span style="justify-self:end;display:flex;align-items:center;height:28px;padding:0 10px;border-radius:9px;background:{{r.dBg}};color:{{r.dColor}};font-size:12.5px;font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap;">{{r.diff}}</span>
+              <svg width="16" height="16" viewBox="0 0 24 24" style="justify-self:end;fill:none;stroke:var(--ink2);stroke-width:2;stroke-linecap:round;stroke-linejoin:round;"><path d="M9 6l6 6-6 6"></path></svg>
+            </div>
+          </sc-for>
+          <sc-if value="{{hs.empty}}" hint-placeholder-val="{{false}}"><div style="flex:1;min-height:220px;display:grid;place-items:center;"><span style="font-family:'Newsreader',serif;font-size:28px;">Aucune session trouvée</span></div></sc-if>
+        </div>
+      </div>
+    </sc-if>
+  </div>
+
+  <div style="position:absolute;inset:0;z-index:20;pointer-events:{{mv.pe}};visibility:{{mv.vis}};">
+    <div onClick="{{rgMovClose}}" style="position:absolute;inset:0;background:var(--scrim);opacity:{{mv.scrim}};transition:opacity 260ms ease;"></div>
+    <aside ref="{{rgMovRef}}" role="dialog" aria-label="{{mv.title}}" style="position:absolute;top:10px;right:10px;bottom:10px;width:480px;border-radius:26px;background:var(--surface);box-shadow:var(--shSheet);display:flex;flex-direction:column;overflow:hidden;">
+      <div data-mvs="h" style="flex:none;display:flex;align-items:flex-start;gap:12px;padding:20px 14px 12px 22px;">
+        <div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:6px;"><span style="font-size:10.5px;font-weight:600;letter-spacing:.16em;text-transform:uppercase;color:var(--ink2);">Mouvement d’espèces</span><span style="font-family:'Newsreader',serif;font-size:32px;line-height:1.05;letter-spacing:-0.015em;">{{mv.title}}</span></div>
+        <button onClick="{{rgMovClose}}" aria-label="Fermer" style="width:48px;height:48px;border-radius:16px;background:var(--sunken);display:grid;place-items:center;flex:none;" style-active="transform:scale(.92)"><svg width="18" height="18" viewBox="0 0 24 24" style="fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;"><path d="M6 6l12 12M18 6L6 18"></path></svg></button>
+      </div>
+      <div style="flex:1;min-height:0;overflow-y:auto;padding:4px 22px 18px;display:flex;flex-direction:column;gap:16px;">
+        <div data-mvs="1" style="position:relative;display:grid;grid-template-columns:repeat(2, minmax(0, 1fr));height:52px;padding:4px;border-radius:17px;background:var(--sunken);">
+          <span style="position:absolute;top:4px;bottom:4px;left:{{mv.thumb}};width:calc((100% - 8px) / 2);border-radius:13px;background:var(--raised);box-shadow:var(--shTile);transition:left 360ms cubic-bezier(.3,.9,.25,1);"></span>
+          <button onClick="{{rgMovKindIn}}" style="position:relative;border-radius:13px;display:flex;align-items:center;justify-content:center;font-size:14px;font-weight:600;color:{{mv.inColor}};">Entrée</button>
+          <button onClick="{{rgMovKindOut}}" style="position:relative;border-radius:13px;display:flex;align-items:center;justify-content:center;font-size:14px;font-weight:600;color:{{mv.outColor}};">Sortie</button>
+        </div>
+        <div data-mvs="2" style="display:flex;flex-direction:column;gap:8px;">
+          <div data-mventry="1" style="height:78px;border-radius:20px;background:var(--sunken);box-shadow:{{mv.ring}};display:flex;align-items:center;justify-content:flex-end;gap:7px;padding:0 20px;transition:box-shadow 200ms ease;">
+            <span style="font-family:'Newsreader',serif;font-size:42px;line-height:1;letter-spacing:-0.02em;font-variant-numeric:tabular-nums lining-nums;color:{{mv.color}};">{{mv.entry}}</span><span style="font-size:15px;font-weight:600;color:var(--ink2);">DT</span>
+          </div>
+          <div style="display:grid;grid-template-columns:repeat(3, minmax(0, 1fr));gap:6px;">
+            <sc-for list="{{rgKeysMov}}" as="k" hint-placeholder-count="12">
+              <button onClick="{{k.tap}}" aria-label="{{k.aria}}" style="height:52px;border-radius:15px;background:var(--raised);box-shadow:var(--shTile);font-size:21px;font-weight:500;display:grid;place-items:center;font-variant-numeric:tabular-nums;" style-active="transform:scale(.94);background:var(--sunken)">{{k.label}}</button>
+            </sc-for>
+          </div>
+        </div>
+        <div data-mvs="3" style="display:flex;flex-direction:column;gap:8px;">
+          <span style="font-size:14px;font-weight:600;">Motif <span style="font-weight:500;color:var(--ink2);">· obligatoire</span></span>
+          <div data-mvreason="1" style="display:flex;flex-wrap:wrap;gap:6px;">
+            <sc-for list="{{mv.reasons}}" as="r" hint-placeholder-count="4">
+              <button onClick="{{r.tap}}" aria-pressed="{{r.on}}" style="height:44px;padding:0 15px;border-radius:22px;background:{{r.bg}};color:{{r.color}};box-shadow:{{r.ring}};display:flex;align-items:center;justify-content:center;font-size:13.5px;font-weight:500;white-space:nowrap;" style-active="transform:scale(.95)">{{r.label}}</button>
+            </sc-for>
+          </div>
+          <input data-mvnote="1" value="{{mv.note}}" onChange="{{rgMovNote}}" placeholder="{{mv.notePh}}" aria-label="Précision" style="width:100%;height:54px;border-radius:16px;background:var(--sunken);padding:0 16px;font-size:14.5px;font-weight:500;" style-focus="background:var(--raised);box-shadow:inset 0 0 0 2px var(--accent)">
+        </div>
+        <sc-if value="{{mv.hasMsg}}" hint-placeholder-val="{{false}}">
+          <div style="display:flex;gap:10px;align-items:flex-start;padding:12px 14px;border-radius:16px;background:{{mv.msgBg}};color:{{mv.msgColor}};font-size:13px;line-height:1.45;">
+            <svg width="16" height="16" viewBox="0 0 24 24" style="flex:none;margin-top:1px;fill:none;stroke:currentColor;stroke-width:2.1;stroke-linecap:round;stroke-linejoin:round;"><path d="{{mv.msgIcon}}"></path></svg><span style="text-wrap:pretty;">{{mv.msg}}</span>
+          </div>
+        </sc-if>
+      </div>
+      <div style="flex:none;display:flex;gap:10px;padding:12px 14px 14px;box-shadow:0 -1px 0 var(--line);">
+        <button onClick="{{rgMovClose}}" style="height:60px;padding:0 22px;border-radius:19px;background:var(--sunken);font-size:15px;font-weight:600;flex:none;display:flex;align-items:center;justify-content:center;" style-active="transform:scale(.97)">Annuler</button>
+        <button data-mvok="1" onClick="{{rgMovSave}}" style="flex:1;height:60px;border-radius:19px;background:{{mv.okBg}};color:{{mv.okColor}};box-shadow:{{mv.okSh}};display:flex;align-items:center;justify-content:space-between;gap:10px;padding:0 20px;font-size:15.5px;font-weight:600;white-space:nowrap;" style-active="transform:scale(.98)">
+          <span style="display:flex;align-items:center;gap:8px;"><sc-if value="{{mv.lock}}" hint-placeholder-val="{{false}}"><svg width="16" height="16" viewBox="0 0 24 24" style="flex:none;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round;"><path d="M6 11h12v9H6zM8.5 11V8a3.5 3.5 0 0 1 7 0v3"></path></svg></sc-if>{{mv.ok}}</span><span style="font-variant-numeric:tabular-nums;">{{mv.okAmt}}</span>
+        </button>
+      </div>
+    </aside>
+  </div>
+
+  <div style="position:absolute;inset:0;z-index:20;pointer-events:{{hd.pe}};visibility:{{hd.vis}};">
+    <div onClick="{{rgHClose}}" style="position:absolute;inset:0;background:var(--scrim);opacity:{{hd.scrim}};transition:opacity 260ms ease;"></div>
+    <aside ref="{{rgHDrRef}}" role="dialog" aria-label="{{hd.title}}" style="position:absolute;top:10px;right:10px;bottom:10px;width:460px;border-radius:26px;background:var(--surface);box-shadow:var(--shSheet);display:flex;flex-direction:column;overflow:hidden;">
+      <div data-hds="h" style="flex:none;display:flex;align-items:flex-start;gap:12px;padding:20px 14px 12px 22px;">
+        <div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:6px;"><span style="font-size:10.5px;font-weight:600;letter-spacing:.16em;text-transform:uppercase;color:var(--ink2);">{{hd.kicker}}</span><span style="font-family:'Newsreader',serif;font-size:32px;line-height:1.05;letter-spacing:-0.015em;">{{hd.title}}</span></div>
+        <button onClick="{{rgHClose}}" aria-label="Fermer" style="width:48px;height:48px;border-radius:16px;background:var(--sunken);display:grid;place-items:center;flex:none;" style-active="transform:scale(.92)"><svg width="18" height="18" viewBox="0 0 24 24" style="fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;"><path d="M6 6l12 12M18 6L6 18"></path></svg></button>
+      </div>
+      <div style="flex:1;min-height:0;overflow-y:auto;padding:4px 30px 20px;">
+        <sc-if value="{{hd.isOpen}}" hint-placeholder-val="{{false}}"><div style="display:flex;gap:10px;align-items:flex-start;padding:13px 15px;margin-bottom:14px;border-radius:17px;background:var(--okSoft);color:var(--ok);font-size:13px;line-height:1.45;"><span style="width:8px;height:8px;margin-top:5px;border-radius:50%;background:currentColor;flex:none;"></span><span>{{hd.openMsg}}</span></div></sc-if>
+        <div data-hds="1"><div data-ztk="1" style="display:flex;flex-direction:column;filter:drop-shadow(0 14px 22px rgba(60,35,10,0.16));"><div style="position:relative;border-radius:8px 8px 0 0;background:var(--raised);padding:20px 20px 16px;display:flex;flex-direction:column;"><sc-if value="{{hz.dup}}" hint-placeholder-val="{{false}}"><span style="position:absolute;top:14px;right:12px;padding:3px 8px;border-radius:6px;box-shadow:inset 0 0 0 1.5px var(--accentInk);color:var(--accentInk);font-size:10px;font-weight:700;letter-spacing:.14em;transform:rotate(6deg);">DUPLICATA</span></sc-if><div style="display:flex;flex-direction:column;align-items:center;gap:3px;text-align:center;"><span style="font-family:'Newsreader',serif;font-size:21px;line-height:1.1;">{{hz.biz}}</span><span style="font-size:11px;line-height:1.35;color:var(--ink2);">{{hz.addr}}</span><span style="margin-top:6px;font-size:10.5px;font-weight:700;letter-spacing:.14em;color:var(--ink2);">{{hz.doc}}</span></div><sc-for list="{{hz.secs}}" as="z" hint-placeholder-count="3"><div style="display:flex;flex-direction:column;gap:4px;"><span style="margin:12px 0 8px;border-top:1.5px dashed var(--line);"></span><span style="font-size:10px;font-weight:700;letter-spacing:.16em;text-transform:uppercase;color:var(--ink2);padding-bottom:2px;">{{z.t}}</span><sc-for list="{{z.rows}}" as="w" hint-placeholder-count="3"><div style="display:flex;justify-content:space-between;gap:10px;font-size:12px;"><span style="color:var(--ink2);min-width:0;">{{w.k}}</span><span style="font-variant-numeric:tabular-nums;text-align:right;font-weight:{{w.fw}};color:{{w.color}};">{{w.v}}</span></div></sc-for></div></sc-for></div><span style="height:10px;background:var(--raised);-webkit-mask-image:radial-gradient(circle at 6px 10px, transparent 5px, #000 5.5px);-webkit-mask-size:12px 10px;mask-image:radial-gradient(circle at 6px 10px, transparent 5px, #000 5.5px);mask-size:12px 10px;"></span></div></div>
+      </div>
+      <div style="flex:none;display:flex;gap:10px;padding:12px 14px 14px;box-shadow:0 -1px 0 var(--line);">
+        <sc-if value="{{hd.prErr}}" hint-placeholder-val="{{false}}"><span style="flex:1;min-width:0;font-size:12.5px;line-height:1.4;color:var(--dangerInk);align-self:center;text-wrap:pretty;">{{hd.prMsg}}</span></sc-if>
+        <button onClick="{{rgHPrint}}" style="flex:1;height:60px;border-radius:19px;background:{{hd.prBg}};color:{{hd.prColor}};display:flex;align-items:center;justify-content:center;gap:9px;font-size:15.5px;font-weight:600;white-space:nowrap;opacity:{{hd.prOp}};" style-active="transform:scale(.98)">
+          <sc-if value="{{hd.prSpin}}" hint-placeholder-val="{{false}}"><span style="width:16px;height:16px;border-radius:50%;flex:none;border:2px solid currentColor;border-right-color:transparent;animation:dyspin .8s linear infinite;"></span></sc-if>{{hd.prLabel}}
+        </button>
+      </div>
+    </aside>
+  </div>
+
+  <div style="position:absolute;inset:0;z-index:30;pointer-events:{{rc.pe}};visibility:{{rc.vis}};">
+    <div onClick="{{rgCfNo}}" style="position:absolute;inset:0;background:var(--scrim);opacity:{{rc.scrim}};transition:opacity 260ms ease;"></div>
+    <div ref="{{rgCfRef}}" role="alertdialog" aria-label="{{rc.title}}" style="position:absolute;left:50%;top:50%;width:580px;margin-left:-290px;transform:translateY(-50%);border-radius:28px;background:var(--surface);box-shadow:var(--shSheet);padding:26px 26px 20px;display:flex;flex-direction:column;gap:16px;">
+      <span style="font-size:10.5px;font-weight:600;letter-spacing:.16em;text-transform:uppercase;color:var(--accentInk);">Confirmation</span>
+      <span style="font-family:'Newsreader',serif;font-size:30px;line-height:1.1;letter-spacing:-0.015em;text-wrap:pretty;">{{rc.title}}</span>
+      <div style="display:flex;flex-direction:column;padding:0 2px;">
+        <sc-for list="{{rc.rows}}" as="x" hint-placeholder-count="4"><div style="display:flex;justify-content:space-between;gap:12px;min-height:42px;align-items:center;box-shadow:0 1px 0 var(--line);font-size:14px;"><span style="color:var(--ink2);">{{x.k}}</span><span style="font-weight:600;font-variant-numeric:tabular-nums;color:{{x.color}};">{{x.v}}</span></div></sc-for>
+      </div>
+      <span style="font-size:13.5px;line-height:1.5;color:var(--ink2);text-wrap:pretty;">{{rc.body}}</span>
+      <div style="display:flex;gap:10px;margin-top:4px;">
+        <button onClick="{{rgCfNo}}" style="height:60px;padding:0 24px;border-radius:19px;background:var(--sunken);font-size:15px;font-weight:600;flex:none;display:flex;align-items:center;justify-content:center;" style-active="transform:scale(.97)">Revenir</button>
+        <button data-rgcfok="1" onClick="{{rgCfYes}}" style="flex:1;height:60px;border-radius:19px;background:var(--accent);color:var(--onAccent);display:flex;align-items:center;justify-content:center;gap:8px;font-size:15.5px;font-weight:600;white-space:nowrap;opacity:{{rc.okOp}};" style-active="transform:scale(.98)">
+          <sc-if value="{{rc.lock}}" hint-placeholder-val="{{false}}"><svg width="16" height="16" viewBox="0 0 24 24" style="flex:none;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round;"><path d="M6 11h12v9H6zM8.5 11V8a3.5 3.5 0 0 1 7 0v3"></path></svg></sc-if>{{rc.ok}}
+        </button>
+      </div>
+    </div>
+  </div>
+</section>
+

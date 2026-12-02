@@ -1,0 +1,38 @@
+[
+[
+">Dar Yasmine<",
+">{{bizName}}<"
+],
+[
+">Caisse 02 · Service du midi<",
+">{{termLabel}}<"
+],
+[
+">y</span>",
+">{{bizMark}}</span>"
+],
+[
+"340px minmax(0, 1fr) 380px",
+"var(--rg-active-cols, 340px minmax(0, 1fr) 380px)"
+],
+[
+"minmax(0, 1fr) 360px",
+"var(--rg-count-cols, minmax(0, 1fr) 360px)"
+],
+[
+"minmax(0, 1fr) 400px",
+"var(--rg-report-cols, minmax(0, 1fr) 400px)"
+],
+[
+"minmax(0, 1fr) 420px",
+"var(--rg-open-cols, minmax(0, 1fr) 420px)"
+],
+[
+"repeat({{g.cols}}, minmax(0, 1fr))",
+"repeat(var(--rg-denom-cols, {{g.cols}}), minmax(0, 1fr))"
+],
+[
+"<span style=\"font-size:13px;color:var(--ink2);text-align:right;\">{{ac.salesSub}}</span>",
+"<span data-rgsub=\"\" style=\"font-size:13px;color:var(--ink2);text-align:right;\">{{ac.salesSub}}</span>"
+]
+]

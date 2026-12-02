@@ -228,10 +228,16 @@ public sealed partial class SyncService(CloudDb db, TimeProvider time, ILogger<S
 
         if (e.Type == SyncEventTypes.CatalogPublished)
         {
-            return e.Order is null && e.PrintStations is null && e.Catalog is not null ? ValidateCatalog(e.Catalog) : "Catalogue manquant.";
+            return e.Order is null && e.PrintStations is null && e.Catalog is not null && e.CashSession is null ? ValidateCatalog(e.Catalog) : "Catalogue manquant.";
         }
 
-        if (e.Order is null || e.Catalog is not null)
+        if (SyncEventTypes.CashEvents.Contains(e.Type))
+        {
+            return e.Order is null && e.Catalog is null && e.PrintStations is null && e.CashSession is not null && ValidOperator(e.Operator)
+                ? ValidateCash(e, e.CashSession) : "Session de caisse manquante.";
+        }
+
+        if (e.Order is null || e.Catalog is not null || e.CashSession is not null)
         {
             return "Commande manquante.";
         }
@@ -331,7 +337,8 @@ public sealed partial class SyncService(CloudDb db, TimeProvider time, ILogger<S
                 || p.PartCount is not null && (p.PartCount is < 2 or > 12 || p.PartIndex < 0 || p.PartIndex >= p.PartCount)
                 || (p.Allocation == "items") != (p.Items is not null)
                 || p.Items is not null && (p.Items.Count is < 1 or > SyncProtocol.MaxOrderLines || p.Items.Any(x => !ValidText(x.ProductId, 64) || x.Units is < 1 or > 999))
-                || p.Label is not null && !ValidText(p.Label, 80) || !ValidOperator(p.Operator) || !SyncProtocol.IsId(p.TerminalId) || Timestamp(p.At) is null)
+                || p.Label is not null && !ValidText(p.Label, 80) || !ValidOperator(p.Operator) || !SyncProtocol.IsId(p.TerminalId) || Timestamp(p.At) is null
+                || p.CashSessionId is not null && !SyncProtocol.IsId(p.CashSessionId))
             {
                 return $"Paiement invalide (n°{i + 1}).";
             }
@@ -341,7 +348,8 @@ public sealed partial class SyncService(CloudDb db, TimeProvider time, ILogger<S
         {
             var r = refunds[i];
             if (!SyncProtocol.IsId(r.Id) || r.Seq != i + 1 || r.Method is not ("cash" or "card") || r.AmountMinor is < 1 or > maxAmount
-                || !ValidText(r.Reason, 200) || !ValidOperator(r.Operator) || !ValidOperator(r.ApprovedBy) || !SyncProtocol.IsId(r.TerminalId) || Timestamp(r.At) is null)
+                || !ValidText(r.Reason, 200) || !ValidOperator(r.Operator) || !ValidOperator(r.ApprovedBy) || !SyncProtocol.IsId(r.TerminalId) || Timestamp(r.At) is null
+                || r.CashSessionId is not null && !SyncProtocol.IsId(r.CashSessionId))
             {
                 return $"Remboursement invalide (n°{i + 1}).";
             }
@@ -382,6 +390,80 @@ public sealed partial class SyncService(CloudDb db, TimeProvider time, ILogger<S
         };
     }
 
+    /// <summary>
+    /// Phase 2.4B (doc 23): a cash session snapshot must be internally consistent, to the millime: ordered append-only
+    /// movements and counts, denomination counts that add up, and closing figures present exactly when closed.
+    /// </summary>
+    internal static string? ValidateCash(SyncEvent e, SyncCashSession c)
+    {
+        const long maxAmount = 1_000_000_000;
+        if (!SyncProtocol.IsId(c.Id) || c.Number < 1 || c.Version < 1 || c.Status is not (SyncCashStatus.Open or SyncCashStatus.Closed)
+            || !SyncProtocol.IsId(c.TerminalId) || !string.Equals(c.TerminalId, e.TerminalId, StringComparison.OrdinalIgnoreCase)
+            || c.FloatMinor is < 0 or > maxAmount || c.OpenNote is not null && !ValidText(c.OpenNote, 80)
+            || Timestamp(c.OpenedAt) is null || !ValidOperator(c.OpenedBy) || c.Movements.Count > 500 || c.Counts.Count > 100)
+        {
+            return "Session de caisse invalide.";
+        }
+
+        for (var i = 0; i < c.Movements.Count; i++)
+        {
+            var m = c.Movements[i];
+            if (!SyncProtocol.IsId(m.Id) || m.Seq != i + 1 || m.Kind is not ("in" or "out") || m.AmountMinor is < 1 or > maxAmount || !ValidText(m.Reason, 200)
+                || m.Note is not null && !ValidText(m.Note, 80) || !ValidOperator(m.Operator) || !ValidOperator(m.ApprovedBy)
+                || !SyncProtocol.IsId(m.TerminalId) || Timestamp(m.At) is null)
+            {
+                return $"Mouvement de caisse invalide (n°{i + 1}).";
+            }
+        }
+
+        for (var i = 0; i < c.Counts.Count; i++)
+        {
+            var k = c.Counts[i];
+            var denominations = k.Mode == "denom" && k.Counts is { Count: > 0 and <= 20 } counts
+                && counts.All(x => SyncCashDenominations.Values.ContainsKey(x.Key) && x.Value is >= 0 and <= SyncCashDenominations.MaxPieces)
+                && counts.Sum(x => SyncCashDenominations.Values[x.Key] * x.Value) == k.CountedMinor;
+            if (!SyncProtocol.IsId(k.Id) || k.Seq != i + 1 || !(denominations || k.Mode == "manual" && k.Counts is null)
+                || k.CountedMinor is < 0 or > maxAmount || k.ExpectedMinor is < -maxAmount or > maxAmount || !ValidOperator(k.Operator)
+                || !SyncProtocol.IsId(k.TerminalId) || Timestamp(k.At) is null)
+            {
+                return $"Comptage de caisse invalide (n°{i + 1}).";
+            }
+        }
+
+        if (c.Movements.Select(m => m.Id).Concat(c.Counts.Select(k => k.Id)).Distinct(StringComparer.OrdinalIgnoreCase).Count() != c.Movements.Count + c.Counts.Count)
+        {
+            return "Identifiants de caisse en double.";
+        }
+
+        var closed = c.Status == SyncCashStatus.Closed;
+        if (closed != (c.ClosedAt is not null) || closed != (c.ExpectedMinor is not null) || closed != (c.CountedMinor is not null) || closed != (c.Report is not null)
+            || c.ClosedAt is not null && Timestamp(c.ClosedAt) is null || !ValidOperator(c.ClosedBy) || !ValidOperator(c.ApprovedBy)
+            || !closed && (c.ClosedBy is not null || c.ApprovedBy is not null || c.DiffReason is not null)
+            || c.DiffReason is not null && !ValidText(c.DiffReason, 200)
+            || closed && (c.Counts.Count == 0 || c.CountedMinor != c.Counts[^1].CountedMinor || c.ExpectedMinor != c.Counts[^1].ExpectedMinor
+                || c.CountedMinor != c.ExpectedMinor && c.DiffReason is null))
+        {
+            return "Clôture de caisse incohérente.";
+        }
+
+        if (c.Report is { } r && (r.OrdersCount < 0 || r.CashPayments < 0 || r.CardPayments < 0 || r.CancelledCount < 0 || r.PartialOrders < 0 || r.PendingOrders < 0
+            || new[] { r.SalesMinor, r.CashSalesMinor, r.CardSalesMinor, r.RefundsMinor, r.CashRefundsMinor, r.DiscountMinor, r.CancelledMinor, r.InsMinor, r.OutsMinor, r.PartialMinor, r.PartialCashMinor }
+                .Any(v => v is < 0 or > 100 * maxAmount)
+            || r.InsMinor != c.Movements.Where(m => m.Kind == "in").Sum(m => m.AmountMinor) || r.OutsMinor != c.Movements.Where(m => m.Kind == "out").Sum(m => m.AmountMinor)))
+        {
+            return "Rapport de clôture incohérent.";
+        }
+
+        return e.Type switch
+        {
+            SyncEventTypes.CashSessionOpened when closed || c.Movements.Count > 0 || c.Counts.Count > 0 => "Une ouverture doit produire une session ouverte et vide.",
+            SyncEventTypes.CashMovement when closed || c.Movements.Count == 0 => "Un mouvement doit figurer dans une session ouverte.",
+            SyncEventTypes.CashCount when closed || c.Counts.Count == 0 => "Un comptage doit figurer dans une session ouverte.",
+            SyncEventTypes.CashSessionClosed when !closed => "Une clôture doit produire une session clôturée.",
+            _ => null,
+        };
+    }
+
     private static string? ValidateCatalog(IReadOnlyList<SyncProduct> products)
     {
         if (products.Count > SyncProtocol.MaxCatalogProducts || products.Select(p => p.Id).Distinct(StringComparer.Ordinal).Count() != products.Count)
@@ -415,6 +497,11 @@ public sealed partial class SyncService(CloudDb db, TimeProvider time, ILogger<S
 
             db.BranchProducts.RemoveRange(current.Values);
             return null;
+        }
+
+        if (e.CashSession is { } cash)
+        {
+            return await ApplyCashAsync(gateway, e, cash, ct);
         }
 
         var o = e.Order!;
@@ -536,6 +623,7 @@ public sealed partial class SyncService(CloudDb db, TimeProvider time, ILogger<S
                 TenderedMinor = p.TenderedMinor, ChangeMinor = p.ChangeMinor, Allocation = p.Allocation, PartIndex = p.PartIndex, PartCount = p.PartCount,
                 Items = p.Items is null ? null : JsonSerializer.Serialize(p.Items, SyncProtocol.Json), Label = p.Label, OperatorId = p.Operator?.Id,
                 OperatorName = p.Operator?.Name, TerminalId = Guid.Parse(p.TerminalId), At = Micro(Timestamp(p.At)!.Value), Sequence = e.Sequence,
+                CashSessionId = p.CashSessionId is null ? null : Guid.Parse(p.CashSessionId),
             });
         }
 
@@ -546,6 +634,7 @@ public sealed partial class SyncService(CloudDb db, TimeProvider time, ILogger<S
                 BranchId = gateway.BranchId, OrderId = order.Id, Id = Guid.Parse(r.Id), Seq = r.Seq, Method = r.Method, AmountMinor = r.AmountMinor,
                 Reason = r.Reason, OperatorId = r.Operator?.Id, OperatorName = r.Operator?.Name, ApprovedById = r.ApprovedBy?.Id,
                 ApprovedByName = r.ApprovedBy?.Name, TerminalId = Guid.Parse(r.TerminalId), At = Micro(Timestamp(r.At)!.Value), Sequence = e.Sequence,
+                CashSessionId = r.CashSessionId is null ? null : Guid.Parse(r.CashSessionId),
             });
         }
 
@@ -561,14 +650,116 @@ public sealed partial class SyncService(CloudDb db, TimeProvider time, ILogger<S
         return null;
     }
 
+    /// <summary>
+    /// Phase 2.4B (doc 23): state transfer of a cash session. The identity (number, till, float, opening) never changes, a
+    /// closed session is final, and movements and counts are append-only: every check happens before the first change.
+    /// </summary>
+    private async Task<string?> ApplyCashAsync(GatewayPrincipal gateway, SyncEvent e, SyncCashSession c, CancellationToken ct)
+    {
+        var id = Guid.Parse(c.Id);
+        if (await db.CashSessions.AnyAsync(x => x.BranchId == gateway.BranchId && x.Number == c.Number && x.Id != id, ct))
+        {
+            return $"Le numéro de session {c.Number} appartient déjà à une autre session de caisse de cette succursale.";
+        }
+
+        var session = await db.CashSessions.Include(x => x.Movements).Include(x => x.Counts).AsSplitQuery()
+            .SingleOrDefaultAsync(x => x.BranchId == gateway.BranchId && x.Id == id, ct);
+        var openedAt = Micro(Timestamp(c.OpenedAt)!.Value);
+        if (session is not null)
+        {
+            if (session.Status == SyncCashStatus.Closed)
+            {
+                return $"La session de caisse n°{c.Number} est déjà clôturée (définitive).";
+            }
+
+            if (c.Version < session.Version || session.Number != c.Number || session.TerminalId != Guid.Parse(c.TerminalId)
+                || session.FloatMinor != c.FloatMinor || Micro(session.OpenedAt) != openedAt)
+            {
+                return $"La session de caisse n°{c.Number} reviendrait à un état antérieur ou changerait d'identité.";
+            }
+
+            foreach (var held in session.Movements)
+            {
+                var m = c.Movements.FirstOrDefault(x => Guid.Parse(x.Id) == held.Id);
+                if (m is null || m.Seq != held.Seq || m.Kind != held.Kind || m.AmountMinor != held.AmountMinor || m.Reason != held.Reason
+                    || m.Note != held.Note || m.Operator?.Id != held.OperatorId || m.ApprovedBy?.Id != held.ApprovedById
+                    || Guid.Parse(m.TerminalId) != held.TerminalId || Micro(Timestamp(m.At)!.Value) != Micro(held.At))
+                {
+                    return $"Le mouvement n°{held.Seq} de la session n°{c.Number} a été modifié ou supprimé (enregistrements de caisse immuables).";
+                }
+            }
+
+            foreach (var held in session.Counts)
+            {
+                var k = c.Counts.FirstOrDefault(x => Guid.Parse(x.Id) == held.Id);
+                if (k is null || k.Seq != held.Seq || k.Mode != held.Mode || k.CountedMinor != held.CountedMinor || k.ExpectedMinor != held.ExpectedMinor
+                    || k.Operator?.Id != held.OperatorId || Guid.Parse(k.TerminalId) != held.TerminalId || Micro(Timestamp(k.At)!.Value) != Micro(held.At))
+                {
+                    return $"Le comptage n°{held.Seq} de la session n°{c.Number} a été modifié ou supprimé (enregistrements de caisse immuables).";
+                }
+            }
+        }
+
+        var newMovements = c.Movements.Where(m => session?.Movements.All(h => h.Id != Guid.Parse(m.Id)) ?? true).ToList();
+        var newCounts = c.Counts.Where(k => session?.Counts.All(h => h.Id != Guid.Parse(k.Id)) ?? true).ToList();
+        var newIds = newMovements.Select(m => Guid.Parse(m.Id)).Concat(newCounts.Select(k => Guid.Parse(k.Id))).ToList();
+        if (newIds.Count > 0 && (await db.CashMovements.AnyAsync(x => x.BranchId == gateway.BranchId && newIds.Contains(x.Id), ct)
+            || await db.CashCounts.AnyAsync(x => x.BranchId == gateway.BranchId && newIds.Contains(x.Id), ct)))
+        {
+            return $"Un identifiant de la session de caisse n°{c.Number} appartient déjà à une autre session.";
+        }
+
+        if (session is null)
+        {
+            session = new BranchCashSession
+            {
+                OrganizationId = gateway.OrganizationId, BusinessId = gateway.BusinessId, BranchId = gateway.BranchId, Id = id, Number = c.Number,
+                TerminalId = Guid.Parse(c.TerminalId), FloatMinor = c.FloatMinor, OpenNote = c.OpenNote, OpenedAt = openedAt,
+                OpenedById = c.OpenedBy?.Id, OpenedByName = c.OpenedBy?.Name,
+            };
+            db.CashSessions.Add(session);
+        }
+
+        foreach (var m in newMovements)
+        {
+            session.Movements.Add(new BranchCashMovement
+            {
+                BranchId = gateway.BranchId, SessionId = id, Id = Guid.Parse(m.Id), Seq = m.Seq, Kind = m.Kind, AmountMinor = m.AmountMinor, Reason = m.Reason,
+                Note = m.Note, OperatorId = m.Operator?.Id, OperatorName = m.Operator?.Name, ApprovedById = m.ApprovedBy?.Id, ApprovedByName = m.ApprovedBy?.Name,
+                TerminalId = Guid.Parse(m.TerminalId), At = Micro(Timestamp(m.At)!.Value), Sequence = e.Sequence,
+            });
+        }
+
+        foreach (var k in newCounts)
+        {
+            session.Counts.Add(new BranchCashCount
+            {
+                BranchId = gateway.BranchId, SessionId = id, Id = Guid.Parse(k.Id), Seq = k.Seq, Mode = k.Mode,
+                Counts = k.Counts is null ? null : JsonSerializer.Serialize(k.Counts, SyncProtocol.Json), CountedMinor = k.CountedMinor,
+                ExpectedMinor = k.ExpectedMinor, OperatorId = k.Operator?.Id, OperatorName = k.Operator?.Name, TerminalId = Guid.Parse(k.TerminalId),
+                At = Micro(Timestamp(k.At)!.Value), Sequence = e.Sequence,
+            });
+        }
+
+        (session.Status, session.Version, session.LastSequence) = (c.Status, c.Version, e.Sequence);
+        (session.ClosedAt, session.ClosedById, session.ClosedByName) = (c.ClosedAt is null ? null : Micro(Timestamp(c.ClosedAt)!.Value), c.ClosedBy?.Id, c.ClosedBy?.Name);
+        (session.ExpectedMinor, session.CountedMinor, session.DiffReason) = (c.ExpectedMinor, c.CountedMinor, c.DiffReason);
+        (session.ApprovedById, session.ApprovedByName) = (c.ApprovedBy?.Id, c.ApprovedBy?.Name);
+        session.Report = c.Report is null ? null : JsonSerializer.Serialize(c.Report, SyncProtocol.Json);
+        return null;
+    }
+
     private static bool SamePayment(BranchOrderPayment h, SyncPayment p) =>
         h.Seq == p.Seq && h.Method == p.Method && h.AmountMinor == p.AmountMinor && h.TenderedMinor == p.TenderedMinor && h.ChangeMinor == p.ChangeMinor
         && h.Allocation == p.Allocation && h.PartIndex == p.PartIndex && h.PartCount == p.PartCount && h.Label == p.Label && h.OperatorId == p.Operator?.Id
-        && h.TerminalId == Guid.Parse(p.TerminalId) && Micro(h.At) == Micro(Timestamp(p.At)!.Value);
+        && h.TerminalId == Guid.Parse(p.TerminalId) && Micro(h.At) == Micro(Timestamp(p.At)!.Value) && h.CashSessionId == CashId(p.CashSessionId);
 
     private static bool SameRefund(BranchOrderRefund h, SyncRefund r) =>
         h.Seq == r.Seq && h.Method == r.Method && h.AmountMinor == r.AmountMinor && h.Reason == r.Reason && h.OperatorId == r.Operator?.Id
-        && h.ApprovedById == r.ApprovedBy?.Id && h.TerminalId == Guid.Parse(r.TerminalId) && Micro(h.At) == Micro(Timestamp(r.At)!.Value);
+        && h.ApprovedById == r.ApprovedBy?.Id && h.TerminalId == Guid.Parse(r.TerminalId) && Micro(h.At) == Micro(Timestamp(r.At)!.Value)
+        && h.CashSessionId == CashId(r.CashSessionId);
+
+    private static Guid? CashId(string? id) => id is null ? null : Guid.Parse(id);
 
     private static DateTimeOffset Micro(DateTimeOffset t) => new(t.UtcTicks - (t.UtcTicks % 10), TimeSpan.Zero);
 

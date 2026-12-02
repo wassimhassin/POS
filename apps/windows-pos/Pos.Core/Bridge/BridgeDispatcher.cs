@@ -48,6 +48,7 @@ public sealed partial class BridgeDispatcher
         "draft.save", "draft.clear", "print.receipt", "print.tickets", "print.jobs.reprint", "print.jobs.retry", "routing.update",
         "print.destinations.update", "gateway.unpair", "shared.create", "shared.addItem", "shared.setQuantity", "shared.submit",
         "shared.cancel", "terminal.enrollCode", "checkout.pay", "checkout.discount", "checkout.refund", "checkout.receipt",
+        "cash.open", "cash.movement", "cash.count", "cash.close", "cash.print",
     };
 
     private readonly SetupService? _setup;
@@ -243,6 +244,49 @@ public sealed partial class BridgeDispatcher
                 var req = Read<OrderPrintPayload>(p);
                 var order = await Gateway().GetOrderAsync(req.OrderId).ConfigureAwait(false);
                 return printing.EnqueueSharedReceipt(order, req.ConfirmDuplicate);
+            },
+
+            // --- Phase 2.4B: cash sessions on the gateway (doc 23). The expected cash only comes back to managers (blind count). ---
+            ["cash.current"] = async p =>
+            {
+                Read<EmptyPayload>(p);
+                return new CashCurrentResult(await Gateway().CurrentCashSessionAsync().ConfigureAwait(false));
+            },
+            ["cash.list"] = async p =>
+            {
+                Read<EmptyPayload>(p);
+                return await Gateway().CashSessionsAsync().ConfigureAwait(false);
+            },
+            ["cash.get"] = async p => await Gateway().CashSessionAsync(Read<CashSessionPayload>(p).SessionId).ConfigureAwait(false),
+            ["cash.open"] = async p =>
+            {
+                var req = Read<CashOpenPayload>(p);
+                return await Gateway().OpenCashSessionAsync(req.OperationId, new OpenCashSessionRequest(req.OperationId, req.FloatMinor, req.Note)).ConfigureAwait(false);
+            },
+            ["cash.movement"] = async p =>
+            {
+                var req = Read<CashMovementPayload>(p);
+                return await Gateway().CashMovementAsync(req.OperationId, req.SessionId,
+                    new CashMovementRequest(req.OperationId, req.ExpectedVersion, req.Kind, req.AmountMinor, req.Reason, req.Note, req.ApprovalToken)).ConfigureAwait(false);
+            },
+            ["cash.count"] = async p =>
+            {
+                var req = Read<CashCountPayload>(p);
+                return await Gateway().CountCashAsync(req.OperationId, req.SessionId,
+                    new CashCountRequest(req.OperationId, req.ExpectedVersion, req.Mode, req.Counts, req.CountedMinor)).ConfigureAwait(false);
+            },
+            ["cash.close"] = async p =>
+            {
+                var req = Read<CashClosePayload>(p);
+                return await Gateway().CloseCashSessionAsync(req.OperationId, req.SessionId,
+                    new CloseCashSessionRequest(req.OperationId, req.ExpectedVersion, req.Reason, req.ApprovalToken)).ConfigureAwait(false);
+            },
+            ["cash.print"] = async p =>
+            {
+                // Printed from the gateway's closed session (never from UI data); a printer failure leaves the session untouched.
+                var req = Read<CashPrintPayload>(p);
+                var session = await Gateway().CashSessionAsync(req.SessionId).ConfigureAwait(false);
+                return printing.EnqueueCashReport(session, req.ConfirmDuplicate);
             },
 
             // --- Phase 2.2C: staff PIN on the gateway. PINs pass through and are never logged (payloads are not logged). ---
@@ -477,6 +521,22 @@ public sealed partial class BridgeDispatcher
     private sealed record RoutingUpdatePayload(string ProductId, string? StationId);
 
     private sealed record OrderPrintPayload(string OrderId, bool ConfirmDuplicate);
+
+    // Phase 2.4B (doc 23)
+    private sealed record CashCurrentResult(CashSession? Session);
+
+    private sealed record CashSessionPayload(string SessionId);
+
+    private sealed record CashOpenPayload(string OperationId, long FloatMinor, string? Note);
+
+    private sealed record CashMovementPayload(string OperationId, string SessionId, long ExpectedVersion, string Kind, long AmountMinor, string Reason, string? Note,
+        string? ApprovalToken);
+
+    private sealed record CashCountPayload(string OperationId, string SessionId, long ExpectedVersion, string Mode, Dictionary<string, int>? Counts, long? CountedMinor);
+
+    private sealed record CashClosePayload(string OperationId, string SessionId, long ExpectedVersion, string? Reason, string? ApprovalToken);
+
+    private sealed record CashPrintPayload(string SessionId, bool ConfirmDuplicate);
 
     private sealed record JobPayload(string JobId);
 

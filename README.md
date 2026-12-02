@@ -472,3 +472,19 @@ See [docs/21-WINDOWS-INSTALLER.md](docs/21-WINDOWS-INSTALLER.md), which includes
 - **E2E:** `node tests/e2e/checkout.mjs`.
 
 See [docs/22-PAYMENTS-CHECKOUT.md](docs/22-PAYMENTS-CHECKOUT.md).
+
+## Cash sessions (Phase 2.4B)
+
+- **Register:** the approved design's "Ouverture & Clôture de caisse" screen, opened from "Caisse" in the header. It
+  covers the opening float, deposits and withdrawals (reason required), the blind count by denomination or total, the
+  closing with its discrepancy reason, and the report and history.
+- **Rules:** one open session per till, and no payment outside a session. The expected cash is computed by the gateway
+  and hidden from operators without the `reports` permission. Withdrawals and closings by a cashier need a manager's PIN.
+- **Reliability:** operations are idempotent and versioned. Cash records are immutable, closed sessions are final, and
+  everything is synchronized to the cloud (`GET /v1/reports/branches/{id}/cash-sessions`).
+- **Design:** the Light/Dark switch is restored. The design's fonts (Newsreader, Geist; OFL) are bundled locally, and
+  the layout is responsive from 1024×768 to 1920×1080.
+- **Design preview:** `node scripts/design-preview.mjs serve pos`, or `shoot <outDir> pos [steps.json]`.
+- **E2E:** `node tests/e2e/cash-session.mjs`.
+
+See [docs/23-CASH-SESSIONS.md](docs/23-CASH-SESSIONS.md).

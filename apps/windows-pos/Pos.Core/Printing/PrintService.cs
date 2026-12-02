@@ -128,6 +128,98 @@ public sealed class PrintService(
         });
     }
 
+    /// <summary>
+    /// Phase 2.4B (doc 23): the closing report (Z) of a closed cash session, printed from the gateway's session (never from
+    /// UI data) on the receipt printer. A second print is a numbered duplicate and needs confirmation, as receipts do.
+    /// </summary>
+    public EnqueueResult EnqueueCashReport(CashSession session, bool confirmDuplicate)
+    {
+        ArgumentNullException.ThrowIfNull(session);
+        // A cashier receives the session masked (blind count): the report then prints without the expected amount and the
+        // difference, exactly as the screen shows it; a manager's copy carries both.
+        if (session.Status != CashSessionStatus.Closed || session.ClosedAt is null || session.CountedMinor is not { } counted)
+        {
+            throw new PosValidationException("cash_session_open", "Le rapport de clôture s'imprime une fois la caisse clôturée.");
+        }
+
+        var culture = System.Globalization.CultureInfo.InvariantCulture;
+        var zone = TimeZoneInfo.Local;
+        string Local(string iso) => TimeZoneInfo.ConvertTime(DateTimeOffset.Parse(iso, culture), zone).ToString("dd/MM/yyyy HH:mm", culture);
+        string Count(int n) => n.ToString(culture);
+        var r = session.Report;
+        long? diff = session.ExpectedMinor is { } exp ? counted - exp : null;
+        var balanced = diff is { } d0 ? d0 == 0 : session.Balanced == true;
+        var drawer = new List<TicketCashRow>
+        {
+            new("Fond de caisse", Money.FormatTnd(session.FloatMinor)),
+            new("Ventes espèces", Money.FormatTnd(r.CashSalesMinor)),
+            new("Remboursements espèces", "-" + Money.FormatTnd(r.CashRefundsMinor)),
+            new("Entrées", Money.FormatTnd(r.InsMinor)),
+            new("Sorties", "-" + Money.FormatTnd(r.OutsMinor)),
+        };
+        if (session.ExpectedMinor is { } expected)
+        {
+            drawer.Add(new("Attendu", Money.FormatTnd(expected), Bold: true));
+        }
+
+        drawer.Add(new("Compté", Money.FormatTnd(counted), Bold: true));
+        if (diff is { } d)
+        {
+            drawer.Add(new("Écart", d == 0 ? Money.FormatTnd(0) : (d > 0 ? "+" : "-") + Money.FormatTnd(Math.Abs(d)), Bold: true));
+        }
+
+        var sections = new List<TicketCashSection>
+        {
+            new("Ventes", [
+                new("Commandes encaissées", Count(r.OrdersCount)),
+                new("Chiffre d'affaires", Money.FormatTnd(r.SalesMinor), Bold: true),
+                new($"Espèces ({Count(r.CashPayments)})", Money.FormatTnd(r.CashSalesMinor)),
+                new($"Carte bancaire ({Count(r.CardPayments)})", Money.FormatTnd(r.CardSalesMinor)),
+                new("Remises", Money.FormatTnd(r.DiscountMinor)),
+                new("Remboursements", Money.FormatTnd(r.RefundsMinor)),
+                new($"Annulations ({Count(r.CancelledCount)})", Money.FormatTnd(r.CancelledMinor)),
+                new($"Paiements partiels ({Count(r.PartialOrders)})", Money.FormatTnd(r.PartialMinor)),
+            ]),
+            new("Tiroir-caisse", drawer),
+        };
+        if (session.Movements.Count > 0)
+        {
+            sections.Add(new("Mouvements", [.. session.Movements.Select(m => new TicketCashRow(
+                $"{(m.Kind == CashMovementKinds.In ? "Entrée" : "Sortie")} · {m.Reason}{(m.Note is null ? "" : $" ({m.Note})")}",
+                (m.Kind == CashMovementKinds.In ? "" : "-") + Money.FormatTnd(m.AmountMinor)))]));
+        }
+
+        var people = new List<TicketCashRow>
+        {
+            new("Ouverture", session.OpenedByName ?? session.TerminalName),
+            new("Clôture", session.ClosedByName ?? session.TerminalName),
+        };
+        if (session.ApprovedByName is not null)
+        {
+            people.Add(new("Validée par", session.ApprovedByName));
+        }
+
+        if (session.Recounts > 0)
+        {
+            people.Add(new("Recomptages", Count(session.Recounts)));
+        }
+
+        sections.Add(new("Responsables", people));
+        var footer = balanced ? "Caisse équilibrée" : session.DiffReason is null ? null : $"Motif de l'écart : {session.DiffReason}";
+        var closedAt = DateTimeOffset.Parse(session.ClosedAt, culture);
+        var report = new TicketCashReport(session.Code, session.TerminalName, $"{Local(session.OpenedAt)} -> {Local(session.ClosedAt)}", sections, footer);
+        var source = new TicketSource(TicketLayout.ReceiptKind, session.Code, closedAt, null, [], 0, counted, "TND", null, report);
+
+        return InTransaction((connection, tx) =>
+        {
+            var destination = PrintSettingsRepository.GetDestination(connection, tx, PrintSettingsRepository.ReceiptDestinationId);
+            var copy = CheckDuplicate(connection, tx, session.Id, TicketLayout.ReceiptKind, destination, confirmDuplicate);
+            var id = queue.Enqueue(connection, tx, new NewPrintJob(
+                TicketLayout.ReceiptKind, destination.Id, session.Id, session.Code, source, destination.PaperWidthMm, copy, null));
+            return ([id], []);
+        });
+    }
+
     /// <summary>The design's wording: "Remise 10 % · Fidélité" or "Remise · Fidélité".</summary>
     public static string DiscountLabel(OrderDiscount discount)
     {

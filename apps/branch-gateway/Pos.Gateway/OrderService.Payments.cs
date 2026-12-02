@@ -48,6 +48,7 @@ public sealed partial class OrderService
             var order = LoadOrder(connection, tx, orderId) ?? throw NotFound();
             RequirePayable(order);
             RequireVersion(order, request.ExpectedVersion);
+            var cashSession = RequireCashSession(connection, tx, session, order); // Phase 2.4B: no sale outside an open session
             var payments = order.Payments ?? [];
             if (payments.Count >= GatewayProtocol.MaxPaymentsPerOrder)
             {
@@ -64,11 +65,12 @@ public sealed partial class OrderService
             var (label, itemsJson, newSplit) = Allocate(order, request, due);
             using (var insert = GatewayStore.Command(connection, tx, """
                 INSERT INTO order_payments (id, order_id, seq, method, amount_minor, tendered_minor, change_minor, allocation, part_index, part_count,
-                    items_json, label, operator_id, operator_name, terminal_id, operation_id, created_at)
+                    items_json, label, operator_id, operator_name, terminal_id, operation_id, created_at, cash_session_id)
                 VALUES ($id, $order, $seq, $method, $amount, $tendered, $change, $allocation, $partIndex, $partCount,
-                    $items, $label, $opId, $opName, $terminal, $operation, $now);
+                    $items, $label, $opId, $opName, $terminal, $operation, $now, $cashSession);
                 """))
             {
+                insert.Parameters.AddWithValue("$cashSession", cashSession);
                 insert.Parameters.AddWithValue("$id", Guid.NewGuid().ToString("D"));
                 insert.Parameters.AddWithValue("$order", orderId);
                 insert.Parameters.AddWithValue("$seq", payments.Count + 1);
@@ -227,6 +229,7 @@ public sealed partial class OrderService
             }
 
             RequireVersion(order, request.ExpectedVersion);
+            var cashSession = RequireCashSession(connection, tx, session, order);
             var refunds = order.Refunds ?? [];
             if (refunds.Count >= GatewayProtocol.MaxRefundsPerOrder)
             {
@@ -242,13 +245,19 @@ public sealed partial class OrderService
                     : "Aucun montant encaissé par ce moyen n'est remboursable.", order);
             }
 
+            if (request.Method == PaymentMethods.Cash && request.AmountMinor > CashSessionService.ExpectedCash(connection, tx, cashSession))
+            {
+                throw new GatewayException(409, "cash_insufficient", "Remboursement impossible : montant supérieur aux espèces du tiroir.", order);
+            }
+
             var approver = request.ApprovalToken is not null || !actorMayRefund ? approve() : null;
             using (var insert = GatewayStore.Command(connection, tx, """
                 INSERT INTO order_refunds (id, order_id, seq, method, amount_minor, reason, operator_id, operator_name, approved_by_id, approved_by_name,
-                    terminal_id, operation_id, created_at)
-                VALUES ($id, $order, $seq, $method, $amount, $reason, $opId, $opName, $apId, $apName, $terminal, $operation, $now);
+                    terminal_id, operation_id, created_at, cash_session_id)
+                VALUES ($id, $order, $seq, $method, $amount, $reason, $opId, $opName, $apId, $apName, $terminal, $operation, $now, $cashSession);
                 """))
             {
+                insert.Parameters.AddWithValue("$cashSession", cashSession);
                 insert.Parameters.AddWithValue("$id", Guid.NewGuid().ToString("D"));
                 insert.Parameters.AddWithValue("$order", orderId);
                 insert.Parameters.AddWithValue("$seq", refunds.Count + 1);
@@ -396,6 +405,11 @@ public sealed partial class OrderService
         return allocated;
     }
 
+    /// <summary>Phase 2.4B: the open cash session of the terminal recording the money (sales are refused without one).</summary>
+    private static string RequireCashSession(SqliteConnection connection, SqliteTransaction tx, TerminalSession session, SharedOrder order) =>
+        CashSessionService.OpenSessionId(connection, tx, session.TerminalId)
+        ?? throw new GatewayException(409, "cash_session_required", "Ouvrez la caisse de ce terminal avant d'encaisser (fond de caisse).", order);
+
     private static void RequirePayable(SharedOrder order)
     {
         if (order.Status == SharedOrderStatus.Cancelled)
@@ -507,7 +521,7 @@ public sealed partial class OrderService
         var payments = new List<SyncPayment>();
         using (var query = GatewayStore.Command(connection, tx, """
             SELECT id, seq, method, amount_minor, tendered_minor, change_minor, allocation, part_index, part_count, label, operator_id, operator_name,
-                   terminal_id, created_at, items_json
+                   terminal_id, created_at, items_json, cash_session_id
             FROM order_payments WHERE order_id = $id ORDER BY seq;
             """))
         {
@@ -519,13 +533,14 @@ public sealed partial class OrderService
                     : JsonSerializer.Deserialize<List<PaymentItem>>(reader.GetString(14), GatewayProtocol.Json)!.Select(i => new SyncPaymentItem(i.ProductId, i.Units)).ToList();
                 payments.Add(new SyncPayment(reader.GetString(0), reader.GetInt32(1), reader.GetString(2), reader.GetInt64(3), reader.GetInt64(4), reader.GetInt64(5),
                     reader.IsDBNull(6) ? null : reader.GetString(6), reader.IsDBNull(7) ? null : reader.GetInt32(7), reader.IsDBNull(8) ? null : reader.GetInt32(8),
-                    reader.IsDBNull(9) ? null : reader.GetString(9), Op(reader, 10, 11), reader.GetString(12), reader.GetString(13), items));
+                    reader.IsDBNull(9) ? null : reader.GetString(9), Op(reader, 10, 11), reader.GetString(12), reader.GetString(13), items,
+                    reader.IsDBNull(15) ? null : reader.GetString(15)));
             }
         }
 
         var refunds = new List<SyncRefund>();
         using (var query = GatewayStore.Command(connection, tx, """
-            SELECT id, seq, method, amount_minor, reason, operator_id, operator_name, approved_by_id, approved_by_name, terminal_id, created_at
+            SELECT id, seq, method, amount_minor, reason, operator_id, operator_name, approved_by_id, approved_by_name, terminal_id, created_at, cash_session_id
             FROM order_refunds WHERE order_id = $id ORDER BY seq;
             """))
         {
@@ -534,7 +549,7 @@ public sealed partial class OrderService
             while (reader.Read())
             {
                 refunds.Add(new SyncRefund(reader.GetString(0), reader.GetInt32(1), reader.GetString(2), reader.GetInt64(3), reader.GetString(4),
-                    Op(reader, 5, 6), Op(reader, 7, 8), reader.GetString(9), reader.GetString(10)));
+                    Op(reader, 5, 6), Op(reader, 7, 8), reader.GetString(9), reader.GetString(10), reader.IsDBNull(11) ? null : reader.GetString(11)));
             }
         }
 

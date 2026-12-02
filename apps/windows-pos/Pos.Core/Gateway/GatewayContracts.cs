@@ -370,3 +370,116 @@ public sealed record SetDiscountRequest(string OperationId, long ExpectedVersion
 public sealed record RefundRequest(string OperationId, long ExpectedVersion, string Method, long AmountMinor, string Reason, string? ApprovalToken = null);
 
 public sealed record TerminalInfo(string TerminalId, string TerminalName, string BranchId, string BranchName);
+
+// --- Phase 2.4B: cash sessions (doc 23). One open session per terminal; every payment and refund needs it. ---
+
+public static class CashSessionStatus
+{
+    public const string Open = "open";
+    public const string Closed = "closed";
+}
+
+public static class CashMovementKinds
+{
+    public const string In = "in";
+    public const string Out = "out";
+
+    public static bool IsKnown(string? kind) => kind is In or Out;
+}
+
+public static class CashCountModes
+{
+    /// <summary>Quantities per note and coin (the design's « Par coupures »).</summary>
+    public const string Denominations = "denom";
+
+    /// <summary>The total typed directly (« Montant total »).</summary>
+    public const string Manual = "manual";
+}
+
+/// <summary>The design's notes and coins (Tunisian dinar), in millimes, keyed as in the design.</summary>
+public static class CashDenominations
+{
+    public static readonly IReadOnlyDictionary<string, long> Values = new Dictionary<string, long>(StringComparer.Ordinal)
+    {
+        ["b50"] = 50_000, ["b20"] = 20_000, ["b10"] = 10_000, ["b5"] = 5_000,
+        ["p5"] = 5_000, ["p2"] = 2_000, ["p1"] = 1_000, ["p500"] = 500, ["p200"] = 200, ["p100"] = 100, ["p50"] = 50, ["p20"] = 20, ["p10"] = 10,
+    };
+
+    public const int MaxPerDenomination = 9_999;
+}
+
+/// <summary>An immutable deposit or withdrawal of an open session.</summary>
+public sealed record CashMovement(string Id, int Seq, string Kind, long AmountMinor, string Reason, string? Note, string? OperatorName,
+    string? ApprovedByName, string At);
+
+/// <summary>A blind count. <see cref="ExpectedMinor"/> and <see cref="DiffMinor"/> are revealed by recording the count.</summary>
+public sealed record CashCount(int Seq, string Mode, IReadOnlyDictionary<string, int>? Counts, long CountedMinor, long ExpectedMinor, long DiffMinor,
+    string? OperatorName, string At);
+
+/// <summary>Figures of a session (live while open, frozen at closing), in minor units.</summary>
+public sealed record CashReport(
+    int OrdersCount,
+    long SalesMinor,
+    long CashSalesMinor,
+    int CashPayments,
+    long CardSalesMinor,
+    int CardPayments,
+    long RefundsMinor,
+    long CashRefundsMinor,
+    long DiscountMinor,
+    int CancelledCount,
+    long CancelledMinor,
+    long InsMinor,
+    long OutsMinor,
+    int PartialOrders,
+    long PartialMinor,
+    long PartialCashMinor,
+    int PendingOrders);
+
+/// <summary>
+/// A cash session as one operator may see it. <see cref="Masked"/>: the operator may not see the expected cash (blind
+/// count), so <see cref="ExpectedMinor"/> and <see cref="DiffMinor"/> are null — <see cref="Balanced"/> still tells
+/// whether a closed session balanced. A count recorded in the open session reveals its own comparison (<see cref="LastCount"/>).
+/// </summary>
+public sealed record CashSession(
+    string Id,
+    string Code,
+    int Number,
+    string TerminalId,
+    string TerminalName,
+    string Status,
+    long Version,
+    long FloatMinor,
+    string? OpenNote,
+    string OpenedAt,
+    string? OpenedByName,
+    string? ClosedAt,
+    string? ClosedByName,
+    IReadOnlyList<CashMovement> Movements,
+    CashReport Report,
+    bool Masked,
+    long? ExpectedMinor,
+    long? CountedMinor,
+    long? DiffMinor,
+    bool? Balanced,
+    string? CountMode,
+    IReadOnlyDictionary<string, int>? Counts,
+    string? DiffReason,
+    string? ApprovedByName,
+    int Recounts,
+    CashCount? LastCount);
+
+public sealed record OpenCashSessionRequest(string OperationId, long FloatMinor, string? Note);
+
+public sealed record CashMovementRequest(string OperationId, long ExpectedVersion, string Kind, long AmountMinor, string Reason, string? Note,
+    string? ApprovalToken = null);
+
+/// <summary>Records a blind count (denominations or a manual total); the gateway computes the total and reveals the comparison.</summary>
+public sealed record CashCountRequest(string OperationId, long ExpectedVersion, string Mode, IReadOnlyDictionary<string, int>? Counts, long? CountedMinor);
+
+/// <summary>Closes with the last count; <see cref="Reason"/> is mandatory when that count shows a discrepancy.</summary>
+public sealed record CloseCashSessionRequest(string OperationId, long ExpectedVersion, string? Reason, string? ApprovalToken = null);
+
+public sealed record CashOperationResult(string OperationId, bool Replayed, CashSession Session);
+
+public sealed record CashSessionList(IReadOnlyList<CashSession> Sessions);

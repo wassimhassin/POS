@@ -1,4 +1,4 @@
-// End-to-end (Phase 2.4A, doc 22): payments and checkout on a real POS desktop terminal through its branch gateway,
+// End-to-end (Phase 2.4A, doc 22; cash session opened first since 2.4B): payments and checkout on a real POS desktop terminal through its branch gateway,
 // synchronized to the cloud.
 //
 //   throwaway PostgreSQL → cloud → owner (API, password + TOTP) → cashier and manager staff (PINs returned once)
@@ -247,6 +247,10 @@ await runTest('checkout', async (session) => {
     await waitUntil(() => exists(pos.cdp, '[data-testid="pin-dialog"]'), 'till locked');
     await typePin(pos.cdp, nour.pin);
     await waitUntil(async () => !(await exists(pos.cdp, '[data-testid="pin-dialog"]')), 'cashier signed in');
+
+    // Phase 2.4B: no payment outside a cash session; the cashier opens this till's session (float 50,000) first.
+    const opened = await bridge(pos.cdp, 'cash.open', { operationId: crypto.randomUUID(), floatMinor: 50_000, note: null });
+    assert(opened.ok, `cash session opened: ${JSON.stringify(opened.error ?? null)}`);
 
     // --- Order: 2 espresso + 1 tea = 8,000, sent to preparation ---
     await click(pos.cdp, '[data-testid="mode-shared"]');

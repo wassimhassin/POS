@@ -23,6 +23,8 @@ import type { SharedOrder } from './bridge/contracts';
 import { catalogChanged } from './gateway/shared';
 import { SetupWizard } from './setup/SetupWizard';
 import { BusinessLock, businessLocked } from './setup/BusinessLock';
+import { Register } from './register/Register';
+import { useTheme } from './lib/theme';
 
 type LoadState =
   | { kind: 'loading' }
@@ -63,6 +65,27 @@ export function App() {
     return <FullScreenMessage title="Impossible de charger le POS" body={state.message} action={{ label: 'Réessayer', onClick: load }} />;
   if (state.kind === 'setup') return <SetupWizard initial={state.setup} onDone={load} />;
   return <PosScreen products={state.products} initialDraft={state.draft} business={state.setup.mode === 'business'} onUnpaired={load} />;
+}
+
+/** Phase 2.4B: the approved Light/Dark switch (the design's moon/sun button), shared with the register screen. */
+function ThemeToggle() {
+  const { theme, toggle } = useTheme();
+  return (
+    <button
+      type="button"
+      onClick={toggle}
+      data-testid="theme-toggle"
+      aria-label={theme === 'light' ? 'Passer en mode sombre' : 'Passer en mode clair'}
+      className="pos-press-90"
+      style={{ width: 46, height: 46, borderRadius: 23, background: 'var(--sunken)', display: 'grid', placeItems: 'center', flex: 'none', transition: 'transform 160ms ease' }}
+    >
+      {theme === 'light' ? (
+        <span style={{ width: 18, height: 18, borderRadius: '50%', boxShadow: 'inset 5px -3px 0 0 var(--ink)', transform: 'rotate(-15deg)' }} />
+      ) : (
+        <span style={{ width: 10, height: 10, borderRadius: '50%', background: 'var(--ink)', boxShadow: '0 0 0 3px var(--sunken), 0 0 0 5px var(--ink)' }} />
+      )}
+    </button>
+  );
 }
 
 type Notice = { tone: 'ok' | 'warning' | 'danger'; text: string } | null;
@@ -132,6 +155,26 @@ function PosScreen({
 
   // Phase 2.2C: staff PIN (lock screen, operator, cancellation approval).
   const staff = useStaff(gateway, notify);
+
+  // Phase 2.4B: the cash register screen (opening, movements, blind count, closing). No sale without an open session.
+  const [registerOpen, setRegisterOpen] = useState(false);
+  const openCheckout = useCallback(
+    async (order: SharedOrder, origin: HTMLElement | null) => {
+      if (staff.locked) return notify('warning', 'Caisse verrouillée : identifiez-vous avec votre code PIN.');
+      try {
+        const current = await call('cash.current', {});
+        if (!current.session) {
+          notify('warning', "Ouvrez la caisse de ce terminal avant d'encaisser (fond de caisse).");
+          setRegisterOpen(true);
+          return;
+        }
+      } catch {
+        // Unknown (gateway unreachable): the checkout shows the gateway state, and the gateway decides.
+      }
+      setCheckout({ order, origin });
+    },
+    [staff.locked, notify],
+  );
 
   // Live product grid: a cloud catalog applied on this till (pushed by the gateway) reloads the products.
   const seenCatalog = useRef<number | null | undefined>(undefined);
@@ -263,8 +306,8 @@ function PosScreen({
 
   return (
     <div className="flex h-full flex-col" data-save-status={sync.status}>
-      <header className="flex h-16 shrink-0 items-center justify-between border-b border-line bg-panel px-6">
-        <div className="flex items-center gap-4">
+      <header className="flex h-16 shrink-0 items-center justify-between gap-3 border-b border-line bg-panel px-4 xl:px-6">
+        <div className="flex min-w-0 items-center gap-3 xl:gap-4">
           <span className="text-xl font-bold text-brand">POS</span>
           <div className="flex gap-1 rounded-xl bg-surface p-1" role="group" aria-label="Mode de vente">
             {(
@@ -286,7 +329,21 @@ function PosScreen({
             ))}
           </div>
         </div>
-        <div className="flex items-center gap-4">
+        <div className="pos-design flex shrink-0 items-center gap-2 xl:gap-4" style={{ background: 'transparent' }}>
+          <button
+            type="button"
+            onClick={() => setRegisterOpen(true)}
+            data-testid="open-register"
+            aria-label="Caisse"
+            className="pos-press-97"
+            style={{ height: 46, padding: '0 16px', borderRadius: 23, background: 'var(--sunken)', color: 'var(--ink)', fontSize: 14, fontWeight: 600, display: 'flex', alignItems: 'center', gap: 8, flex: 'none' }}
+          >
+            <svg width="18" height="18" viewBox="0 0 24 24" style={{ fill: 'none', stroke: 'currentColor', strokeWidth: 1.8, strokeLinecap: 'round', strokeLinejoin: 'round' }}>
+              <path d="M6 11h12v9H6zM8.5 11V8a3.5 3.5 0 0 1 7 0v3" />
+            </svg>
+            <span className="hidden xl:inline">Caisse</span>
+          </button>
+          <ThemeToggle />
           {staff.current && <OperatorChip operator={staff.current} onSwitch={staff.startSwitch} onLock={() => void staff.lock()} />}
           <GatewayBadge status={gateway?.status ?? null} onClick={() => setGatewayDialog(true)} />
           {mode === 'local' && <SaveStatusBadge status={sync.status} onRetry={sync.retry} />}
@@ -327,10 +384,7 @@ function PosScreen({
             onSelect={setSharedId}
             notify={notify}
             onCancel={staff.requestCancel}
-            onCheckout={(order, origin) => {
-              if (staff.locked) return notify('warning', 'Caisse verrouillée : identifiez-vous avec votre code PIN.');
-              setCheckout({ order, origin });
-            }}
+            onCheckout={(order, origin) => void openCheckout(order, origin)}
             onRefund={staff.requestRefund}
             onReprint={(order) => void reprintReceipt(order, false)}
           />
@@ -399,8 +453,24 @@ function PosScreen({
             setCheckout(null);
             setSharedId(null);
           }}
+          onCashSessionRequired={() => {
+            setCheckout(null);
+            setRegisterOpen(true);
+          }}
         />
       )}
+      <Register
+        open={registerOpen}
+        snapshot={gateway}
+        operator={staff.current}
+        staffRequired={!!gateway?.operator.required}
+        pinLength={gateway?.operator.pinLength ?? 4}
+        bizName={gateway?.status.branchName ?? 'POS'}
+        onClose={() => setRegisterOpen(false)}
+        onSwitchOperator={staff.startSwitch}
+        onNetwork={() => setGatewayDialog(true)}
+        onPrinted={() => void refreshJobs()}
+      />
       {staff.layer}
       {business && businessLocked(gateway) && <BusinessLock snapshot={gateway} />}
     </div>

@@ -36,6 +36,32 @@ public sealed class TicketFormattingTests
         Assert.Throws<ArgumentOutOfRangeException>(() => TicketLayout.Columns(76));
 
     [Fact]
+    public void Cash_closing_report_lays_out_sections_and_marks_duplicates()
+    {
+        var report = new TicketCashReport("Z-0007", "Caisse A", "17/11/2026 08:00 -> 17/11/2026 16:00",
+        [
+            new TicketCashSection("Tiroir-caisse", [
+                new TicketCashRow("Fond de caisse", Money.FormatTnd(150_000)),
+                new TicketCashRow("Attendu", Money.FormatTnd(169_672), Bold: true),
+                new TicketCashRow("Compté", Money.FormatTnd(169_472), Bold: true),
+                new TicketCashRow("Écart", "-" + Money.FormatTnd(200), Bold: true),
+            ]),
+        ], "Motif de l'écart : Erreur de rendu");
+        var source = new TicketSource(TicketLayout.ReceiptKind, "Z-0007", OrderedAt, null, [], 0, 169_472, "TND", null, report);
+
+        var text = TicketRenderer.ToText(TicketLayout.Build(source, 58, 0, TimeZoneInfo.Utc), 58);
+        Assert.Contains("RAPPORT DE CLOTURE", text, StringComparison.Ordinal);
+        Assert.Contains("Attendu                  169,672\n", text, StringComparison.Ordinal);
+        Assert.Contains("Écart                     -0,200\n", text, StringComparison.Ordinal);
+        Assert.Contains("Motif de l'écart : Erreur de", text, StringComparison.Ordinal); // the footer wraps at 32 columns
+        Assert.DoesNotContain("DUPLICATA", text, StringComparison.Ordinal);
+        Assert.All(text.Split('\n'), line => Assert.True(line.Length <= 32, line));
+
+        var copy = TicketRenderer.ToText(TicketLayout.Build(source, 80, 2, TimeZoneInfo.Utc), 80);
+        Assert.Contains("*** DUPLICATA n°2 ***", copy, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void Receipt_58mm_layout_matches_expected_text()
     {
         var source = Receipt(Item("Cappuccino", 2, 4_500), Item("Croissant", 1, 2_000));

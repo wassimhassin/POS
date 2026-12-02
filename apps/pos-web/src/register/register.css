@@ -1,0 +1,19 @@
+/*
+ * Phase 2.4B — responsive register (CLAUDE.md "Responsive requirements").
+ * The view keeps the design's exact column sizes as var() fallbacks, so the reference resolution (1366×768 and wider)
+ * renders unchanged. Below 1200 px wide, the design would scale its whole frame down; the till instead narrows the side
+ * columns so every control keeps its size and stays touchable.
+ */
+@media (max-width: 1199px) {
+  .pos-design[data-testid='register'] {
+    --rg-active-cols: 292px minmax(0, 1fr) 318px;
+    --rg-count-cols: minmax(0, 1fr) 300px;
+    --rg-report-cols: minmax(0, 1fr) 360px;
+    --rg-open-cols: minmax(0, 1fr) 380px;
+    --rg-denom-cols: 3;
+  }
+  /* The session total and its order count share one row in the design: let the count drop below the total. */
+  .pos-design[data-testid='register'] div:has(> [data-rgsub]) {
+    flex-wrap: wrap;
+  }
+}

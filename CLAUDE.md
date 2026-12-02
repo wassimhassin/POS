@@ -18,6 +18,16 @@ Rules:
 - Verify visual and interaction parity and report unavoidable deviations.
 - Never modify the original design folders. They are untracked: commit with explicit paths, never `git add -A`.
 
+## Responsive requirements
+
+- All interfaces must adapt to different POS and PC screen sizes.
+- Preserve exact approved design fidelity at the original reference resolution.
+- Use responsive layouts, not fixed-size interfaces or global scaling.
+- Preserve navigation, animations, transitions and touchscreen usability across resolutions.
+- Validate at 1024×768, 1280×800, 1366×768, 1440×900 and 1920×1080.
+- Owner Dashboard must also support tablets and smartphones.
+- Prevent overlapping, clipped controls and unintended horizontal scrolling.
+
 ## Visual testing
 
 - Capture only application windows (CDP screenshots, PrintWindow), never the entire desktop.

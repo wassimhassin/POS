@@ -229,7 +229,35 @@ public sealed partial class GatewayStore
 
         long? position = null;
         var intents = new List<PrintIntent>();
-        if (e.Type != SyncEventTypes.CatalogPublished)
+        if (SyncEventTypes.CashEvents.Contains(e.Type))
+        {
+            // Phase 2.4B: a cash-session operation confirmed by the cloud (snapshot of the session after it).
+            if (e.CashSession is not { } cash)
+            {
+                return "événement de caisse sans instantané";
+            }
+
+            var terminal = EnsureTerminal(connection, tx, e.TerminalId, now, notes);
+            using (var insert = Command(connection, tx, """
+                INSERT INTO operations (operation_id, terminal_id, type, status, at, operator_id) VALUES ($op, $terminal, $type, 'applied', $at, $operator) RETURNING position;
+                """))
+            {
+                insert.Parameters.AddWithValue("$operator", (object?)e.Operator?.Id ?? DBNull.Value);
+                insert.Parameters.AddWithValue("$op", e.EventId);
+                insert.Parameters.AddWithValue("$terminal", terminal);
+                insert.Parameters.AddWithValue("$type", e.Type);
+                insert.Parameters.AddWithValue("$at", e.OccurredAt);
+                position = Convert.ToInt64(insert.ExecuteScalar(), CultureInfo.InvariantCulture);
+            }
+
+            if (CashSessionService.Import(connection, tx, cash, terminal) is { } error)
+            {
+                return error;
+            }
+
+            CashSessionService.RecordImportedResult(connection, tx, position.Value, e.EventId, cash.Id);
+        }
+        else if (e.Type != SyncEventTypes.CatalogPublished)
         {
             if (e.Order is not { } order)
             {
@@ -462,10 +490,11 @@ public sealed partial class GatewayStore
         {
             using var insert = Command(connection, tx, """
                 INSERT OR IGNORE INTO order_payments (id, order_id, seq, method, amount_minor, tendered_minor, change_minor, allocation, part_index, part_count,
-                    items_json, label, operator_id, operator_name, terminal_id, operation_id, created_at)
+                    items_json, label, operator_id, operator_name, terminal_id, operation_id, created_at, cash_session_id)
                 VALUES ($id, $order, $seq, $method, $amount, $tendered, $change, $allocation, $partIndex, $partCount, $items, $label, $opId, $opName,
-                    $terminal, $operation, $at);
+                    $terminal, $operation, $at, $cashSession);
                 """);
+            insert.Parameters.AddWithValue("$cashSession", (object?)p.CashSessionId ?? DBNull.Value);
             insert.Parameters.AddWithValue("$id", p.Id);
             insert.Parameters.AddWithValue("$order", order.Id);
             insert.Parameters.AddWithValue("$seq", p.Seq);
@@ -491,9 +520,10 @@ public sealed partial class GatewayStore
         {
             using var insert = Command(connection, tx, """
                 INSERT OR IGNORE INTO order_refunds (id, order_id, seq, method, amount_minor, reason, operator_id, operator_name, approved_by_id,
-                    approved_by_name, terminal_id, operation_id, created_at)
-                VALUES ($id, $order, $seq, $method, $amount, $reason, $opId, $opName, $apId, $apName, $terminal, $operation, $at);
+                    approved_by_name, terminal_id, operation_id, created_at, cash_session_id)
+                VALUES ($id, $order, $seq, $method, $amount, $reason, $opId, $opName, $apId, $apName, $terminal, $operation, $at, $cashSession);
                 """);
+            insert.Parameters.AddWithValue("$cashSession", (object?)r.CashSessionId ?? DBNull.Value);
             insert.Parameters.AddWithValue("$id", r.Id);
             insert.Parameters.AddWithValue("$order", order.Id);
             insert.Parameters.AddWithValue("$seq", r.Seq);

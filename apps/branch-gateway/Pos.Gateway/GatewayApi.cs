@@ -139,6 +139,22 @@ public static class GatewayApi
         branch.MapPost("/orders/{orderId}/refunds", (string orderId, RefundRequest request, HttpContext http, OperatorAuth ops, OrderService orders, Broadcaster hub) =>
             Sensitive(http, ops, hub, orderId, StaffPermissions.Refunds, request.ApprovalToken, "Le remboursement",
                 (session, actor, may, approve) => orders.Refund(session, actor, may, orderId, request, approve)));
+        // Phase 2.4B (doc 23): cash sessions. Reading needs a signed-in operator (orders); every change needs payments. The
+        // expected cash is only returned to operators holding reports (blind count); a withdrawal or a closing by anyone else
+        // needs a manager's single-use approval, consumed inside the writer lock and recorded after commit.
+        branch.MapGet("/cash-sessions/current", (HttpContext http, OperatorAuth ops, CashSessionService cash) =>
+            cash.Current(CashCaller(http, ops, StaffPermissions.Orders)) is { } current ? Results.Ok(current) : Results.NoContent());
+        branch.MapGet("/cash-sessions", (HttpContext http, OperatorAuth ops, CashSessionService cash) => cash.List(CashCaller(http, ops, StaffPermissions.Orders)));
+        branch.MapGet("/cash-sessions/{sessionId}", (string sessionId, HttpContext http, OperatorAuth ops, CashSessionService cash) =>
+            cash.Get(CashCaller(http, ops, StaffPermissions.Orders), sessionId));
+        branch.MapPost("/cash-sessions", (OpenCashSessionRequest request, HttpContext http, OperatorAuth ops, CashSessionService cash) =>
+            cash.Open(CashCaller(http, ops, StaffPermissions.Payments), request));
+        branch.MapPost("/cash-sessions/{sessionId}/movements", (string sessionId, CashMovementRequest request, HttpContext http, OperatorAuth ops, CashSessionService cash) =>
+            CashApproved(http, ops, sessionId, request.ApprovalToken, (caller, approve) => cash.Movement(caller, sessionId, request, approve)));
+        branch.MapPost("/cash-sessions/{sessionId}/counts", (string sessionId, CashCountRequest request, HttpContext http, OperatorAuth ops, CashSessionService cash) =>
+            cash.Count(CashCaller(http, ops, StaffPermissions.Payments), sessionId, request));
+        branch.MapPost("/cash-sessions/{sessionId}/close", (string sessionId, CloseCashSessionRequest request, HttpContext http, OperatorAuth ops, CashSessionService cash) =>
+            CashApproved(http, ops, sessionId, request.ApprovalToken, (caller, approve) => cash.Close(caller, sessionId, request, approve)));
         branch.MapPost("/operations/{operationId}/resolve", (string operationId, HttpContext http, OrderService orders) =>
             orders.Resolve(Session(http), operationId));
 
@@ -198,6 +214,29 @@ public static class GatewayApi
         }
 
         return hub.Publish(result);
+    }
+
+    /// <summary>Phase 2.4B: the caller of a cash-session request (no staff: the terminal acts and may manage).</summary>
+    private static CashSessionService.Caller CashCaller(HttpContext http, OperatorAuth ops, string permission)
+    {
+        var session = Session(http);
+        var actor = ops.RequireOperator(http, session, permission);
+        var mayManage = actor is null || (ops.Current(http, session)?.Permissions.Contains(StaffPermissions.Reports, StringComparer.Ordinal) ?? false);
+        return new CashSessionService.Caller(session, actor, mayManage);
+    }
+
+    private static CashOperationResult CashApproved(HttpContext http, OperatorAuth ops, string sessionId, string? token,
+        Func<CashSessionService.Caller, Func<OperatorRef>, CashOperationResult> run)
+    {
+        var caller = CashCaller(http, ops, StaffPermissions.Payments);
+        OperatorRef? approver = null;
+        var result = run(caller, () => approver = ops.ConsumeApproval(token, caller.Terminal.TerminalId, StaffPermissions.Reports, sessionId));
+        if (approver is not null && !result.Replayed)
+        {
+            ops.RecordApprovalUsed(caller.Terminal.TerminalId, approver, StaffPermissions.Reports, sessionId); // after commit
+        }
+
+        return result;
     }
 
     public static TerminalSession Session(HttpContext http) =>

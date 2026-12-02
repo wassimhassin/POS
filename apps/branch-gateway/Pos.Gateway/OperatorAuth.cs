@@ -35,8 +35,12 @@ public sealed partial class OperatorAuth(GatewayStore store, TimeProvider time, 
     public static readonly TimeSpan BranchLock = TimeSpan.FromMinutes(5);
     private const string BranchScope = "branch";
 
-    /// <summary>Sensitive actions a manager can authorize for someone else.</summary>
-    public static readonly IReadOnlyList<string> ApprovableActions = [StaffPermissions.OrdersCancel, StaffPermissions.Discount, StaffPermissions.Refunds];
+    /// <summary>
+    /// Sensitive actions a manager can authorize for someone else. Phase 2.4B: <c>reports</c> (the design's cash manager)
+    /// authorizes a cash withdrawal or a session closing; the approval's "order id" is then the cash session id.
+    /// </summary>
+    public static readonly IReadOnlyList<string> ApprovableActions =
+        [StaffPermissions.OrdersCancel, StaffPermissions.Discount, StaffPermissions.Refunds, StaffPermissions.Reports];
 
     private sealed record Session(string TerminalId, string StaffId, DateTimeOffset ExpiresAt);
 

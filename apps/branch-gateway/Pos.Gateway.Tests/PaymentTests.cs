@@ -18,6 +18,9 @@ public sealed class PaymentTests : IAsyncLifetime
         await _gateway.StartAsync();
         _a = await SimTerminal.EnrolledAsync(_gateway, "Caisse A");
         _b = await SimTerminal.EnrolledAsync(_gateway, "Caisse B");
+        // Phase 2.4B: money is only taken in an open cash session of the till.
+        await _a.Client.OpenCashSessionAsync(Wait.NewId(), new OpenCashSessionRequest("", 100_000, null));
+        await _b.Client.OpenCashSessionAsync(Wait.NewId(), new OpenCashSessionRequest("", 100_000, null));
     }
 
     public async Task DisposeAsync()

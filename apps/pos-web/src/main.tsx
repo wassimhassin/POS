@@ -3,7 +3,12 @@ import { createRoot } from 'react-dom/client';
 import { App } from './App';
 import { logToHost } from './bridge/bridge';
 import { ErrorBoundary } from './components/ErrorBoundary';
+import { applyTheme, readTheme } from './lib/theme';
+import './fonts.css';
 import './index.css';
+
+// Phase 2.4B: the till's remembered Light/Dark theme, before the first paint.
+applyTheme(readTheme());
 
 window.addEventListener('error', (e) => {
   logToHost('error', `Uncaught error: ${e.message}`, e.error instanceof Error ? e.error.stack : undefined);

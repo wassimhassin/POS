@@ -1,7 +1,8 @@
 import { type CSSProperties, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { BridgeError, call, logToHost } from '../bridge/bridge';
-import type { OperatorInfo, PaymentMethod, PrintJob, SharedOrder } from '../bridge/contracts';
+import type { OperatorInfo, PaymentMethod, SharedOrder } from '../bridge/contracts';
 import { newOperationId } from '../gateway/shared';
+import { waitForPrintJob } from '../printing/jobs';
 import { hasPermission, type PinOutcome, pinFailure } from '../staff/operator';
 import { PinDialog } from '../staff/PinDialog';
 import {
@@ -45,6 +46,8 @@ export interface CheckoutProps {
   branchName: string;
   onClose: () => void;
   onNewOrder: () => void;
+  /** Phase 2.4B: the gateway refused a payment because this till has no open cash session. */
+  onCashSessionRequired?: () => void;
 }
 
 const E = 'cubic-bezier(.2,.9,.25,1)';
@@ -186,11 +189,13 @@ export function Checkout(props: CheckoutProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [order.paidAt, order.status, done]);
 
+  const { onCashSessionRequired } = props;
   const reportGatewayError = useCallback(
     (e: unknown) => {
       notifyToast(e instanceof BridgeError && e.code === 'version_conflict' ? `${e.message}` : errText(e));
+      if (e instanceof BridgeError && e.code === 'cash_session_required') onCashSessionRequired?.();
     },
-    [notifyToast],
+    [notifyToast, onCashSessionRequired],
   );
 
   // --- close (reverse FLIP) ---
@@ -562,16 +567,7 @@ export function Checkout(props: CheckoutProps) {
   };
 
   // --- receipt (printed from the gateway's order by the host; a printer failure never touches the payment) ---
-  const waitForJob = useCallback(async (jobId: string): Promise<PrintJob | null> => {
-    const deadline = Date.now() + 15_000;
-    while (Date.now() < deadline) {
-      const jobs = await call('print.jobs.list', {});
-      const job = jobs.find((j) => j.id === jobId);
-      if (job && (job.status === 'sent' || job.status === 'failed' || job.status === 'uncertain' || (job.attempts > 0 && job.lastError))) return job;
-      await new Promise((r) => setTimeout(r, 400));
-    }
-    return null;
-  }, []);
+  const waitForJob = waitForPrintJob;
 
   const coRcptPrint = useCallback(async () => {
     const pd = paidOrder;

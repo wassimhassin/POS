@@ -14,7 +14,19 @@ public sealed record TicketSource(
     int ItemCount,
     long TotalMinor,
     string Currency,
-    TicketSettlement? Settlement = null);
+    TicketSettlement? Settlement = null,
+    TicketCashReport? CashReport = null);
+
+/// <summary>
+/// Phase 2.4B (doc 23): a cash session closing report (Z), printed on the receipt printer. Snapshotted from the gateway's
+/// session when queued; a duplicate prints the same snapshot with a DUPLICATA banner.
+/// </summary>
+public sealed record TicketCashReport(string Code, string Terminal, string Period, IReadOnlyList<TicketCashSection> Sections, string? Footer);
+
+public sealed record TicketCashSection(string Title, IReadOnlyList<TicketCashRow> Rows);
+
+/// <param name="Value">Already formatted (amount, count, name).</param>
+public sealed record TicketCashRow(string Label, string Value, bool Bold = false);
 
 public sealed record TicketItem(string Name, int Quantity, long UnitPriceMinor, long LineTotalMinor);
 
@@ -76,6 +88,7 @@ public static class TicketLayout
 
         return source.Kind switch
         {
+            ReceiptKind when source.CashReport is { } report => BuildCashReport(lines, report, columns, copyNumber),
             ReceiptKind => BuildReceipt(lines, source, columns, copyNumber, localTime),
             StationKind => BuildStation(lines, source, columns, copyNumber, localTime),
             _ => throw new ArgumentException($"Unknown ticket kind '{source.Kind}'.", nameof(source)),
@@ -146,6 +159,45 @@ public static class TicketLayout
         }
 
         lines.Add(new TicketLine("Merci de votre visite", LineAlign.Center));
+        AddWrapped(lines, "Document de test sans valeur fiscale", columns, LineAlign.Center);
+        return lines;
+    }
+
+    private static List<TicketLine> BuildCashReport(List<TicketLine> lines, TicketCashReport r, int columns, int copyNumber)
+    {
+        AddWrapped(lines, BusinessName, columns / 2, LineAlign.Center, bold: true, large: true);
+        lines.Add(new TicketLine("RAPPORT DE CLOTURE", LineAlign.Center, Bold: true));
+        lines.Add(new TicketLine(r.Code, LineAlign.Center, Bold: true));
+        if (copyNumber > 0)
+        {
+            lines.Add(new TicketLine(string.Empty));
+            lines.Add(new TicketLine($"*** DUPLICATA n°{copyNumber} ***", LineAlign.Center, Bold: true));
+        }
+
+        lines.Add(Rule(columns));
+        AddWrapped(lines, r.Terminal, columns, LineAlign.Left);
+        AddWrapped(lines, r.Period, columns, LineAlign.Left);
+        foreach (var section in r.Sections)
+        {
+            lines.Add(Rule(columns));
+            lines.Add(new TicketLine(section.Title.ToUpperInvariant(), Bold: true));
+            foreach (var row in section.Rows)
+            {
+                var wrapped = Wrap(row.Label, columns - row.Value.Length - 1);
+                lines.Add(new TicketLine(wrapped[0].PadRight(columns - row.Value.Length) + row.Value, Bold: row.Bold));
+                foreach (var rest in wrapped.Skip(1))
+                {
+                    lines.Add(new TicketLine(rest, Bold: row.Bold));
+                }
+            }
+        }
+
+        lines.Add(Rule(columns));
+        if (r.Footer is not null)
+        {
+            AddWrapped(lines, r.Footer, columns, LineAlign.Center);
+        }
+
         AddWrapped(lines, "Document de test sans valeur fiscale", columns, LineAlign.Center);
         return lines;
     }

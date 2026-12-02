@@ -333,8 +333,9 @@ public sealed partial class OrderService(GatewayStore store, PrintQueue printQue
                     throw new GatewayException(404, "operation_not_found", "Opération inconnue.");
                 }
 
+                // Phase 2.4B: a cash-session operation has no order result (its outcome is the session, read again by the till).
                 return existing.Status == OperationStatus.Applied
-                    ? new OperationResolution(operationId, OperationStatus.Applied, Replay(existing))
+                    ? new OperationResolution(operationId, OperationStatus.Applied, SyncEventTypes.CashEvents.Contains(existing.Type) ? null : Replay(existing))
                     : new OperationResolution(operationId, OperationStatus.Abandoned, null);
             }
 
@@ -384,6 +385,11 @@ public sealed partial class OrderService(GatewayStore store, PrintQueue printQue
                 // id from the same terminal is a replay of that confirmed operation.
                 if (existing.TerminalId != session.TerminalId
                     || existing.Status == OperationStatus.Applied && existing.RequestHash is not null && existing.RequestHash != requestHash)
+                {
+                    throw new GatewayException(409, "idempotency_key_reused", "Cet identifiant d'opération a déjà été utilisé pour une autre requête.");
+                }
+
+                if (SyncEventTypes.CashEvents.Contains(existing.Type))
                 {
                     throw new GatewayException(409, "idempotency_key_reused", "Cet identifiant d'opération a déjà été utilisé pour une autre requête.");
                 }

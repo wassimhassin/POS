@@ -84,12 +84,30 @@ public static class SyncEventTypes
     /// <summary>One-way (gateway → cloud) snapshot of the branch's local catalog, for reporting only.</summary>
     public const string CatalogPublished = "catalog_published";
 
+    /// <summary>Phase 2.4B (doc 23): a cash session opened on a terminal (opening float).</summary>
+    public const string CashSessionOpened = "cash_session_opened";
+
+    /// <summary>Phase 2.4B: a cash deposit or withdrawal (reason mandatory) recorded in an open session.</summary>
+    public const string CashMovement = "cash_movement";
+
+    /// <summary>Phase 2.4B: a blind count of the drawer (recounts included).</summary>
+    public const string CashCount = "cash_count";
+
+    /// <summary>Phase 2.4B: the session closed with its counted amount, discrepancy and report (final).</summary>
+    public const string CashSessionClosed = "cash_session_closed";
+
     public static readonly IReadOnlySet<string> OrderEvents = new HashSet<string>(StringComparer.Ordinal)
     {
         CreateOrder, AddItem, SetQuantity, Submit, OrderImported, CancelOrder, RecordPayment, SetDiscount, Refund,
     };
 
-    public static bool IsKnown(string type) => OrderEvents.Contains(type) || type == CatalogPublished;
+    /// <summary>Events carrying a <see cref="SyncEvent.CashSession"/> snapshot.</summary>
+    public static readonly IReadOnlySet<string> CashEvents = new HashSet<string>(StringComparer.Ordinal)
+    {
+        CashSessionOpened, CashMovement, CashCount, CashSessionClosed,
+    };
+
+    public static bool IsKnown(string type) => OrderEvents.Contains(type) || CashEvents.Contains(type) || type == CatalogPublished;
 }
 
 public static class SyncOrderStatus
@@ -160,13 +178,86 @@ public sealed record SyncPayment(
     SyncOperator? Operator,
     string TerminalId,
     string At,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<SyncPaymentItem>? Items = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<SyncPaymentItem>? Items = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? CashSessionId = null); // Phase 2.4B
 
 /// <summary>Units of an order line settled by an "items" payment.</summary>
 public sealed record SyncPaymentItem(string ProductId, int Units);
 
 /// <summary>Phase 2.4A: an immutable refund.</summary>
-public sealed record SyncRefund(string Id, int Seq, string Method, long AmountMinor, string Reason, SyncOperator? Operator, SyncOperator? ApprovedBy, string TerminalId, string At);
+public sealed record SyncRefund(string Id, int Seq, string Method, long AmountMinor, string Reason, SyncOperator? Operator, SyncOperator? ApprovedBy, string TerminalId, string At,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? CashSessionId = null); // Phase 2.4B
+
+/// <summary>Phase 2.4B: Tunisian notes and coins counted in a drawer, in millimes (key = the till's denomination id).</summary>
+public static class SyncCashDenominations
+{
+    public const int MaxPieces = 9_999;
+
+    public static readonly IReadOnlyDictionary<string, long> Values = new Dictionary<string, long>(StringComparer.Ordinal)
+    {
+        ["b50"] = 50_000, ["b20"] = 20_000, ["b10"] = 10_000, ["b5"] = 5_000,
+        ["p5"] = 5_000, ["p2"] = 2_000, ["p1"] = 1_000, ["p500"] = 500, ["p200"] = 200, ["p100"] = 100, ["p50"] = 50, ["p20"] = 20, ["p10"] = 10,
+    };
+}
+
+public static class SyncCashStatus
+{
+    public const string Open = "open";
+    public const string Closed = "closed";
+}
+
+/// <summary>
+/// Phase 2.4B (doc 23): full state of a terminal's cash session after the operation (state transfer). Movements and counts
+/// are append-only; once closed the session is final. <see cref="Report"/> holds the figures computed by the gateway when
+/// the session closed (the cloud stores them as is).
+/// </summary>
+public sealed record SyncCashSession(
+    string Id,
+    int Number,
+    string Status,
+    long Version,
+    string TerminalId,
+    long FloatMinor,
+    string? OpenNote,
+    string OpenedAt,
+    SyncOperator? OpenedBy,
+    IReadOnlyList<SyncCashMovement> Movements,
+    IReadOnlyList<SyncCashCount> Counts,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ClosedAt = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] SyncOperator? ClosedBy = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] long? ExpectedMinor = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] long? CountedMinor = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? DiffReason = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] SyncOperator? ApprovedBy = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] SyncCashReport? Report = null);
+
+/// <summary>An immutable cash deposit (in) or withdrawal (out).</summary>
+public sealed record SyncCashMovement(string Id, int Seq, string Kind, long AmountMinor, string Reason, string? Note, SyncOperator? Operator,
+    SyncOperator? ApprovedBy, string TerminalId, string At);
+
+/// <summary>An immutable blind count: counted amount and the expected amount it was compared with.</summary>
+public sealed record SyncCashCount(string Id, int Seq, string Mode, IReadOnlyDictionary<string, int>? Counts, long CountedMinor, long ExpectedMinor,
+    SyncOperator? Operator, string TerminalId, string At);
+
+/// <summary>Figures of a closed session (Z report), in minor units.</summary>
+public sealed record SyncCashReport(
+    int OrdersCount,
+    long SalesMinor,
+    long CashSalesMinor,
+    int CashPayments,
+    long CardSalesMinor,
+    int CardPayments,
+    long RefundsMinor,
+    long CashRefundsMinor,
+    long DiscountMinor,
+    int CancelledCount,
+    long CancelledMinor,
+    long InsMinor,
+    long OutsMinor,
+    int PartialOrders,
+    long PartialMinor,
+    long PartialCashMinor,
+    int PendingOrders);
 
 public sealed record SyncProduct(string Id, string Name, string Category, long PriceMinor, string Currency, string? StationId, bool IsActive);
 
@@ -180,7 +271,8 @@ public sealed record SyncEvent(
     SyncOrder? Order,
     IReadOnlyList<string>? PrintStations,
     IReadOnlyList<SyncProduct>? Catalog,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] SyncOperator? Operator = null); // Phase 2.2C: who performed it
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] SyncOperator? Operator = null, // Phase 2.2C: who performed it
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] SyncCashSession? CashSession = null); // Phase 2.4B
 
 public sealed record SyncBatch(IReadOnlyList<SyncEvent> Events);
 
@@ -268,5 +360,8 @@ public sealed record BusinessReport(string Id, string Name, string OrganizationI
 public sealed record OrganizationReport(string Id, string Name, IReadOnlyList<BusinessReport> Businesses);
 
 public sealed record ReportOrder(string BranchId, long LastSequence, SyncOrder Order);
+
+/// <summary>Phase 2.4B: a branch cash session as last synchronized.</summary>
+public sealed record ReportCashSession(string BranchId, long LastSequence, SyncCashSession Session);
 
 public sealed record ReportCatalog(string BranchId, long LastSequence, IReadOnlyList<SyncProduct> Products);

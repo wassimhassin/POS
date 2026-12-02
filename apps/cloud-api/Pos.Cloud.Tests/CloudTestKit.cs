@@ -419,6 +419,12 @@ public sealed partial class CloudProcess : IAsyncDisposable
         return http;
     }
 
+    public async Task<List<ReportCashSession>> CashSessionsAsync(string reportKey, Guid branchId)
+    {
+        using var http = Http(reportKey);
+        return (await http.GetFromJsonAsync<List<ReportCashSession>>($"v1/reports/branches/{branchId:D}/cash-sessions", SyncProtocol.Json))!;
+    }
+
     public async Task<List<ReportOrder>> OrdersAsync(string reportKey, Guid branchId, string? status = null)
     {
         using var http = Http(reportKey);

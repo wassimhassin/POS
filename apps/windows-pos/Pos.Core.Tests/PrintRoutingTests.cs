@@ -1,3 +1,4 @@
+using Pos.Core.Gateway;
 using Pos.Core.Printing;
 
 namespace Pos.Core.Tests;
@@ -101,6 +102,39 @@ public sealed class PrintRoutingTests : IDisposable
         Assert.Contains("21,000", text, StringComparison.Ordinal); // 2 × 4,500 + 12,000
         Assert.Contains($"#{job.OrderNumber}", text, StringComparison.Ordinal);
         Assert.Equal(order.Id.Replace("-", string.Empty, StringComparison.Ordinal)[..6].ToUpperInvariant(), job.OrderNumber);
+    }
+
+    private static CashSession ClosedSession(bool masked) => new(
+        "8d0c2f39-3c55-4b4e-9b11-5d7a3e1c0a01", "Z-0007", 7, "t1", "Caisse 01", CashSessionStatus.Closed, 6, 150_000, null,
+        "2026-12-02T08:00:00+00:00", "Nour Haddad", "2026-12-02T16:00:00+00:00", "Nour Haddad",
+        [new CashMovement("m1", 1, CashMovementKinds.Out, 20_000, "Remise au coffre", null, "Nour Haddad", "Sami Trabelsi", "2026-12-02T12:00:00+00:00")],
+        new CashReport(1, 5_000, 5_000, 1, 0, 0, 0, 0, 0, 0, 0, 0, 20_000, 0, 0, 0, 0),
+        masked, masked ? null : 135_000, 134_500, masked ? null : -500, false, "denom", new Dictionary<string, int> { ["b50"] = 2 },
+        "Erreur de rendu", "Sami Trabelsi", 0, null);
+
+    [Fact]
+    public void Cash_report_prints_for_a_manager_with_the_difference_and_blind_for_a_cashier()
+    {
+        // Manager: the gateway returns the expected cash, so the report carries it and the difference.
+        var job = Assert.Single(_f.Service.EnqueueCashReport(ClosedSession(masked: false), false).Jobs);
+        var text = _f.Service.Preview(job.Id).Text;
+        Assert.Contains("RAPPORT DE CLOTURE", text, StringComparison.Ordinal);
+        Assert.Contains("135,000", text, StringComparison.Ordinal);
+        Assert.Contains("-0,500", text, StringComparison.Ordinal);
+
+        // Cashier (blind count): the session arrives masked; the report still prints, without expected amount or difference.
+        var blind = Assert.Single(_f.Service.EnqueueCashReport(ClosedSession(masked: true), confirmDuplicate: true).Jobs);
+        var blindText = _f.Service.Preview(blind.Id).Text;
+        Assert.Contains("134,500", blindText, StringComparison.Ordinal);
+        Assert.DoesNotContain("Attendu", blindText, StringComparison.Ordinal);
+        Assert.DoesNotContain("135,000", blindText, StringComparison.Ordinal);
+        Assert.DoesNotContain("-0,500", blindText, StringComparison.Ordinal);
+        Assert.Contains("Motif de l'écart", blindText, StringComparison.Ordinal);
+        Assert.Contains("DUPLICATA", blindText, StringComparison.Ordinal);
+
+        // An open session has no closing report.
+        var open = ClosedSession(masked: false) with { Status = CashSessionStatus.Open, ClosedAt = null, CountedMinor = null };
+        Assert.Equal("cash_session_open", Assert.Throws<PosValidationException>(() => _f.Service.EnqueueCashReport(open, false)).Code);
     }
 
     [Fact]

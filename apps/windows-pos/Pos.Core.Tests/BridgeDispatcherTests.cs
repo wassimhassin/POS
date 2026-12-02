@@ -58,6 +58,7 @@ public sealed class BridgeDispatcherTests : IDisposable
                 "setup.state", "setup.complete", "setup.localGateway", "setup.discover", "setup.main.activate", "setup.main.register",
                 "setup.secondary.pair", "gateway.branchStatus", "terminal.enrollCode", "print.test", // Phase 2.3 (doc 21)
                 "checkout.pay", "checkout.discount", "checkout.refund", "checkout.receipt", // Phase 2.4A (doc 22)
+                "cash.current", "cash.list", "cash.get", "cash.open", "cash.movement", "cash.count", "cash.close", "cash.print", // Phase 2.4B (doc 23)
             }.Order(StringComparer.Ordinal),
             _dispatcher.Commands.Order(StringComparer.Ordinal));
     }

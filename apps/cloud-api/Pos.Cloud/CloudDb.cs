@@ -220,6 +220,9 @@ public sealed class BranchOrderPayment
     public Guid TerminalId { get; set; }
     public DateTimeOffset At { get; set; }
     public long Sequence { get; set; }
+
+    /// <summary>Phase 2.4B: the cash session of the till that took the payment (null before 2.4B).</summary>
+    public Guid? CashSessionId { get; set; }
 }
 
 /// <summary>Phase 2.4A: an immutable refund of a branch order, with its reason.</summary>
@@ -239,6 +242,9 @@ public sealed class BranchOrderRefund
     public Guid TerminalId { get; set; }
     public DateTimeOffset At { get; set; }
     public long Sequence { get; set; }
+
+    /// <summary>Phase 2.4B: the cash session of the till that paid the refund out (null before 2.4B).</summary>
+    public Guid? CashSessionId { get; set; }
 }
 
 public sealed class BranchOrderLine
@@ -362,6 +368,9 @@ public sealed class CloudDb(DbContextOptions<CloudDb> options) : IdentityUserCon
     public DbSet<BranchOrder> Orders => Set<BranchOrder>();
     public DbSet<BranchOrderLine> OrderLines => Set<BranchOrderLine>();
     public DbSet<BranchOrderPayment> OrderPayments => Set<BranchOrderPayment>();
+    public DbSet<BranchCashSession> CashSessions => Set<BranchCashSession>();
+    public DbSet<BranchCashMovement> CashMovements => Set<BranchCashMovement>();
+    public DbSet<BranchCashCount> CashCounts => Set<BranchCashCount>();
     public DbSet<BranchOrderRefund> OrderRefunds => Set<BranchOrderRefund>();
     public DbSet<BranchProduct> BranchProducts => Set<BranchProduct>();
     public DbSet<CatalogCategory> CatalogCategories => Set<CatalogCategory>();
@@ -616,6 +625,73 @@ public sealed class CloudDb(DbContextOptions<CloudDb> options) : IdentityUserCon
             e.Property(x => x.ApprovedByName).HasMaxLength(80);
         });
 
+        // Phase 2.4B (doc 23): cash sessions; movements and counts are visible exactly when their session is (RLS, migration).
+        builder.Entity<BranchCashSession>(e =>
+        {
+            e.ToTable("cash_sessions", t =>
+            {
+                t.HasCheckConstraint("ck_cash_sessions_status", "status IN ('open', 'closed') AND version >= 1 AND number >= 1 AND float_minor >= 0");
+                t.HasCheckConstraint("ck_cash_sessions_closed",
+                    "(status = 'closed') = (closed_at IS NOT NULL AND expected_minor IS NOT NULL AND counted_minor IS NOT NULL AND report IS NOT NULL)");
+                t.HasCheckConstraint("ck_cash_sessions_reason", "(counted_minor IS NULL OR counted_minor = expected_minor) OR diff_reason IS NOT NULL");
+            });
+            e.HasKey(x => new { x.BranchId, x.Id });
+            e.HasIndex(x => new { x.BranchId, x.Number }).IsUnique();
+            e.HasIndex(x => new { x.OrganizationId, x.BusinessId, x.BranchId, x.OpenedAt });
+            e.Property(x => x.Status).HasMaxLength(10);
+            e.Property(x => x.OpenNote).HasMaxLength(80);
+            e.Property(x => x.OpenedById).HasMaxLength(36);
+            e.Property(x => x.OpenedByName).HasMaxLength(80);
+            e.Property(x => x.ClosedById).HasMaxLength(36);
+            e.Property(x => x.ClosedByName).HasMaxLength(80);
+            e.Property(x => x.DiffReason).HasMaxLength(200);
+            e.Property(x => x.ApprovedById).HasMaxLength(36);
+            e.Property(x => x.ApprovedByName).HasMaxLength(80);
+            e.Property(x => x.Report).HasColumnType("jsonb");
+            e.HasMany(x => x.Movements).WithOne()
+                .HasForeignKey(x => new { x.BranchId, x.SessionId })
+                .HasPrincipalKey(x => new { x.BranchId, x.Id })
+                .OnDelete(DeleteBehavior.Restrict);
+            e.HasMany(x => x.Counts).WithOne()
+                .HasForeignKey(x => new { x.BranchId, x.SessionId })
+                .HasPrincipalKey(x => new { x.BranchId, x.Id })
+                .OnDelete(DeleteBehavior.Restrict);
+            BranchOwned(e);
+        });
+
+        builder.Entity<BranchCashMovement>(e =>
+        {
+            e.ToTable("cash_movements", t =>
+            {
+                t.HasCheckConstraint("ck_cash_movements_amount", "amount_minor > 0 AND kind IN ('in', 'out') AND seq >= 1");
+                t.HasCheckConstraint("ck_cash_movements_reason", "length(reason) BETWEEN 1 AND 200");
+            });
+            e.HasKey(x => new { x.BranchId, x.Id });
+            e.HasIndex(x => new { x.BranchId, x.SessionId, x.Seq }).IsUnique();
+            e.Property(x => x.Kind).HasMaxLength(10);
+            e.Property(x => x.Reason).HasMaxLength(200);
+            e.Property(x => x.Note).HasMaxLength(80);
+            e.Property(x => x.OperatorId).HasMaxLength(36);
+            e.Property(x => x.OperatorName).HasMaxLength(80);
+            e.Property(x => x.ApprovedById).HasMaxLength(36);
+            e.Property(x => x.ApprovedByName).HasMaxLength(80);
+        });
+
+        builder.Entity<BranchCashCount>(e =>
+        {
+            e.ToTable("cash_counts", t =>
+            {
+                t.HasCheckConstraint("ck_cash_counts_values", "counted_minor >= 0 AND seq >= 1 AND mode IN ('denom', 'manual')");
+                t.HasCheckConstraint("ck_cash_counts_mode", "(mode = 'denom') = (counts IS NOT NULL)");
+            });
+            e.HasKey(x => new { x.BranchId, x.Id });
+            e.HasIndex(x => new { x.BranchId, x.SessionId, x.Seq }).IsUnique();
+            e.Property(x => x.Mode).HasMaxLength(10);
+            e.Property(x => x.Counts).HasColumnType("jsonb");
+            e.Property(x => x.OperatorId).HasMaxLength(36);
+            e.Property(x => x.OperatorName).HasMaxLength(80);
+        });
+
         builder.Entity<BranchProduct>(e =>
         {
             e.HasKey(x => new { x.BranchId, x.ProductId });
@@ -697,4 +773,75 @@ public sealed class CloudDbDesignTimeFactory : IDesignTimeDbContextFactory<Cloud
 {
     public CloudDb CreateDbContext(string[] args) =>
         new(new DbContextOptionsBuilder<CloudDb>().UseNpgsql("Host=localhost;Database=design_time_only").Options);
+}
+
+/// <summary>
+/// Phase 2.4B (doc 23): a terminal's cash session as recorded by the branch (state transfer). Final once closed (trigger);
+/// movements and counts are append-only (triggers). <see cref="Report"/> holds the figures frozen at closing (JSON).
+/// </summary>
+public sealed class BranchCashSession
+{
+    public Guid OrganizationId { get; set; }
+    public Guid BusinessId { get; set; }
+    public Guid BranchId { get; set; }
+    public Guid Id { get; set; }
+    public int Number { get; set; }
+    public string Status { get; set; } = "";
+    public long Version { get; set; }
+    public Guid TerminalId { get; set; }
+    public long FloatMinor { get; set; }
+    public string? OpenNote { get; set; }
+    public DateTimeOffset OpenedAt { get; set; }
+    public string? OpenedById { get; set; }
+    public string? OpenedByName { get; set; }
+    public DateTimeOffset? ClosedAt { get; set; }
+    public string? ClosedById { get; set; }
+    public string? ClosedByName { get; set; }
+    public long? ExpectedMinor { get; set; }
+    public long? CountedMinor { get; set; }
+    public string? DiffReason { get; set; }
+    public string? ApprovedById { get; set; }
+    public string? ApprovedByName { get; set; }
+    public string? Report { get; set; }
+    public long LastSequence { get; set; }
+    public List<BranchCashMovement> Movements { get; set; } = [];
+    public List<BranchCashCount> Counts { get; set; } = [];
+}
+
+/// <summary>Phase 2.4B: an immutable cash deposit (in) or withdrawal (out).</summary>
+public sealed class BranchCashMovement
+{
+    public Guid BranchId { get; set; }
+    public Guid SessionId { get; set; }
+    public Guid Id { get; set; }
+    public int Seq { get; set; }
+    public string Kind { get; set; } = "";
+    public long AmountMinor { get; set; }
+    public string Reason { get; set; } = "";
+    public string? Note { get; set; }
+    public string? OperatorId { get; set; }
+    public string? OperatorName { get; set; }
+    public string? ApprovedById { get; set; }
+    public string? ApprovedByName { get; set; }
+    public Guid TerminalId { get; set; }
+    public DateTimeOffset At { get; set; }
+    public long Sequence { get; set; }
+}
+
+/// <summary>Phase 2.4B: an immutable blind count (recounts included).</summary>
+public sealed class BranchCashCount
+{
+    public Guid BranchId { get; set; }
+    public Guid SessionId { get; set; }
+    public Guid Id { get; set; }
+    public int Seq { get; set; }
+    public string Mode { get; set; } = "";
+    public string? Counts { get; set; }
+    public long CountedMinor { get; set; }
+    public long ExpectedMinor { get; set; }
+    public string? OperatorId { get; set; }
+    public string? OperatorName { get; set; }
+    public Guid TerminalId { get; set; }
+    public DateTimeOffset At { get; set; }
+    public long Sequence { get; set; }
 }

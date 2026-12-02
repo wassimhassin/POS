@@ -21,10 +21,52 @@ public sealed class PaymentSyncTests : IAsyncLifetime
     public Task DisposeAsync() => _cloud.DisposeAsync().AsTask();
 
     [Fact]
+    public async Task Cash_sessions_sync_with_movements_counts_and_the_frozen_report()
+    {
+        await using var branch = await BranchUnderTest.CreateAsync(_cloud, _organization, _business, "Centre");
+        var a = await branch.TerminalAsync("Caisse A");
+        var s = (await a.Client.OpenCashSessionAsync(Wait.NewId(), new OpenCashSessionRequest("", 100_000, "Fond standard"))).Session;
+        var order = (await a.Client.CreateOrderAsync(Wait.NewId(), null)).Order;
+        order = (await a.Client.AddItemAsync(Wait.NewId(), order.Id, "p-espresso", 2)).Order; // 5,000
+        await a.Client.RecordPaymentAsync(Wait.NewId(), order.Id, new RecordPaymentRequest(Wait.NewId(), order.Version, PaymentMethods.Cash, 5_000, 10_000));
+        s = (await a.Client.CurrentCashSessionAsync())!;
+        s = (await a.Client.CashMovementAsync(Wait.NewId(), s.Id, new CashMovementRequest("", s.Version, CashMovementKinds.Out, 20_000, "Remise au coffre", null))).Session;
+        s = (await a.Client.CountCashAsync(Wait.NewId(), s.Id, new CashCountRequest("", s.Version, CashCountModes.Denominations,
+            new Dictionary<string, int> { ["b50"] = 1, ["b20"] = 1, ["b10"] = 1, ["p5"] = 1, ["p500"] = 1 }, null))).Session; // 85,500
+        var closed = (await a.Client.CloseCashSessionAsync(Wait.NewId(), s.Id, new CloseCashSessionRequest("", s.Version, "Erreur de rendu"))).Session;
+        Assert.Equal((85_000L, 85_500L), (closed.ExpectedMinor!.Value, closed.CountedMinor!.Value));
+
+        await branch.WaitSyncedAsync(_cloud);
+
+        var id = Guid.Parse(s.Id);
+        Assert.Equal(1, _cloud.Count(
+            "SELECT COUNT(*) FROM cash_sessions WHERE branch_id = @p0 AND id = @p1 AND number = 1 AND status = 'closed' AND float_minor = 100000 AND expected_minor = 85000 AND counted_minor = 85500 AND diff_reason = 'Erreur de rendu'",
+            branch.BranchId, id));
+        Assert.Equal(1, _cloud.Count("SELECT COUNT(*) FROM cash_movements WHERE session_id = @p0 AND kind = 'out' AND amount_minor = 20000", id));
+        Assert.Equal(1, _cloud.Count("SELECT COUNT(*) FROM cash_counts WHERE session_id = @p0 AND mode = 'denom' AND counted_minor = 85500 AND expected_minor = 85000", id));
+        Assert.Equal(1, _cloud.Count("SELECT COUNT(*) FROM order_payments WHERE branch_id = @p0 AND cash_session_id = @p1", branch.BranchId, id));
+
+        var key = _cloud.ReportKey(_organization, _business, branch.BranchId);
+        var reported = Assert.Single(await _cloud.CashSessionsAsync(key, branch.BranchId)).Session;
+        Assert.Equal(closed.Report.CashSalesMinor, reported.Report!.CashSalesMinor);
+        Assert.Equal(5_000, reported.Report.CashSalesMinor);
+        Assert.Equal(20_000, reported.Report.OutsMinor);
+        Assert.Equal(1, reported.Counts[0].Counts!["b50"]);
+
+        // Final and immutable in the cloud database too, whoever asks.
+        foreach (var sql in new[] { "UPDATE cash_sessions SET counted_minor = 85000", "DELETE FROM cash_sessions", "UPDATE cash_movements SET amount_minor = 1", "DELETE FROM cash_counts" })
+        {
+            var ex = Assert.ThrowsAny<Exception>(() => PostgresCluster.Instance.Execute(_cloud.Database, sql));
+            Assert.Matches("immutable|final once closed", ex.Message);
+        }
+    }
+
+    [Fact]
     public async Task Mixed_payments_sync_with_the_settlement_and_cannot_be_altered_in_the_cloud()
     {
         await using var branch = await BranchUnderTest.CreateAsync(_cloud, _organization, _business, "Centre");
         var a = await branch.TerminalAsync("Caisse A");
+        await a.Client.OpenCashSessionAsync(Wait.NewId(), new OpenCashSessionRequest("", 50_000, null)); // Phase 2.4B: no sale outside a cash session
         var order = (await a.Client.CreateOrderAsync(Wait.NewId(), "Table 2")).Order;
         order = (await a.Client.AddItemAsync(Wait.NewId(), order.Id, "p-espresso", 2)).Order; // 5,000
         order = (await a.Client.RecordPaymentAsync(Wait.NewId(), order.Id,

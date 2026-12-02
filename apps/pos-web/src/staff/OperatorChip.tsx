@@ -16,7 +16,7 @@ export function OperatorChip({ operator, onSwitch, onLock }: Props) {
         onClick={onSwitch}
         aria-label={`Opérateur ${operator.name} — changer d'opérateur`}
         data-testid="operator-switch"
-        className="flex h-11 items-center gap-2 rounded-full pr-4 pl-1 active:scale-[.97]"
+        className="flex h-11 items-center gap-2 rounded-full pr-1 pl-1 active:scale-[.97] xl:pr-4"
         style={{ background: 'var(--sunken)' }}
       >
         <span
@@ -25,7 +25,7 @@ export function OperatorChip({ operator, onSwitch, onLock }: Props) {
         >
           {initials(operator.name)}
         </span>
-        <span className="flex flex-col items-start leading-tight">
+        <span className="hidden flex-col items-start leading-tight xl:flex">
           <span className="text-sm font-semibold">{operator.name}</span>
           <span className="text-xs" style={{ color: 'var(--ink2)' }}>
             {roleLabel(operator.role)}

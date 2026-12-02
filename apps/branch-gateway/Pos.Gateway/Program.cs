@@ -421,6 +421,7 @@ static async Task<int> RunAsync(GatewayStore store, Cli options, string dataDir,
     }
 #endif
     builder.Services.AddSingleton(orders);
+    builder.Services.AddSingleton(new CashSessionService(store, loggerFactory.CreateLogger<CashSessionService>()) { OutboxAppended = syncWorker.Signal });
     builder.Services.AddHostedService(_ => new PrintWorkerService(printWorker));
     builder.Services.AddHostedService(_ => new BackupWorker(store, loggerFactory.CreateLogger<BackupWorker>(), TimeProvider.System));
     if (!options.Has("no-discovery"))
@@ -441,6 +442,9 @@ static async Task<int> RunAsync(GatewayStore store, Cli options, string dataDir,
     {
         o.MaximumReceiveMessageSize = 4 * 1024;
         o.EnableDetailedErrors = false;
+        // Phase 2.4B fix: tills drop the link after 15 s without a message (GatewayClient ServerTimeout). With the default
+        // 15 s keep-alive, an idle link raced that timeout and tills flickered offline; 5 s keeps three pings per window.
+        o.KeepAliveInterval = TimeSpan.FromSeconds(5);
     });
     builder.Services.AddRateLimiter(o =>
     {

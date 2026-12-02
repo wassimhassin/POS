@@ -192,6 +192,28 @@ public static class CloudApi
             .WithName("ListBranchOrders").WithSummary("Synced orders of a branch, by number (status = open|submitted|cancelled|paid, limit 1..500).")
             .Produces<List<ReportOrder>>();
 
+        // Phase 2.4B (doc 23): the branch's cash sessions (Z reports), most recent first.
+        reports.MapGet("/branches/{branchId:guid}/cash-sessions", async (Guid branchId, int? limit, HttpContext http, CloudDb db, CancellationToken ct) =>
+        {
+            var branch = await FindBranch(db, http, branchId, ct);
+            if (branch is null)
+            {
+                return NotFound();
+            }
+
+            if (limit is < 1 or > MaxReportOrders)
+            {
+                return Results.BadRequest(new CloudError("invalid_query", $"limit = 1..{MaxReportOrders}."));
+            }
+
+            var sessions = await db.CashSessions.AsNoTracking().Include(s => s.Movements).Include(s => s.Counts).AsSplitQuery()
+                .Where(s => s.OrganizationId == branch.OrganizationId && s.BusinessId == branch.BusinessId && s.BranchId == branch.Id)
+                .OrderByDescending(s => s.Number).Take(limit ?? MaxReportOrders).ToListAsync(ct);
+            return Results.Ok(sessions.Select(ToReport).ToList());
+        })
+            .WithName("ListBranchCashSessions").WithSummary("Synced cash sessions of a branch, most recent first (limit 1..500).")
+            .Produces<List<ReportCashSession>>();
+
         reports.MapGet("/branches/{branchId:guid}/catalog", async (Guid branchId, HttpContext http, CloudDb db, CancellationToken ct) =>
         {
             var branch = await FindBranch(db, http, branchId, ct);
@@ -334,6 +356,18 @@ public static class CloudApi
         return [.. rows.Select(r => new BranchReport(r.Id.ToString("D"), r.Name, r.BusinessId.ToString("D"), r.OrderCount, r.SubmittedCount,
             r.SubmittedTotal, r.LastSequence, r.LastSyncAt?.ToString("O", System.Globalization.CultureInfo.InvariantCulture)))];
     }
+
+    private static ReportCashSession ToReport(BranchCashSession s) => new(s.BranchId.ToString("D"), s.LastSequence, new SyncCashSession(
+        s.Id.ToString("D"), s.Number, s.Status, s.Version, s.TerminalId.ToString("D"), s.FloatMinor, s.OpenNote, Iso(s.OpenedAt),
+        Operator(s.OpenedById, s.OpenedByName),
+        [.. s.Movements.OrderBy(m => m.Seq).Select(m => new SyncCashMovement(m.Id.ToString("D"), m.Seq, m.Kind, m.AmountMinor, m.Reason, m.Note,
+            Operator(m.OperatorId, m.OperatorName), Operator(m.ApprovedById, m.ApprovedByName), m.TerminalId.ToString("D"), Iso(m.At)))],
+        [.. s.Counts.OrderBy(k => k.Seq).Select(k => new SyncCashCount(k.Id.ToString("D"), k.Seq, k.Mode,
+            k.Counts is null ? null : JsonSerializer.Deserialize<Dictionary<string, int>>(k.Counts, SyncProtocol.Json), k.CountedMinor, k.ExpectedMinor,
+            Operator(k.OperatorId, k.OperatorName), k.TerminalId.ToString("D"), Iso(k.At)))],
+        s.ClosedAt is { } closed ? Iso(closed) : null, Operator(s.ClosedById, s.ClosedByName), s.ExpectedMinor, s.CountedMinor, s.DiffReason,
+        Operator(s.ApprovedById, s.ApprovedByName),
+        s.Report is null ? null : JsonSerializer.Deserialize<SyncCashReport>(s.Report, SyncProtocol.Json)));
 
     private static ReportOrder ToReport(BranchOrder o) => new(o.BranchId.ToString("D"), o.LastSequence, new SyncOrder(
         o.Id.ToString("D"), o.Number, o.Label, o.Status, o.Version, o.Currency,

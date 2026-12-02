@@ -153,6 +153,289 @@ namespace Pos.Cloud.Migrations
                     b.ToTable("branches");
                 });
 
+            modelBuilder.Entity("Pos.Cloud.BranchCashCount", b =>
+                {
+                    b.Property<Guid>("BranchId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("branch_id");
+
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset>("At")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("at");
+
+                    b.Property<long>("CountedMinor")
+                        .HasColumnType("bigint")
+                        .HasColumnName("counted_minor");
+
+                    b.Property<string>("Counts")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("counts");
+
+                    b.Property<long>("ExpectedMinor")
+                        .HasColumnType("bigint")
+                        .HasColumnName("expected_minor");
+
+                    b.Property<string>("Mode")
+                        .IsRequired()
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)")
+                        .HasColumnName("mode");
+
+                    b.Property<string>("OperatorId")
+                        .HasMaxLength(36)
+                        .HasColumnType("character varying(36)")
+                        .HasColumnName("operator_id");
+
+                    b.Property<string>("OperatorName")
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)")
+                        .HasColumnName("operator_name");
+
+                    b.Property<int>("Seq")
+                        .HasColumnType("integer")
+                        .HasColumnName("seq");
+
+                    b.Property<long>("Sequence")
+                        .HasColumnType("bigint")
+                        .HasColumnName("sequence");
+
+                    b.Property<Guid>("SessionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("session_id");
+
+                    b.Property<Guid>("TerminalId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("terminal_id");
+
+                    b.HasKey("BranchId", "Id")
+                        .HasName("pk_cash_counts");
+
+                    b.HasIndex("BranchId", "SessionId", "Seq")
+                        .IsUnique()
+                        .HasDatabaseName("ix_cash_counts_branch_id_session_id_seq");
+
+                    b.ToTable("cash_counts", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_cash_counts_mode", "(mode = 'denom') = (counts IS NOT NULL)");
+
+                            t.HasCheckConstraint("ck_cash_counts_values", "counted_minor >= 0 AND seq >= 1 AND mode IN ('denom', 'manual')");
+                        });
+                });
+
+            modelBuilder.Entity("Pos.Cloud.BranchCashMovement", b =>
+                {
+                    b.Property<Guid>("BranchId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("branch_id");
+
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<long>("AmountMinor")
+                        .HasColumnType("bigint")
+                        .HasColumnName("amount_minor");
+
+                    b.Property<string>("ApprovedById")
+                        .HasMaxLength(36)
+                        .HasColumnType("character varying(36)")
+                        .HasColumnName("approved_by_id");
+
+                    b.Property<string>("ApprovedByName")
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)")
+                        .HasColumnName("approved_by_name");
+
+                    b.Property<DateTimeOffset>("At")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("at");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)")
+                        .HasColumnName("kind");
+
+                    b.Property<string>("Note")
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)")
+                        .HasColumnName("note");
+
+                    b.Property<string>("OperatorId")
+                        .HasMaxLength(36)
+                        .HasColumnType("character varying(36)")
+                        .HasColumnName("operator_id");
+
+                    b.Property<string>("OperatorName")
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)")
+                        .HasColumnName("operator_name");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("reason");
+
+                    b.Property<int>("Seq")
+                        .HasColumnType("integer")
+                        .HasColumnName("seq");
+
+                    b.Property<long>("Sequence")
+                        .HasColumnType("bigint")
+                        .HasColumnName("sequence");
+
+                    b.Property<Guid>("SessionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("session_id");
+
+                    b.Property<Guid>("TerminalId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("terminal_id");
+
+                    b.HasKey("BranchId", "Id")
+                        .HasName("pk_cash_movements");
+
+                    b.HasIndex("BranchId", "SessionId", "Seq")
+                        .IsUnique()
+                        .HasDatabaseName("ix_cash_movements_branch_id_session_id_seq");
+
+                    b.ToTable("cash_movements", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_cash_movements_amount", "amount_minor > 0 AND kind IN ('in', 'out') AND seq >= 1");
+
+                            t.HasCheckConstraint("ck_cash_movements_reason", "length(reason) BETWEEN 1 AND 200");
+                        });
+                });
+
+            modelBuilder.Entity("Pos.Cloud.BranchCashSession", b =>
+                {
+                    b.Property<Guid>("BranchId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("branch_id");
+
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("ApprovedById")
+                        .HasMaxLength(36)
+                        .HasColumnType("character varying(36)")
+                        .HasColumnName("approved_by_id");
+
+                    b.Property<string>("ApprovedByName")
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)")
+                        .HasColumnName("approved_by_name");
+
+                    b.Property<Guid>("BusinessId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("business_id");
+
+                    b.Property<DateTimeOffset?>("ClosedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("closed_at");
+
+                    b.Property<string>("ClosedById")
+                        .HasMaxLength(36)
+                        .HasColumnType("character varying(36)")
+                        .HasColumnName("closed_by_id");
+
+                    b.Property<string>("ClosedByName")
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)")
+                        .HasColumnName("closed_by_name");
+
+                    b.Property<long?>("CountedMinor")
+                        .HasColumnType("bigint")
+                        .HasColumnName("counted_minor");
+
+                    b.Property<string>("DiffReason")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("diff_reason");
+
+                    b.Property<long?>("ExpectedMinor")
+                        .HasColumnType("bigint")
+                        .HasColumnName("expected_minor");
+
+                    b.Property<long>("FloatMinor")
+                        .HasColumnType("bigint")
+                        .HasColumnName("float_minor");
+
+                    b.Property<long>("LastSequence")
+                        .HasColumnType("bigint")
+                        .HasColumnName("last_sequence");
+
+                    b.Property<int>("Number")
+                        .HasColumnType("integer")
+                        .HasColumnName("number");
+
+                    b.Property<string>("OpenNote")
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)")
+                        .HasColumnName("open_note");
+
+                    b.Property<DateTimeOffset>("OpenedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("opened_at");
+
+                    b.Property<string>("OpenedById")
+                        .HasMaxLength(36)
+                        .HasColumnType("character varying(36)")
+                        .HasColumnName("opened_by_id");
+
+                    b.Property<string>("OpenedByName")
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)")
+                        .HasColumnName("opened_by_name");
+
+                    b.Property<Guid>("OrganizationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("organization_id");
+
+                    b.Property<string>("Report")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("report");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)")
+                        .HasColumnName("status");
+
+                    b.Property<Guid>("TerminalId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("terminal_id");
+
+                    b.Property<long>("Version")
+                        .HasColumnType("bigint")
+                        .HasColumnName("version");
+
+                    b.HasKey("BranchId", "Id")
+                        .HasName("pk_cash_sessions");
+
+                    b.HasIndex("BranchId", "Number")
+                        .IsUnique()
+                        .HasDatabaseName("ix_cash_sessions_branch_id_number");
+
+                    b.HasIndex("OrganizationId", "BusinessId", "BranchId", "OpenedAt")
+                        .HasDatabaseName("ix_cash_sessions_organization_id_business_id_branch_id_opened_~");
+
+                    b.ToTable("cash_sessions", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_cash_sessions_closed", "(status = 'closed') = (closed_at IS NOT NULL AND expected_minor IS NOT NULL AND counted_minor IS NOT NULL AND report IS NOT NULL)");
+
+                            t.HasCheckConstraint("ck_cash_sessions_reason", "(counted_minor IS NULL OR counted_minor = expected_minor) OR diff_reason IS NOT NULL");
+
+                            t.HasCheckConstraint("ck_cash_sessions_status", "status IN ('open', 'closed') AND version >= 1 AND number >= 1 AND float_minor >= 0");
+                        });
+                });
+
             modelBuilder.Entity("Pos.Cloud.BranchOrder", b =>
                 {
                     b.Property<Guid>("BranchId")
@@ -446,6 +729,10 @@ namespace Pos.Cloud.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("at");
 
+                    b.Property<Guid?>("CashSessionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("cash_session_id");
+
                     b.Property<long>("ChangeMinor")
                         .HasColumnType("bigint")
                         .HasColumnName("change_minor");
@@ -547,6 +834,10 @@ namespace Pos.Cloud.Migrations
                     b.Property<DateTimeOffset>("At")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("at");
+
+                    b.Property<Guid?>("CashSessionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("cash_session_id");
 
                     b.Property<string>("Method")
                         .IsRequired()
@@ -1851,6 +2142,37 @@ namespace Pos.Cloud.Migrations
                         .HasConstraintName("fk_branches_businesses_organization_id_business_id");
                 });
 
+            modelBuilder.Entity("Pos.Cloud.BranchCashCount", b =>
+                {
+                    b.HasOne("Pos.Cloud.BranchCashSession", null)
+                        .WithMany("Counts")
+                        .HasForeignKey("BranchId", "SessionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_cash_counts_cash_sessions_branch_id_session_id");
+                });
+
+            modelBuilder.Entity("Pos.Cloud.BranchCashMovement", b =>
+                {
+                    b.HasOne("Pos.Cloud.BranchCashSession", null)
+                        .WithMany("Movements")
+                        .HasForeignKey("BranchId", "SessionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_cash_movements_cash_sessions_branch_id_session_id");
+                });
+
+            modelBuilder.Entity("Pos.Cloud.BranchCashSession", b =>
+                {
+                    b.HasOne("Pos.Cloud.Branch", null)
+                        .WithMany()
+                        .HasForeignKey("OrganizationId", "BusinessId", "BranchId")
+                        .HasPrincipalKey("OrganizationId", "BusinessId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_cash_sessions_branches_organization_id_business_id_branch_id");
+                });
+
             modelBuilder.Entity("Pos.Cloud.BranchOrder", b =>
                 {
                     b.HasOne("Pos.Cloud.Branch", null)
@@ -2145,6 +2467,13 @@ namespace Pos.Cloud.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_sync_events_branches_organization_id_business_id_branch_id");
+                });
+
+            modelBuilder.Entity("Pos.Cloud.BranchCashSession", b =>
+                {
+                    b.Navigation("Counts");
+
+                    b.Navigation("Movements");
                 });
 
             modelBuilder.Entity("Pos.Cloud.BranchOrder", b =>

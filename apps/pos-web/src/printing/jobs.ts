@@ -1,4 +1,4 @@
-import { BridgeError } from '../bridge/bridge';
+import { BridgeError, call } from '../bridge/bridge';
 import type { PrintJob, PrintJobStatus } from '../bridge/contracts';
 
 export interface StatusPresentation {
@@ -47,6 +47,21 @@ export function allowedActions(job: PrintJob): { retry: boolean; reprint: boolea
     retry: job.status === 'failed' || job.status === 'queued',
     reprint: job.status === 'sent' || job.status === 'uncertain',
   };
+}
+
+/**
+ * Follows a queued job until the host has an outcome (sent, failed, uncertain or a first failed attempt), or null after
+ * the deadline. Shared by the checkout receipt and the closing report (Phase 2.4B).
+ */
+export async function waitForPrintJob(jobId: string, timeoutMs = 15_000): Promise<PrintJob | null> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    const jobs = await call('print.jobs.list', {});
+    const job = jobs.find((j) => j.id === jobId);
+    if (job && (job.status === 'sent' || job.status === 'failed' || job.status === 'uncertain' || (job.attempts > 0 && job.lastError))) return job;
+    await new Promise((r) => setTimeout(r, 400));
+  }
+  return null;
 }
 
 export function isDuplicateConfirmationRequired(error: unknown): boolean {
