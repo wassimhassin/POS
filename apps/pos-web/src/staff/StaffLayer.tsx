@@ -3,6 +3,9 @@ import { call, logToHost } from '../bridge/bridge';
 import type { GatewaySnapshot, SharedOrder } from '../bridge/contracts';
 import { newOperationId, orderTitle } from '../gateway/shared';
 import { CancelOrderDialog } from './CancelOrderDialog';
+import { RefundDialog } from '../checkout/RefundDialog';
+import { fmt } from '../checkout/checkoutMath';
+import type { PaymentMethod } from '../bridge/contracts';
 import { AUTO_LOCK_MS, hasPermission, isLocked, type PinOutcome, pinFailure } from './operator';
 import { PinDialog } from './PinDialog';
 
@@ -22,6 +25,7 @@ export function useStaff(gateway: GatewaySnapshot | null, notify: Notify) {
   const [unlocking, setUnlocking] = useState(false); // keeps the lock dialog for its success animation
   const [cancel, setCancel] = useState<{ order: SharedOrder; step: 'reason' | 'approve'; reason: string } | null>(null);
   const [busy, setBusy] = useState(false);
+  const [refund, setRefund] = useState<{ order: SharedOrder; step: 'form' | 'approve'; method: PaymentMethod; amount: number; reason: string } | null>(null);
 
   const lock = useCallback(async (reason: 'lock' | 'logout' = 'lock') => {
     try {
@@ -108,12 +112,45 @@ export function useStaff(gateway: GatewaySnapshot | null, notify: Notify) {
     [cancel, cancelOrder, notify],
   );
 
+  // Phase 2.4A: refunds always need a PIN (the operator's own with the refunds permission, otherwise a manager's).
+  const requestRefund = useCallback((order: SharedOrder) => setRefund({ order, step: 'form', method: 'cash', amount: 0, reason: '' }), []);
+
+  const approveRefund = useCallback(
+    async (pin: string): Promise<PinOutcome> => {
+      if (!refund) return { ok: false, message: 'Aucun remboursement en cours.', locked: false };
+      try {
+        const approval = await call('operator.authorize', { pin, action: 'refunds', orderId: refund.order.id });
+        try {
+          const latest = gateway?.orders.find((o) => o.id === refund.order.id) ?? refund.order;
+          const r = await call('checkout.refund', {
+            operationId: newOperationId(),
+            orderId: latest.id,
+            expectedVersion: latest.version,
+            method: refund.method,
+            amountMinor: refund.amount,
+            reason: refund.reason,
+            approvalToken: approval.token,
+          });
+          notify('ok', `${orderTitle(r.order)} : ${fmt(refund.amount)} DT remboursés (autorisé par ${approval.approverName}).`);
+        } catch (e) {
+          notify('danger', e instanceof Error ? e.message : String(e));
+          return { ok: true, message: `Autorisé par ${approval.approverName}` };
+        }
+        return { ok: true, message: `Remboursement autorisé · ${approval.approverName.split(' ')[0]}` };
+      } catch (e) {
+        return pinFailure(e);
+      }
+    },
+    [refund, gateway?.orders, notify],
+  );
+
   const locked = isLocked(operator, connected);
   const required = !!operator?.required;
   useEffect(() => {
     if (locked) {
       setSwitching(false);
       setCancel(null);
+      setRefund(null);
       setUnlocking(true);
     } else if (!required || !connected) {
       setUnlocking(false); // staff removed or gateway lost: no stale lock dialog
@@ -185,8 +222,34 @@ export function useStaff(gateway: GatewaySnapshot | null, notify: Notify) {
           onDone={() => setCancel(null)}
         />
       )}
+      {refund?.step === 'form' && (
+        <RefundDialog
+          order={gateway?.orders.find((o) => o.id === refund.order.id) ?? refund.order}
+          needsApproval={!hasPermission(current, 'refunds')}
+          busy={busy}
+          onConfirm={(method, amount, reason) => setRefund({ ...refund, step: 'approve', method, amount, reason })}
+          onClose={() => setRefund(null)}
+        />
+      )}
+      {refund?.step === 'approve' && (
+        <PinDialog
+          kicker={hasPermission(current, 'refunds') ? 'Opération sensible' : 'Autorisation requise'}
+          title={`Remboursement n°${refund.order.number}`}
+          reason={`${fmt(refund.amount)} DT · motif : ${refund.reason}. Chaque remboursement se confirme par code PIN et apparaît dans l’historique.`}
+          head={hasPermission(current, 'refunds') ? 'Confirmez avec votre code PIN' : 'Code PIN d’un responsable'}
+          headSub="Confirmation à usage unique"
+          icon="shield"
+          operatorLabel="Demandé par"
+          operator={current}
+          pinLength={operator?.pinLength ?? 4}
+          canCancel
+          onSubmit={approveRefund}
+          onCancel={() => setRefund(null)}
+          onDone={() => setRefund(null)}
+        />
+      )}
     </>
   );
 
-  return { operator, current, locked, layer, lock, startSwitch: () => setSwitching(true), requestCancel };
+  return { operator, current, locked, layer, lock, startSwitch: () => setSwitching(true), requestCancel, requestRefund };
 }

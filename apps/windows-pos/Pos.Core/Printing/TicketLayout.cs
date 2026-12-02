@@ -13,9 +13,27 @@ public sealed record TicketSource(
     IReadOnlyList<TicketItem> Items,
     int ItemCount,
     long TotalMinor,
-    string Currency);
+    string Currency,
+    TicketSettlement? Settlement = null);
 
 public sealed record TicketItem(string Name, int Quantity, long UnitPriceMinor, long LineTotalMinor);
+
+/// <summary>
+/// Phase 2.4A: how a shared order was settled, snapshotted from the gateway when the receipt is queued (a duplicate prints
+/// the same snapshot). <see cref="TicketSource.TotalMinor"/> is then the net total; <see cref="GrossMinor"/> the lines' total.
+/// </summary>
+public sealed record TicketSettlement(
+    long GrossMinor,
+    string? DiscountLabel,
+    long DiscountMinor,
+    IReadOnlyList<TicketPayment> Payments,
+    long ChangeMinor,
+    long RefundedMinor,
+    string? ServedBy,
+    string? Place);
+
+/// <param name="Label">e.g. "Espèces · reçu 20,000" or "Carte · Part 1 sur 3".</param>
+public sealed record TicketPayment(string Label, long AmountMinor);
 
 public enum LineAlign
 {
@@ -77,6 +95,11 @@ public static class TicketLayout
         lines.Add(Rule(columns));
         lines.Add(Columns2("Commande", $"#{s.OrderNumber}", columns));
         lines.Add(Columns2("Date", localTime, columns));
+        if (s.Settlement?.Place is { } place)
+        {
+            AddWrapped(lines, place, columns, LineAlign.Left);
+        }
+
         lines.Add(Rule(columns));
         foreach (var item in s.Items)
         {
@@ -88,9 +111,40 @@ public static class TicketLayout
         }
 
         lines.Add(Rule(columns));
+        if (s.Settlement is { DiscountMinor: > 0 } discounted)
+        {
+            lines.Add(Columns2("Sous-total", Money.FormatTnd(discounted.GrossMinor), columns));
+            AddColumns(lines, discounted.DiscountLabel ?? "Remise", "-" + Money.FormatTnd(discounted.DiscountMinor), columns);
+        }
+
         lines.Add(Columns2($"TOTAL ({CurrencyLabel(s.Currency)})", Money.FormatTnd(s.TotalMinor), columns) with { Bold = true });
         lines.Add(Columns2("Articles", s.ItemCount.ToString(CultureInfo.InvariantCulture), columns));
         lines.Add(Rule(columns));
+        if (s.Settlement is { } settled)
+        {
+            foreach (var payment in settled.Payments)
+            {
+                AddColumns(lines, payment.Label, Money.FormatTnd(payment.AmountMinor), columns);
+            }
+
+            if (settled.ChangeMinor > 0)
+            {
+                lines.Add(Columns2("Rendu", Money.FormatTnd(settled.ChangeMinor), columns));
+            }
+
+            if (settled.RefundedMinor > 0)
+            {
+                lines.Add(Columns2("Remboursé", "-" + Money.FormatTnd(settled.RefundedMinor), columns));
+            }
+
+            if (settled.ServedBy is not null)
+            {
+                AddWrapped(lines, $"Servi par {settled.ServedBy}", columns, LineAlign.Left);
+            }
+
+            lines.Add(Rule(columns));
+        }
+
         lines.Add(new TicketLine("Merci de votre visite", LineAlign.Center));
         AddWrapped(lines, "Document de test sans valeur fiscale", columns, LineAlign.Center);
         return lines;

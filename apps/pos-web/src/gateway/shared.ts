@@ -33,9 +33,19 @@ export function openOrders(orders: readonly SharedOrder[]): SharedOrder[] {
   return orders.filter((o) => o.status === 'open').sort((a, b) => a.number - b.number);
 }
 
+/** Phase 2.4A: orders sent to preparation and not yet settled (they stay payable from any till). */
+export function awaitingPayment(orders: readonly SharedOrder[]): SharedOrder[] {
+  return orders.filter((o) => o.status === 'submitted' && !o.paidAt && (o.dueMinor ?? o.totalMinor) > 0).sort((a, b) => a.number - b.number);
+}
+
+/** Phase 2.4A: payable = open or submitted, not cancelled, something still due. */
+export function isPayable(order: SharedOrder): boolean {
+  return (order.status === 'open' || order.status === 'submitted') && order.lines.length > 0 && (order.dueMinor ?? order.totalMinor) > 0;
+}
+
 export function recentSubmitted(orders: readonly SharedOrder[], limit = 5): SharedOrder[] {
   return orders
-    .filter((o) => o.status === 'submitted' || o.status === 'cancelled')
+    .filter((o) => o.status === 'paid' || o.status === 'cancelled')
     .sort((a, b) => b.number - a.number)
     .slice(0, limit);
 }

@@ -18,6 +18,8 @@ import { canMutate, newOperationId } from './gateway/shared';
 import { useGateway } from './gateway/useGateway';
 import { OperatorChip } from './staff/OperatorChip';
 import { useStaff } from './staff/StaffLayer';
+import { Checkout } from './checkout/Checkout';
+import type { SharedOrder } from './bridge/contracts';
 import { catalogChanged } from './gateway/shared';
 import { SetupWizard } from './setup/SetupWizard';
 import { BusinessLock, businessLocked } from './setup/BusinessLock';
@@ -124,6 +126,9 @@ function PosScreen({
   const [sharedId, setSharedId] = useState<string | null>(null);
   const [gatewayDialog, setGatewayDialog] = useState(false);
   const sharedOrder = gateway?.orders.find((o) => o.id === sharedId) ?? null;
+  // Phase 2.4A: the checkout of a shared order (the live order from the gateway snapshot).
+  const [checkout, setCheckout] = useState<{ order: SharedOrder; origin: HTMLElement | null } | null>(null);
+  const checkoutOrder = checkout ? (gateway?.orders.find((o) => o.id === checkout.order.id) ?? checkout.order) : null;
 
   // Phase 2.2C: staff PIN (lock screen, operator, cancellation approval).
   const staff = useStaff(gateway, notify);
@@ -212,6 +217,32 @@ function PosScreen({
     [sync.savedOrderId, notify, refreshJobs],
   );
 
+  // Phase 2.4A: reprint of a settled order's receipt (a second copy is a DUPLICATA, confirmed first).
+  const reprintReceipt = useCallback(
+    async (order: SharedOrder, confirmDuplicate: boolean): Promise<void> => {
+      try {
+        await call('checkout.receipt', { orderId: order.id, confirmDuplicate });
+        notify('ok', `Reçu de la commande n°${order.number} ajouté à la file d'impression.`);
+        await refreshJobs();
+      } catch (e) {
+        if (isDuplicateConfirmationRequired(e)) {
+          setConfirm({
+            title: 'Réimprimer le reçu',
+            body: 'Ce reçu a déjà été imprimé. La nouvelle copie sera marquée DUPLICATA.',
+            confirmLabel: 'Imprimer un duplicata',
+            onConfirm: () => {
+              setConfirm(null);
+              void reprintReceipt(order, true);
+            },
+          });
+          return;
+        }
+        notify('danger', e instanceof Error ? e.message : String(e));
+      }
+    },
+    [notify, refreshJobs],
+  );
+
   const requestConfirm = useCallback(
     (request: ConfirmRequest) =>
       setConfirm({
@@ -290,7 +321,19 @@ function PosScreen({
           </div>
         </main>
         {mode === 'shared' ? (
-          <SharedOrdersPanel snapshot={gateway} selectedId={sharedId} onSelect={setSharedId} notify={notify} onCancel={staff.requestCancel} />
+          <SharedOrdersPanel
+            snapshot={gateway}
+            selectedId={sharedId}
+            onSelect={setSharedId}
+            notify={notify}
+            onCancel={staff.requestCancel}
+            onCheckout={(order, origin) => {
+              if (staff.locked) return notify('warning', 'Caisse verrouillée : identifiez-vous avec votre code PIN.');
+              setCheckout({ order, origin });
+            }}
+            onRefund={staff.requestRefund}
+            onReprint={(order) => void reprintReceipt(order, false)}
+          />
         ) : (
           <CartPanel
             view={view}
@@ -341,6 +384,23 @@ function PosScreen({
         />
       )}
       {confirm && <ConfirmDialog request={confirm} onCancel={() => setConfirm(null)} />}
+      {checkout && checkoutOrder && (
+        <Checkout
+          order={checkoutOrder}
+          origin={checkout.origin}
+          operator={staff.current}
+          staffRequired={!!gateway?.operator.required}
+          pinLength={gateway?.operator.pinLength ?? 4}
+          connected={canMutate(gateway?.status ?? null)}
+          terminalName={gateway?.status.terminalName ?? 'Caisse'}
+          branchName={gateway?.status.branchName ?? ''}
+          onClose={() => setCheckout(null)}
+          onNewOrder={() => {
+            setCheckout(null);
+            setSharedId(null);
+          }}
+        />
+      )}
       {staff.layer}
       {business && businessLocked(gateway) && <BusinessLock snapshot={gateway} />}
     </div>

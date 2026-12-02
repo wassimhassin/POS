@@ -242,7 +242,7 @@ public sealed partial class SyncService(CloudDb db, TimeProvider time, ILogger<S
         }
 
         var o = e.Order;
-        if (!SyncProtocol.IsId(o.Id) || o.Number < 1 || o.Version < 1 || o.Status is not (SyncOrderStatus.Open or SyncOrderStatus.Submitted or SyncOrderStatus.Cancelled)
+        if (!SyncProtocol.IsId(o.Id) || o.Number < 1 || o.Version < 1 || o.Status is not (SyncOrderStatus.Open or SyncOrderStatus.Submitted or SyncOrderStatus.Cancelled or SyncOrderStatus.Paid)
             || o.Currency.Length != 3 || !o.Currency.All(char.IsAsciiLetterUpper)
             || o.Label is { Length: > 60 } || !ValidText(o.CreatedByName, 80) || !ValidText(o.UpdatedByName, 80)
             || o.SubmittedByName is not null && !ValidText(o.SubmittedByName, 80)
@@ -288,8 +288,98 @@ public sealed partial class SyncService(CloudDb db, TimeProvider time, ILogger<S
         }
 
         return o.ItemCount == o.Lines.Sum(l => l.Quantity) && o.TotalMinor == o.Lines.Sum(l => l.LineTotalMinor)
-            ? null
+            ? ValidateFinancials(e, o)
             : "Totaux de commande incohérents.";
+    }
+
+    /// <summary>Phase 2.4A (doc 22): discount, payments, refunds and settlement must be internally consistent, to the minor unit.</summary>
+    internal static string? ValidateFinancials(SyncEvent e, SyncOrder o)
+    {
+        const long maxAmount = 1_000_000_000;
+        var payments = o.Payments ?? [];
+        var refunds = o.Refunds ?? [];
+        if (o.Payments is { Count: 0 } || o.Refunds is { Count: 0 } || payments.Count > 50 || refunds.Count > 50)
+        {
+            return "Paiements ou remboursements invalides.";
+        }
+
+        long discount = 0;
+        if (o.Discount is { } d)
+        {
+            if (d.Kind is not ("pct" or "amount") || d.Value < 1 || d.Value > maxAmount || d.Kind == "pct" && d.Value >= 100_000
+                || !ValidText(d.Reason, 200) || !ValidOperator(d.Operator) || !ValidOperator(d.ApprovedBy) || Timestamp(d.At) is null)
+            {
+                return "Remise invalide.";
+            }
+
+            var expected = d.Kind == "pct" ? (long)(((Int128)o.TotalMinor * d.Value + 50_000) / 100_000) : d.Value;
+            if (d.AmountMinor != Math.Min(o.TotalMinor, expected) || d.AmountMinor < 1 || d.AmountMinor >= o.TotalMinor)
+            {
+                return "Montant de remise incohérent.";
+            }
+
+            discount = d.AmountMinor;
+        }
+
+        for (var i = 0; i < payments.Count; i++)
+        {
+            var p = payments[i];
+            if (!SyncProtocol.IsId(p.Id) || p.Seq != i + 1 || p.Method is not ("cash" or "card") || p.AmountMinor is < 1 or > maxAmount
+                || p.ChangeMinor < 0 || p.TenderedMinor != p.AmountMinor + p.ChangeMinor || p.Method == "card" && p.ChangeMinor != 0
+                || p.Allocation is not (null or "part" or "items" or "custom")
+                || (p.Allocation == "part") != (p.PartIndex is not null && p.PartCount is not null)
+                || p.PartCount is not null && (p.PartCount is < 2 or > 12 || p.PartIndex < 0 || p.PartIndex >= p.PartCount)
+                || (p.Allocation == "items") != (p.Items is not null)
+                || p.Items is not null && (p.Items.Count is < 1 or > SyncProtocol.MaxOrderLines || p.Items.Any(x => !ValidText(x.ProductId, 64) || x.Units is < 1 or > 999))
+                || p.Label is not null && !ValidText(p.Label, 80) || !ValidOperator(p.Operator) || !SyncProtocol.IsId(p.TerminalId) || Timestamp(p.At) is null)
+            {
+                return $"Paiement invalide (n°{i + 1}).";
+            }
+        }
+
+        for (var i = 0; i < refunds.Count; i++)
+        {
+            var r = refunds[i];
+            if (!SyncProtocol.IsId(r.Id) || r.Seq != i + 1 || r.Method is not ("cash" or "card") || r.AmountMinor is < 1 or > maxAmount
+                || !ValidText(r.Reason, 200) || !ValidOperator(r.Operator) || !ValidOperator(r.ApprovedBy) || !SyncProtocol.IsId(r.TerminalId) || Timestamp(r.At) is null)
+            {
+                return $"Remboursement invalide (n°{i + 1}).";
+            }
+        }
+
+        if (payments.Select(p => p.Id).Concat(refunds.Select(r => r.Id)).Distinct(StringComparer.OrdinalIgnoreCase).Count() != payments.Count + refunds.Count)
+        {
+            return "Identifiants de paiement en double.";
+        }
+
+        foreach (var method in new[] { "cash", "card" })
+        {
+            if (refunds.Where(r => r.Method == method).Sum(r => r.AmountMinor) > payments.Where(p => p.Method == method).Sum(p => p.AmountMinor))
+            {
+                return "Remboursements supérieurs aux paiements.";
+            }
+        }
+
+        var paid = payments.Sum(p => p.AmountMinor);
+        var refunded = refunds.Sum(r => r.AmountMinor);
+        if (paid - refunded > o.TotalMinor - discount)
+        {
+            return "Paiements supérieurs au total de la commande.";
+        }
+
+        if (o.PaidAt is not null && (Timestamp(o.PaidAt) is null || payments.Count == 0)
+            || (o.Status == SyncOrderStatus.Paid) != (o.PaidAt is not null && o.CancelledAt is null)
+            || o.SplitBaseMinor is < 1 or > maxAmount)
+        {
+            return "Règlement de la commande incohérent.";
+        }
+
+        return e.Type switch
+        {
+            SyncEventTypes.RecordPayment when payments.Count == 0 => "Un paiement doit figurer dans la commande.",
+            SyncEventTypes.Refund when refunds.Count == 0 => "Un remboursement doit figurer dans la commande.",
+            _ => null,
+        };
     }
 
     private static string? ValidateCatalog(IReadOnlyList<SyncProduct> products)
@@ -334,17 +424,30 @@ public sealed partial class SyncService(CloudDb db, TimeProvider time, ILogger<S
             return $"Le numéro de commande {o.Number} appartient déjà à une autre commande de cette succursale.";
         }
 
-        var order = await db.Orders.Include(x => x.Lines).SingleOrDefaultAsync(x => x.BranchId == gateway.BranchId && x.Id == orderId, ct);
+        var order = await db.Orders.Include(x => x.Lines).Include(x => x.Payments).Include(x => x.Refunds)
+            .SingleOrDefaultAsync(x => x.BranchId == gateway.BranchId && x.Id == orderId, ct);
+        var isNew = order is null;
         if (order is null)
         {
             order = new BranchOrder { OrganizationId = gateway.OrganizationId, BusinessId = gateway.BusinessId, BranchId = gateway.BranchId, Id = orderId };
-            db.Orders.Add(order);
         }
         else if (o.Version < order.Version || order.Status == SyncOrderStatus.Submitted && o.Status == SyncOrderStatus.Open
-            || order.Status == SyncOrderStatus.Cancelled && o.Status != SyncOrderStatus.Cancelled)
+            || order.Status == SyncOrderStatus.Cancelled && o.Status != SyncOrderStatus.Cancelled
+            || order.Status == SyncOrderStatus.Paid && o.Status is SyncOrderStatus.Open or SyncOrderStatus.Submitted)
         {
             // Events arrive in branch order, so this means the branch history is inconsistent: never regress.
             return $"La commande n°{o.Number} reviendrait à un état antérieur (version {o.Version} < {order.Version}).";
+        }
+
+        // Financial records are checked before anything is changed: a refused event leaves the order exactly as it was.
+        if (await ApplyFinancialsAsync(gateway, e, o, order, ct) is { } financialError)
+        {
+            return financialError;
+        }
+
+        if (isNew)
+        {
+            db.Orders.Add(order);
         }
 
         order.Number = o.Number;
@@ -388,6 +491,86 @@ public sealed partial class SyncService(CloudDb db, TimeProvider time, ILogger<S
 
         return null;
     }
+
+    /// <summary>
+    /// Phase 2.4A: payments and refunds are append-only. Every record the cloud holds must still be in the snapshot, unchanged;
+    /// new ones are added with the sequence of the event that brought them. Every check happens before the first change.
+    /// Timestamps are compared and stored at PostgreSQL precision (microseconds).
+    /// </summary>
+    private async Task<string?> ApplyFinancialsAsync(GatewayPrincipal gateway, SyncEvent e, SyncOrder o, BranchOrder order, CancellationToken ct)
+    {
+        var payments = o.Payments ?? [];
+        var refunds = o.Refunds ?? [];
+        var incomingPayments = payments.ToDictionary(p => Guid.Parse(p.Id));
+        var incomingRefunds = refunds.ToDictionary(r => Guid.Parse(r.Id));
+        foreach (var held in order.Payments)
+        {
+            if (!incomingPayments.TryGetValue(held.Id, out var p) || !SamePayment(held, p))
+            {
+                return $"Le paiement n°{held.Seq} de la commande n°{o.Number} a été modifié ou supprimé (enregistrements financiers immuables).";
+            }
+        }
+
+        foreach (var held in order.Refunds)
+        {
+            if (!incomingRefunds.TryGetValue(held.Id, out var r) || !SameRefund(held, r))
+            {
+                return $"Le remboursement n°{held.Seq} de la commande n°{o.Number} a été modifié ou supprimé (enregistrements financiers immuables).";
+            }
+        }
+
+        var newPayments = payments.Where(p => order.Payments.All(h => h.Id != Guid.Parse(p.Id))).ToList();
+        var newRefunds = refunds.Where(r => order.Refunds.All(h => h.Id != Guid.Parse(r.Id))).ToList();
+        var newIds = newPayments.Select(p => Guid.Parse(p.Id)).Concat(newRefunds.Select(r => Guid.Parse(r.Id))).ToList();
+        if (newIds.Count > 0 && (await db.OrderPayments.AnyAsync(x => x.BranchId == gateway.BranchId && newIds.Contains(x.Id), ct)
+            || await db.OrderRefunds.AnyAsync(x => x.BranchId == gateway.BranchId && newIds.Contains(x.Id), ct)))
+        {
+            return $"Un identifiant de paiement de la commande n°{o.Number} appartient déjà à une autre commande.";
+        }
+
+        foreach (var p in newPayments)
+        {
+            order.Payments.Add(new BranchOrderPayment
+            {
+                BranchId = gateway.BranchId, OrderId = order.Id, Id = Guid.Parse(p.Id), Seq = p.Seq, Method = p.Method, AmountMinor = p.AmountMinor,
+                TenderedMinor = p.TenderedMinor, ChangeMinor = p.ChangeMinor, Allocation = p.Allocation, PartIndex = p.PartIndex, PartCount = p.PartCount,
+                Items = p.Items is null ? null : JsonSerializer.Serialize(p.Items, SyncProtocol.Json), Label = p.Label, OperatorId = p.Operator?.Id,
+                OperatorName = p.Operator?.Name, TerminalId = Guid.Parse(p.TerminalId), At = Micro(Timestamp(p.At)!.Value), Sequence = e.Sequence,
+            });
+        }
+
+        foreach (var r in newRefunds)
+        {
+            order.Refunds.Add(new BranchOrderRefund
+            {
+                BranchId = gateway.BranchId, OrderId = order.Id, Id = Guid.Parse(r.Id), Seq = r.Seq, Method = r.Method, AmountMinor = r.AmountMinor,
+                Reason = r.Reason, OperatorId = r.Operator?.Id, OperatorName = r.Operator?.Name, ApprovedById = r.ApprovedBy?.Id,
+                ApprovedByName = r.ApprovedBy?.Name, TerminalId = Guid.Parse(r.TerminalId), At = Micro(Timestamp(r.At)!.Value), Sequence = e.Sequence,
+            });
+        }
+
+        var d = o.Discount;
+        (order.DiscountKind, order.DiscountValue, order.DiscountMinor, order.DiscountReason) = (d?.Kind, d?.Value, d?.AmountMinor ?? 0, d?.Reason);
+        (order.DiscountByOperatorId, order.DiscountByOperatorName) = (d?.Operator?.Id, d?.Operator?.Name);
+        (order.DiscountApprovedById, order.DiscountApprovedByName, order.DiscountAt) = (d?.ApprovedBy?.Id, d?.ApprovedBy?.Name, Timestamp(d?.At));
+        order.NetMinor = o.TotalMinor - order.DiscountMinor;
+        order.PaidMinor = payments.Sum(p => p.AmountMinor);
+        order.RefundedMinor = refunds.Sum(r => r.AmountMinor);
+        order.PaidAt = Timestamp(o.PaidAt);
+        order.SplitBaseMinor = o.SplitBaseMinor;
+        return null;
+    }
+
+    private static bool SamePayment(BranchOrderPayment h, SyncPayment p) =>
+        h.Seq == p.Seq && h.Method == p.Method && h.AmountMinor == p.AmountMinor && h.TenderedMinor == p.TenderedMinor && h.ChangeMinor == p.ChangeMinor
+        && h.Allocation == p.Allocation && h.PartIndex == p.PartIndex && h.PartCount == p.PartCount && h.Label == p.Label && h.OperatorId == p.Operator?.Id
+        && h.TerminalId == Guid.Parse(p.TerminalId) && Micro(h.At) == Micro(Timestamp(p.At)!.Value);
+
+    private static bool SameRefund(BranchOrderRefund h, SyncRefund r) =>
+        h.Seq == r.Seq && h.Method == r.Method && h.AmountMinor == r.AmountMinor && h.Reason == r.Reason && h.OperatorId == r.Operator?.Id
+        && h.ApprovedById == r.ApprovedBy?.Id && h.TerminalId == Guid.Parse(r.TerminalId) && Micro(h.At) == Micro(Timestamp(r.At)!.Value);
+
+    private static DateTimeOffset Micro(DateTimeOffset t) => new(t.UtcTicks - (t.UtcTicks % 10), TimeSpan.Zero);
 
     internal static DateTimeOffset? Timestamp(string? value) =>
         DateTimeOffset.TryParse(value, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var t) ? t.ToUniversalTime() : null;

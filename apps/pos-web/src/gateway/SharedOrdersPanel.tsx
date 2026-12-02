@@ -2,7 +2,9 @@ import { useState } from 'react';
 import { BridgeError, call } from '../bridge/bridge';
 import type { GatewaySnapshot, SharedOrder } from '../bridge/contracts';
 import { formatMoney } from '../lib/money';
-import { canMutate, newOperationId, openOrders, orderTitle, recentSubmitted } from './shared';
+import { fmt, hhmm, METHOD_NAMES } from '../checkout/checkoutMath';
+import { refundable } from '../checkout/RefundDialog';
+import { awaitingPayment, canMutate, isPayable, newOperationId, openOrders, orderTitle, recentSubmitted } from './shared';
 
 type Notify = (tone: 'ok' | 'warning' | 'danger', text: string) => void;
 
@@ -13,6 +15,10 @@ interface Props {
   notify: Notify;
   /** Phase 2.2C: asks for a reason (and a manager's PIN when needed) before cancelling. */
   onCancel: (order: SharedOrder) => void;
+  /** Phase 2.4A: opens the checkout (from the pay button: the dialog grows out of it). */
+  onCheckout: (order: SharedOrder, origin: HTMLElement) => void;
+  onRefund: (order: SharedOrder) => void;
+  onReprint: (order: SharedOrder) => void;
 }
 
 const stepButton =
@@ -27,13 +33,14 @@ export function reportError(e: unknown, notify: Notify) {
   notify('danger', e instanceof Error ? e.message : String(e));
 }
 
-export function SharedOrdersPanel({ snapshot, selectedId, onSelect, notify, onCancel }: Props) {
+export function SharedOrdersPanel({ snapshot, selectedId, onSelect, notify, onCancel, onCheckout, onRefund, onReprint }: Props) {
   const [busy, setBusy] = useState(false);
   const status = snapshot?.status ?? null;
   const writable = canMutate(status) && !busy;
   const orders = snapshot?.orders ?? [];
   const open = openOrders(orders);
   const submitted = recentSubmitted(orders);
+  const toPay = awaitingPayment(orders);
   const selected = orders.find((o) => o.id === selectedId) ?? null;
 
   const run = async (action: () => Promise<unknown>) => {
@@ -90,7 +97,7 @@ export function SharedOrdersPanel({ snapshot, selectedId, onSelect, notify, onCa
 
       <div className="flex flex-wrap gap-2 px-4" role="list" aria-label="Commandes ouvertes">
         {open.length === 0 && <p className="px-1 text-sm text-ink-muted">Aucune commande ouverte.</p>}
-        {open.map((o) => (
+        {[...open, ...toPay].map((o) => (
           <button
             key={o.id}
             type="button"
@@ -103,7 +110,7 @@ export function SharedOrdersPanel({ snapshot, selectedId, onSelect, notify, onCa
             aria-pressed={o.id === selectedId}
             className={`h-11 rounded-xl px-3 text-sm font-semibold ${o.id === selectedId ? 'bg-brand text-white' : 'border border-line bg-surface'}`}
           >
-            n°{o.number} · {o.itemCount} art.
+            n°{o.number} · {o.itemCount} art.{o.status === 'submitted' ? ' · à encaisser' : ''}
           </button>
         ))}
       </div>
@@ -124,7 +131,7 @@ export function SharedOrdersPanel({ snapshot, selectedId, onSelect, notify, onCa
                   {selected.cancelApprovedByName && ` (autorisée par ${selected.cancelApprovedByName})`}
                 </div>
               )}
-              {selected.status !== 'cancelled' && (
+              {selected.status !== 'cancelled' && selected.status !== 'paid' && (selected.paidMinor ?? 0) - (selected.refundedMinor ?? 0) <= 0 && (
                 <button
                   type="button"
                   disabled={!writable}
@@ -176,6 +183,56 @@ export function SharedOrdersPanel({ snapshot, selectedId, onSelect, notify, onCa
                 </li>
               ))}
             </ul>
+            {(selected.discount || (selected.payments?.length ?? 0) > 0) && (
+              <div className="mt-2 border-t border-line px-2 py-3 text-sm" data-testid="shared-payments">
+                <h3 className="font-semibold text-ink-muted">Historique de règlement</h3>
+                {selected.discount && (
+                  <div className="mt-1 flex justify-between gap-2" data-testid="shared-discount">
+                    <span className="min-w-0">
+                      Remise · {selected.discount.reason} — {selected.discount.operatorName ?? '?'}
+                      {selected.discount.approvedByName ? ` (validée par ${selected.discount.approvedByName})` : ''}
+                    </span>
+                    <span className="tabular-nums">− {fmt(selected.discountMinor ?? 0)}</span>
+                  </div>
+                )}
+                {selected.payments?.map((p) => (
+                  <div key={p.id} className="mt-1 flex justify-between gap-2" data-testid="shared-payment">
+                    <span className="min-w-0">
+                      {hhmm(p.at)} · {METHOD_NAMES[p.method]}
+                      {p.label ? ` · ${p.label}` : ''} — {p.operatorName ?? p.terminalName}
+                    </span>
+                    <span className="tabular-nums">{fmt(p.amountMinor)}</span>
+                  </div>
+                ))}
+                {selected.refunds?.map((r) => (
+                  <div key={r.id} className="mt-1 flex justify-between gap-2 text-danger" data-testid="shared-refund">
+                    <span className="min-w-0">
+                      {hhmm(r.at)} · Remboursement {METHOD_NAMES[r.method].toLowerCase()} · {r.reason} — {r.operatorName ?? '?'}
+                      {r.approvedByName ? ` (autorisé par ${r.approvedByName})` : ''}
+                    </span>
+                    <span className="tabular-nums">− {fmt(r.amountMinor)}</span>
+                  </div>
+                ))}
+                <div className="mt-2 flex flex-wrap gap-2">
+                  {selected.paidAt && (
+                    <button type="button" onClick={() => onReprint(selected)} data-testid="shared-reprint" className="h-10 rounded-xl border border-line px-3 font-semibold">
+                      Réimprimer le reçu
+                    </button>
+                  )}
+                  {(refundable(selected).cash > 0 || refundable(selected).card > 0) && (
+                    <button
+                      type="button"
+                      disabled={!writable}
+                      onClick={() => onRefund(selected)}
+                      data-testid="shared-refund-open"
+                      className="h-10 rounded-xl border border-danger px-3 font-semibold text-danger disabled:opacity-40"
+                    >
+                      Rembourser
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
           </div>
         )}
 
@@ -192,7 +249,7 @@ export function SharedOrdersPanel({ snapshot, selectedId, onSelect, notify, onCa
                 data-order-id={o.id}
               >
                 {o.status === 'cancelled' ? '✕' : '✓'} n°{o.number} · {o.itemCount} art. ·{' '}
-                {o.status === 'cancelled' ? 'annulée' : (o.submittedByOperatorName ?? o.submittedByName)}
+                {o.status === 'cancelled' ? 'annulée' : 'réglée'}
               </button>
             ))}
           </div>
@@ -203,9 +260,21 @@ export function SharedOrdersPanel({ snapshot, selectedId, onSelect, notify, onCa
         <div className="flex items-baseline justify-between">
           <span className="text-lg font-semibold">Total</span>
           <span className="text-3xl font-bold tabular-nums" data-testid="shared-total">
-            {selected ? formatMoney(selected.totalMinor, selected.currency) : '—'}
+            {selected ? formatMoney(selected.netMinor || selected.totalMinor, selected.currency) : '—'}
           </span>
         </div>
+        {selected && isPayable(selected) && (
+          <button
+            type="button"
+            onClick={(e) => onCheckout(selected, e.currentTarget)}
+            disabled={!writable}
+            className="mt-3 flex h-14 w-full items-center justify-between rounded-xl bg-ink px-5 text-lg font-semibold text-white disabled:opacity-40"
+            data-testid="shared-pay"
+          >
+            <span>Encaisser</span>
+            <span className="tabular-nums">{fmt(selected.dueMinor ?? selected.totalMinor)} DT</span>
+          </button>
+        )}
         <button
           type="button"
           onClick={() => selected && void submit(selected)}

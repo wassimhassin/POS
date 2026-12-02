@@ -1,5 +1,6 @@
 using Microsoft.Data.Sqlite;
 using Pos.Core.Data;
+using Pos.Core.Gateway;
 using Pos.Core.Orders;
 
 namespace Pos.Core.Printing;
@@ -87,6 +88,64 @@ public sealed class PrintService(
                 TicketLayout.ReceiptKind, destination.Id, draft.Id, source.OrderNumber, source, destination.PaperWidthMm, copy, null));
             return ([id], []);
         });
+    }
+
+    /// <summary>
+    /// Phase 2.4A: the customer receipt of a settled shared order, built from the order as the gateway holds it (payments,
+    /// discount, change, operator). Printing is decoupled from the sale: the job is queued here and a printer failure only
+    /// marks the job failed (retry or duplicate later); the payment, already committed on the gateway, is never affected.
+    /// </summary>
+    public EnqueueResult EnqueueSharedReceipt(SharedOrder order, bool confirmDuplicate)
+    {
+        ArgumentNullException.ThrowIfNull(order);
+        if (order.PaidAt is null || order.Payments is not { Count: > 0 } payments)
+        {
+            throw new PosValidationException("order_not_paid", "Le reçu client s'imprime une fois la commande encaissée.");
+        }
+
+        var discount = order.Discount;
+        var settlement = new TicketSettlement(
+            order.TotalMinor,
+            discount is null ? null : DiscountLabel(discount),
+            order.DiscountMinor,
+            [.. payments.Select(p => new TicketPayment(PaymentLabel(p), p.AmountMinor))],
+            payments.Sum(p => p.ChangeMinor),
+            order.RefundedMinor,
+            payments[^1].OperatorName,
+            order.Label);
+        var number = order.Number.ToString("D3", System.Globalization.CultureInfo.InvariantCulture);
+        var source = new TicketSource(TicketLayout.ReceiptKind, number, DateTimeOffset.Parse(order.PaidAt, System.Globalization.CultureInfo.InvariantCulture),
+            null, [.. order.Lines.Select(l => new TicketItem(l.Name, l.Quantity, l.UnitPriceMinor, l.LineTotalMinor))], order.ItemCount, order.NetMinor,
+            order.Currency, settlement);
+
+        return InTransaction((connection, tx) =>
+        {
+            var destination = PrintSettingsRepository.GetDestination(connection, tx, PrintSettingsRepository.ReceiptDestinationId);
+            var copy = CheckDuplicate(connection, tx, order.Id, TicketLayout.ReceiptKind, destination, confirmDuplicate);
+            var id = queue.Enqueue(connection, tx, new NewPrintJob(
+                TicketLayout.ReceiptKind, destination.Id, order.Id, number, source, destination.PaperWidthMm, copy, null));
+            return ([id], []);
+        });
+    }
+
+    /// <summary>The design's wording: "Remise 10 % · Fidélité" or "Remise · Fidélité".</summary>
+    public static string DiscountLabel(OrderDiscount discount)
+    {
+        ArgumentNullException.ThrowIfNull(discount);
+        if (discount.Kind != DiscountKinds.Percent)
+        {
+            return $"Remise · {discount.Reason}";
+        }
+
+        var pct = (discount.Value / 1000m).ToString("0.###", System.Globalization.CultureInfo.InvariantCulture).Replace('.', ',');
+        return $"Remise {pct} % · {discount.Reason}";
+    }
+
+    private static string PaymentLabel(OrderPayment p)
+    {
+        var name = p.Method == PaymentMethods.Cash ? "Espèces" : "Carte bancaire";
+        var received = p.Method == PaymentMethods.Cash && p.TenderedMinor != p.AmountMinor ? $" · reçu {Money.FormatTnd(p.TenderedMinor)}" : "";
+        return p.Label is null ? name + received : $"{name} · {p.Label}{received}";
     }
 
     /// <summary>One ticket per preparation station that has items in the order (routing from SQLite).</summary>

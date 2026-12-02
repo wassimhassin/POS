@@ -26,6 +26,12 @@ public static class GatewayProtocol
     /// <summary>Phase 2.2C: the operator session token (from a PIN sign-in), sent with every request made for that operator.</summary>
     public const string OperatorHeader = "X-Pos-Operator";
     public const int MaxCancelReasonLength = 200;
+
+    /// <summary>Phase 2.4A: payments and refunds per order, equal parts, and the largest amount accepted (1 000 000 DT).</summary>
+    public const int MaxPaymentsPerOrder = 50;
+    public const int MaxRefundsPerOrder = 50;
+    public const int MaxSplitParts = 12;
+    public const long MaxAmountMinor = 1_000_000_000;
     public const int MaxBodyBytes = 64 * 1024;
     public const int MaxLabelLength = 60;
     public const int MaxQuantity = 999;
@@ -138,6 +144,9 @@ public static class SharedOrderStatus
 
     /// <summary>Phase 2.2C: cancelled with a reason (final).</summary>
     public const string Cancelled = "cancelled";
+
+    /// <summary>Phase 2.4A: settled (payments cover the net total); the sale is closed, only refunds remain possible.</summary>
+    public const string Paid = "paid";
 }
 
 public sealed record EnrollRequest(string Code, string TerminalId, string PublicKey, string Signature);
@@ -176,7 +185,18 @@ public sealed record SharedOrder(
     string? CancelledAt = null,
     string? CancelledByOperatorName = null,
     string? CancelReason = null,
-    string? CancelApprovedByName = null);
+    string? CancelApprovedByName = null,
+    long DiscountMinor = 0,
+    long NetMinor = 0,
+    long PaidMinor = 0,
+    long RefundedMinor = 0,
+    long DueMinor = 0,
+    OrderDiscount? Discount = null,
+    IReadOnlyList<OrderPayment>? Payments = null,
+    IReadOnlyList<OrderRefund>? Refunds = null,
+    string? PaidAt = null,
+    int? SplitParts = null,
+    long? SplitBaseMinor = null);
 
 /// <summary>Full state at log position <see cref="Position"/> (recovery after connect/reconnect).</summary>
 public sealed record OrdersSnapshot(long Position, IReadOnlyList<SharedOrder> Orders);
@@ -260,5 +280,93 @@ public sealed record ApprovalResponse(string Token, string ApproverName, DateTim
 public sealed record CancelOrderRequest(string OperationId, long ExpectedVersion, string Reason, string? ApprovalToken = null);
 
 public sealed record StaffChangedEvent(long Revision);
+
+// --- Phase 2.4A: payments, discount and refunds (doc 22). Amounts are integer minor units (millimes for TND). ---
+
+public static class PaymentMethods
+{
+    public const string Cash = "cash";
+    public const string Card = "card";
+
+    public static bool IsKnown(string? method) => method is Cash or Card;
+}
+
+/// <summary>What a payment settles, when it is not simply "part of what remains".</summary>
+public static class PaymentAllocations
+{
+    /// <summary>One of N equal parts (the plan is fixed by the first part paid).</summary>
+    public const string Part = "part";
+
+    /// <summary>Selected units of the order lines (discount shared out pro rata).</summary>
+    public const string Items = "items";
+
+    /// <summary>A free amount chosen in the split panel.</summary>
+    public const string Custom = "custom";
+
+    public static bool IsKnown(string? allocation) => allocation is null or Part or Items or Custom;
+}
+
+public static class DiscountKinds
+{
+    /// <summary>Value in thousandths of a percent (10 % = 10000).</summary>
+    public const string Percent = "pct";
+
+    /// <summary>Value in minor units.</summary>
+    public const string Amount = "amount";
+}
+
+public sealed record PaymentItem(string ProductId, int Units);
+
+/// <summary>An immutable payment: <see cref="TenderedMinor"/> = <see cref="AmountMinor"/> + <see cref="ChangeMinor"/> (change: cash only).</summary>
+public sealed record OrderPayment(
+    string Id,
+    int Seq,
+    string Method,
+    long AmountMinor,
+    long TenderedMinor,
+    long ChangeMinor,
+    string? Allocation,
+    int? PartIndex,
+    int? PartCount,
+    IReadOnlyList<PaymentItem>? Items,
+    string? Label,
+    string? OperatorName,
+    string TerminalName,
+    string At);
+
+/// <summary>An immutable refund (always with a reason; approved by a manager PIN when the operator lacks <c>refunds</c>).</summary>
+public sealed record OrderRefund(
+    string Id,
+    int Seq,
+    string Method,
+    long AmountMinor,
+    string Reason,
+    string? OperatorName,
+    string? ApprovedByName,
+    string TerminalName,
+    string At);
+
+/// <summary>The order discount (at most one; replaceable or removable only before the first payment).</summary>
+public sealed record OrderDiscount(string Kind, long Value, long AmountMinor, string Reason, string? OperatorName, string? ApprovedByName, string At);
+
+/// <summary>
+/// Records a payment of exactly the version the cashier saw. Cash: <see cref="TenderedMinor"/> is what the customer handed
+/// over (≥ amount, change = difference); card (manual recording): null or equal to the amount.
+/// </summary>
+public sealed record RecordPaymentRequest(
+    string OperationId,
+    long ExpectedVersion,
+    string Method,
+    long AmountMinor,
+    long? TenderedMinor = null,
+    string? Allocation = null,
+    int? PartIndex = null,
+    int? PartCount = null,
+    IReadOnlyList<PaymentItem>? Items = null);
+
+/// <summary>Sets (or, with a null <see cref="Kind"/>, removes) the order discount before any payment.</summary>
+public sealed record SetDiscountRequest(string OperationId, long ExpectedVersion, string? Kind, long Value, string? Reason, string? ApprovalToken = null);
+
+public sealed record RefundRequest(string OperationId, long ExpectedVersion, string Method, long AmountMinor, string Reason, string? ApprovalToken = null);
 
 public sealed record TerminalInfo(string TerminalId, string TerminalName, string BranchId, string BranchName);

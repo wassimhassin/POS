@@ -174,12 +174,12 @@ public static class CloudApi
                 return NotFound();
             }
 
-            if (status is not (null or "open" or "submitted" or "cancelled") || limit is < 1 or > MaxReportOrders)
+            if (status is not (null or "open" or "submitted" or "cancelled" or "paid") || limit is < 1 or > MaxReportOrders)
             {
-                return Results.BadRequest(new CloudError("invalid_query", $"status = open|submitted|cancelled, limit = 1..{MaxReportOrders}."));
+                return Results.BadRequest(new CloudError("invalid_query", $"status = open|submitted|cancelled|paid, limit = 1..{MaxReportOrders}."));
             }
 
-            var query = db.Orders.AsNoTracking().Include(o => o.Lines)
+            var query = db.Orders.AsNoTracking().Include(o => o.Lines).Include(o => o.Payments).Include(o => o.Refunds).AsSplitQuery()
                 .Where(o => o.OrganizationId == branch.OrganizationId && o.BusinessId == branch.BusinessId && o.BranchId == branch.Id);
             if (status is not null)
             {
@@ -189,7 +189,7 @@ public static class CloudApi
             var orders = await query.OrderBy(o => o.Number).Take(limit ?? MaxReportOrders).ToListAsync(ct);
             return Results.Ok(orders.Select(ToReport).ToList());
         })
-            .WithName("ListBranchOrders").WithSummary("Synced orders of a branch, by number (status = open|submitted|cancelled, limit 1..500).")
+            .WithName("ListBranchOrders").WithSummary("Synced orders of a branch, by number (status = open|submitted|cancelled|paid, limit 1..500).")
             .Produces<List<ReportOrder>>();
 
         reports.MapGet("/branches/{branchId:guid}/catalog", async (Guid branchId, HttpContext http, CloudDb db, CancellationToken ct) =>
@@ -342,7 +342,15 @@ public static class CloudApi
         Iso(o.CreatedAt), Iso(o.UpdatedAt), o.SubmittedAt is { } s ? Iso(s) : null,
         Operator(o.CreatedByOperatorId, o.CreatedByOperatorName), Operator(o.SubmittedByOperatorId, o.SubmittedByOperatorName),
         o.CancelledAt is { } c ? Iso(c) : null, Operator(o.CancelledByOperatorId, o.CancelledByOperatorName), o.CancelReason,
-        Operator(o.CancelApprovedById, o.CancelApprovedByName)));
+        Operator(o.CancelApprovedById, o.CancelApprovedByName),
+        o.DiscountKind is null || o.DiscountValue is null ? null : new SyncDiscount(o.DiscountKind, o.DiscountValue.Value, o.DiscountMinor, o.DiscountReason ?? "",
+            Operator(o.DiscountByOperatorId, o.DiscountByOperatorName), Operator(o.DiscountApprovedById, o.DiscountApprovedByName), o.DiscountAt is { } da ? Iso(da) : ""),
+        o.Payments.Count == 0 ? null : [.. o.Payments.OrderBy(p => p.Seq).Select(p => new SyncPayment(p.Id.ToString("D"), p.Seq, p.Method, p.AmountMinor,
+            p.TenderedMinor, p.ChangeMinor, p.Allocation, p.PartIndex, p.PartCount, p.Label, Operator(p.OperatorId, p.OperatorName), p.TerminalId.ToString("D"),
+            Iso(p.At), p.Items is null ? null : System.Text.Json.JsonSerializer.Deserialize<List<SyncPaymentItem>>(p.Items, SyncProtocol.Json)))],
+        o.Refunds.Count == 0 ? null : [.. o.Refunds.OrderBy(r => r.Seq).Select(r => new SyncRefund(r.Id.ToString("D"), r.Seq, r.Method, r.AmountMinor, r.Reason,
+            Operator(r.OperatorId, r.OperatorName), Operator(r.ApprovedById, r.ApprovedByName), r.TerminalId.ToString("D"), Iso(r.At)))],
+        o.PaidAt is { } pa ? Iso(pa) : null, o.SplitBaseMinor));
 
     private static SyncOperator? Operator(string? id, string? name) => id is null || name is null ? null : new SyncOperator(id, name);
 

@@ -407,6 +407,52 @@ public sealed partial class GatewayClient : IAsyncDisposable
         MutateAsync(operationId, "cancel_order", "Annulation de commande", $"orders/{RequireId(orderId)}/cancel",
             new CancelOrderRequest(operationId, expectedVersion, reason, approvalToken), ct);
 
+    // ------------------------------------------------------------------ Phase 2.4A: payments, discount, refunds (doc 22)
+
+    /// <summary>Records a payment on the gateway (idempotent by operation id; refused if the order changed since the version seen).</summary>
+    public Task<OperationResult> RecordPaymentAsync(string operationId, string orderId, RecordPaymentRequest request, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        return MutateAsync(operationId, "record_payment", $"Paiement {request.Method} {Money.FormatTnd(request.AmountMinor)}",
+            $"orders/{RequireId(orderId)}/payments", request with { OperationId = operationId }, ct);
+    }
+
+    public Task<OperationResult> SetDiscountAsync(string operationId, string orderId, SetDiscountRequest request, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        return MutateAsync(operationId, "set_discount", request.Kind is null ? "Retrait de la remise" : "Remise",
+            $"orders/{RequireId(orderId)}/discount", request with { OperationId = operationId }, ct);
+    }
+
+    public Task<OperationResult> RefundAsync(string operationId, string orderId, RefundRequest request, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        return MutateAsync(operationId, "refund", $"Remboursement {request.Method} {Money.FormatTnd(request.AmountMinor)}",
+            $"orders/{RequireId(orderId)}/refunds", request with { OperationId = operationId }, ct);
+    }
+
+    /// <summary>
+    /// The order as the gateway holds it now (receipts are printed from this, never from UI data). When the gateway cannot be
+    /// reached, the last state it pushed to this till is used (a receipt can still be reprinted offline).
+    /// </summary>
+    public async Task<SharedOrder> GetOrderAsync(string orderId, CancellationToken ct = default)
+    {
+        RequireId(orderId);
+        try
+        {
+            var link = RequireConnected();
+            using var response = await SendAsync(link, HttpMethod.Get, $"orders/{orderId}", null, ct).ConfigureAwait(false);
+            await EnsureSuccess(response).ConfigureAwait(false);
+            var order = (await response.Content.ReadFromJsonAsync<SharedOrder>(GatewayProtocol.Json, ct).ConfigureAwait(false))!;
+            Apply(order);
+            return order;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or PosValidationException { Code: "gateway_unavailable" } && !ct.IsCancellationRequested)
+        {
+            return Order(orderId) ?? throw new PosValidationException("order_not_found", "Commande introuvable sur ce poste (passerelle injoignable).");
+        }
+    }
+
     // ------------------------------------------------------------------ Phase 2.2C: operators (staff PIN)
 
     /// <summary>Signs a staff member in on this till with their PIN (replaces the current operator). The PIN is never logged.</summary>

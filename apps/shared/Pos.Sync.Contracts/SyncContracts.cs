@@ -69,6 +69,15 @@ public static class SyncEventTypes
     /// <summary>Phase 2.2C: an order cancelled with a reason (status <c>cancelled</c>), possibly approved by a manager PIN.</summary>
     public const string CancelOrder = "cancel_order";
 
+    /// <summary>Phase 2.4A (doc 22): a payment recorded on the order (the snapshot carries every payment, immutable).</summary>
+    public const string RecordPayment = "record_payment";
+
+    /// <summary>Phase 2.4A: the order discount set, replaced or removed (only before the first payment).</summary>
+    public const string SetDiscount = "set_discount";
+
+    /// <summary>Phase 2.4A: a refund recorded on the order, with its mandatory reason.</summary>
+    public const string Refund = "refund";
+
     /// <summary>Snapshot of an order that existed before the outbox was introduced (migration backfill).</summary>
     public const string OrderImported = "order_imported";
 
@@ -77,7 +86,7 @@ public static class SyncEventTypes
 
     public static readonly IReadOnlySet<string> OrderEvents = new HashSet<string>(StringComparer.Ordinal)
     {
-        CreateOrder, AddItem, SetQuantity, Submit, OrderImported, CancelOrder,
+        CreateOrder, AddItem, SetQuantity, Submit, OrderImported, CancelOrder, RecordPayment, SetDiscount, Refund,
     };
 
     public static bool IsKnown(string type) => OrderEvents.Contains(type) || type == CatalogPublished;
@@ -90,6 +99,9 @@ public static class SyncOrderStatus
 
     /// <summary>Phase 2.2C: cancelled (from open or submitted); final.</summary>
     public const string Cancelled = "cancelled";
+
+    /// <summary>Phase 2.4A: settled by payments (closed; refunds may follow, then possibly a cancellation).</summary>
+    public const string Paid = "paid";
 }
 
 /// <summary>A branch staff member acting at a till (Phase 2.2C): id and display name at the time of the operation.</summary>
@@ -123,7 +135,38 @@ public sealed record SyncOrder(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? CancelledAt = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] SyncOperator? CancelledByOperator = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? CancelReason = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] SyncOperator? CancelApprovedBy = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] SyncOperator? CancelApprovedBy = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] SyncDiscount? Discount = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<SyncPayment>? Payments = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<SyncRefund>? Refunds = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? PaidAt = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] long? SplitBaseMinor = null);
+
+/// <summary>Phase 2.4A: the order discount. Pct: <see cref="Value"/> in thousandths of a percent; amount: minor units.</summary>
+public sealed record SyncDiscount(string Kind, long Value, long AmountMinor, string Reason, SyncOperator? Operator, SyncOperator? ApprovedBy, string At);
+
+/// <summary>Phase 2.4A: an immutable payment as recorded by the branch (state transfer: the cloud stores it as is).</summary>
+public sealed record SyncPayment(
+    string Id,
+    int Seq,
+    string Method,
+    long AmountMinor,
+    long TenderedMinor,
+    long ChangeMinor,
+    string? Allocation,
+    int? PartIndex,
+    int? PartCount,
+    string? Label,
+    SyncOperator? Operator,
+    string TerminalId,
+    string At,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<SyncPaymentItem>? Items = null);
+
+/// <summary>Units of an order line settled by an "items" payment.</summary>
+public sealed record SyncPaymentItem(string ProductId, int Units);
+
+/// <summary>Phase 2.4A: an immutable refund.</summary>
+public sealed record SyncRefund(string Id, int Seq, string Method, long AmountMinor, string Reason, SyncOperator? Operator, SyncOperator? ApprovedBy, string TerminalId, string At);
 
 public sealed record SyncProduct(string Id, string Name, string Category, long PriceMinor, string Currency, string? StationId, bool IsActive);
 

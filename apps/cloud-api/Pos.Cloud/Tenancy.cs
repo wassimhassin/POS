@@ -16,7 +16,7 @@ public static class Tenancy
     [
         "organizations", "businesses", "branches", "gateway_credentials", "provisioning_codes", "branch_sync_states", "sync_events",
         "orders", "order_lines", "branch_products", "report_keys", "organization_memberships", "membership_invitations",
-        "catalog_categories", "catalog_products", "staff_members", "staff_branch_assignments",
+        "catalog_categories", "catalog_products", "staff_members", "staff_branch_assignments", "order_payments", "order_refunds",
     ];
 
     /// <summary>The security log: account rows (no organization) and organization rows inside their tenant.</summary>
@@ -272,8 +272,8 @@ internal static class RowLevelSecurity
                 && policies.Any(p => p is ["tenant_audit_read", "r", "p", var qual, ""] && qual.Contains("app_current_organization()", StringComparison.Ordinal));
         }
 
-        // order_lines inherits its tenant through orders (itself protected).
-        var marker = table.Name == "order_lines" ? "FROM orders" : "app_current_organization()";
+        // Order lines, payments and refunds (doc 22) inherit their tenant through orders (itself protected).
+        var marker = table.Name is "order_lines" or "order_payments" or "order_refunds" ? "FROM orders" : "app_current_organization()";
         return policies is [["tenant_isolation", "*", "p", var qualifier, var withCheck]]
             && qualifier.Contains(marker, StringComparison.Ordinal) && withCheck.Contains(marker, StringComparison.Ordinal);
     }

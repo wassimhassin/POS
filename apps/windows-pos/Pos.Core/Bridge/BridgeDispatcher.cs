@@ -47,7 +47,7 @@ public sealed partial class BridgeDispatcher
     {
         "draft.save", "draft.clear", "print.receipt", "print.tickets", "print.jobs.reprint", "print.jobs.retry", "routing.update",
         "print.destinations.update", "gateway.unpair", "shared.create", "shared.addItem", "shared.setQuantity", "shared.submit",
-        "shared.cancel", "terminal.enrollCode",
+        "shared.cancel", "terminal.enrollCode", "checkout.pay", "checkout.discount", "checkout.refund", "checkout.receipt",
     };
 
     private readonly SetupService? _setup;
@@ -215,6 +215,34 @@ public sealed partial class BridgeDispatcher
             {
                 var req = Read<SharedCancelPayload>(p);
                 return await Gateway().CancelOrderAsync(req.OperationId, req.OrderId, req.ExpectedVersion, req.Reason, req.ApprovalToken).ConfigureAwait(false);
+            },
+
+            // --- Phase 2.4A: checkout on the gateway (doc 22). Amounts are integer minor units; the gateway re-checks everything. ---
+            ["checkout.pay"] = async p =>
+            {
+                var req = Read<CheckoutPayPayload>(p);
+                return await Gateway().RecordPaymentAsync(req.OperationId, req.OrderId, new RecordPaymentRequest(req.OperationId, req.ExpectedVersion, req.Method,
+                    req.AmountMinor, req.TenderedMinor, req.Allocation, req.PartIndex, req.PartCount,
+                    req.Items?.Select(i => new PaymentItem(i.ProductId, i.Units)).ToList())).ConfigureAwait(false);
+            },
+            ["checkout.discount"] = async p =>
+            {
+                var req = Read<CheckoutDiscountPayload>(p);
+                return await Gateway().SetDiscountAsync(req.OperationId, req.OrderId,
+                    new SetDiscountRequest(req.OperationId, req.ExpectedVersion, req.Kind, req.Value, req.Reason, req.ApprovalToken)).ConfigureAwait(false);
+            },
+            ["checkout.refund"] = async p =>
+            {
+                var req = Read<CheckoutRefundPayload>(p);
+                return await Gateway().RefundAsync(req.OperationId, req.OrderId,
+                    new RefundRequest(req.OperationId, req.ExpectedVersion, req.Method, req.AmountMinor, req.Reason, req.ApprovalToken)).ConfigureAwait(false);
+            },
+            ["checkout.receipt"] = async p =>
+            {
+                // Printed from the gateway's order (never from UI data); a printer failure leaves the payment untouched.
+                var req = Read<OrderPrintPayload>(p);
+                var order = await Gateway().GetOrderAsync(req.OrderId).ConfigureAwait(false);
+                return printing.EnqueueSharedReceipt(order, req.ConfirmDuplicate);
             },
 
             // --- Phase 2.2C: staff PIN on the gateway. PINs pass through and are never logged (payloads are not logged). ---
@@ -471,6 +499,24 @@ public sealed partial class BridgeDispatcher
     private sealed record SharedCancelPayload(string OperationId, string OrderId, long ExpectedVersion, string Reason, string? ApprovalToken);
 
     private sealed record PinPayload(string Pin);
+
+    private sealed record CheckoutPayPayload(
+        string OperationId,
+        string OrderId,
+        long ExpectedVersion,
+        string Method,
+        long AmountMinor,
+        long? TenderedMinor,
+        string? Allocation,
+        int? PartIndex,
+        int? PartCount,
+        IReadOnlyList<CheckoutItemPayload>? Items);
+
+    private sealed record CheckoutItemPayload(string ProductId, int Units);
+
+    private sealed record CheckoutDiscountPayload(string OperationId, string OrderId, long ExpectedVersion, string? Kind, long Value, string? Reason, string? ApprovalToken);
+
+    private sealed record CheckoutRefundPayload(string OperationId, string OrderId, long ExpectedVersion, string Method, long AmountMinor, string Reason, string? ApprovalToken);
 
     private sealed record OperatorLockPayload(string Reason);
 

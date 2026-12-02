@@ -177,8 +177,68 @@ public sealed class BranchOrder
     public string? CancelReason { get; set; }
     public string? CancelApprovedById { get; set; }
     public string? CancelApprovedByName { get; set; }
+
+    // Phase 2.4A (doc 22): settlement as recorded by the branch (state transfer). Payments and refunds are append-only.
+    public string? DiscountKind { get; set; }
+    public long? DiscountValue { get; set; }
+    public long DiscountMinor { get; set; }
+    public string? DiscountReason { get; set; }
+    public string? DiscountByOperatorId { get; set; }
+    public string? DiscountByOperatorName { get; set; }
+    public string? DiscountApprovedById { get; set; }
+    public string? DiscountApprovedByName { get; set; }
+    public DateTimeOffset? DiscountAt { get; set; }
+    public long NetMinor { get; set; }
+    public long PaidMinor { get; set; }
+    public long RefundedMinor { get; set; }
+    public DateTimeOffset? PaidAt { get; set; }
+    public long? SplitBaseMinor { get; set; }
     public long LastSequence { get; set; }
     public List<BranchOrderLine> Lines { get; set; } = [];
+    public List<BranchOrderPayment> Payments { get; set; } = [];
+    public List<BranchOrderRefund> Refunds { get; set; } = [];
+}
+
+/// <summary>Phase 2.4A: an immutable payment of a branch order (never updated or deleted, enforced by a trigger).</summary>
+public sealed class BranchOrderPayment
+{
+    public Guid BranchId { get; set; }
+    public Guid OrderId { get; set; }
+    public Guid Id { get; set; }
+    public int Seq { get; set; }
+    public string Method { get; set; } = "";
+    public long AmountMinor { get; set; }
+    public long TenderedMinor { get; set; }
+    public long ChangeMinor { get; set; }
+    public string? Allocation { get; set; }
+    public int? PartIndex { get; set; }
+    public int? PartCount { get; set; }
+    public string? Items { get; set; }
+    public string? Label { get; set; }
+    public string? OperatorId { get; set; }
+    public string? OperatorName { get; set; }
+    public Guid TerminalId { get; set; }
+    public DateTimeOffset At { get; set; }
+    public long Sequence { get; set; }
+}
+
+/// <summary>Phase 2.4A: an immutable refund of a branch order, with its reason.</summary>
+public sealed class BranchOrderRefund
+{
+    public Guid BranchId { get; set; }
+    public Guid OrderId { get; set; }
+    public Guid Id { get; set; }
+    public int Seq { get; set; }
+    public string Method { get; set; } = "";
+    public long AmountMinor { get; set; }
+    public string Reason { get; set; } = "";
+    public string? OperatorId { get; set; }
+    public string? OperatorName { get; set; }
+    public string? ApprovedById { get; set; }
+    public string? ApprovedByName { get; set; }
+    public Guid TerminalId { get; set; }
+    public DateTimeOffset At { get; set; }
+    public long Sequence { get; set; }
 }
 
 public sealed class BranchOrderLine
@@ -301,6 +361,8 @@ public sealed class CloudDb(DbContextOptions<CloudDb> options) : IdentityUserCon
     public DbSet<SyncEventRecord> SyncEvents => Set<SyncEventRecord>();
     public DbSet<BranchOrder> Orders => Set<BranchOrder>();
     public DbSet<BranchOrderLine> OrderLines => Set<BranchOrderLine>();
+    public DbSet<BranchOrderPayment> OrderPayments => Set<BranchOrderPayment>();
+    public DbSet<BranchOrderRefund> OrderRefunds => Set<BranchOrderRefund>();
     public DbSet<BranchProduct> BranchProducts => Set<BranchProduct>();
     public DbSet<CatalogCategory> CatalogCategories => Set<CatalogCategory>();
     public DbSet<CatalogProduct> CatalogProducts => Set<CatalogProduct>();
@@ -466,7 +528,12 @@ public sealed class CloudDb(DbContextOptions<CloudDb> options) : IdentityUserCon
         {
             e.ToTable("orders", t =>
             {
-                t.HasCheckConstraint("ck_orders_status", "status IN ('open', 'submitted', 'cancelled')");
+                t.HasCheckConstraint("ck_orders_status", "status IN ('open', 'submitted', 'cancelled', 'paid')");
+                t.HasCheckConstraint("ck_orders_paid", "(status = 'paid') = (paid_at IS NOT NULL AND cancelled_at IS NULL)");
+                t.HasCheckConstraint("ck_orders_discount", "(discount_kind IS NULL) = (discount_value IS NULL) AND discount_minor >= 0"
+                    + " AND discount_minor <= total_minor AND (discount_kind IS NULL OR discount_kind IN ('pct', 'amount'))");
+                t.HasCheckConstraint("ck_orders_settlement",
+                    "net_minor = total_minor - discount_minor AND paid_minor >= 0 AND refunded_minor >= 0 AND refunded_minor <= paid_minor");
                 t.HasCheckConstraint("ck_orders_cancelled", "(status = 'cancelled') = (cancelled_at IS NOT NULL)");
                 t.HasCheckConstraint("ck_orders_version", "version >= 1");
                 t.HasCheckConstraint("ck_orders_total", "total_minor >= 0");
@@ -486,10 +553,24 @@ public sealed class CloudDb(DbContextOptions<CloudDb> options) : IdentityUserCon
             e.Property(x => x.CancelReason).HasMaxLength(200);
             e.Property(x => x.CancelApprovedById).HasMaxLength(36);
             e.Property(x => x.CancelApprovedByName).HasMaxLength(80);
+            e.Property(x => x.DiscountKind).HasMaxLength(10);
+            e.Property(x => x.DiscountReason).HasMaxLength(200);
+            e.Property(x => x.DiscountByOperatorId).HasMaxLength(36);
+            e.Property(x => x.DiscountByOperatorName).HasMaxLength(80);
+            e.Property(x => x.DiscountApprovedById).HasMaxLength(36);
+            e.Property(x => x.DiscountApprovedByName).HasMaxLength(80);
             e.HasMany(x => x.Lines).WithOne()
                 .HasForeignKey(x => new { x.BranchId, x.OrderId })
                 .HasPrincipalKey(x => new { x.BranchId, x.Id })
                 .OnDelete(DeleteBehavior.Cascade);
+            e.HasMany(x => x.Payments).WithOne()
+                .HasForeignKey(x => new { x.BranchId, x.OrderId })
+                .HasPrincipalKey(x => new { x.BranchId, x.Id })
+                .OnDelete(DeleteBehavior.Restrict);
+            e.HasMany(x => x.Refunds).WithOne()
+                .HasForeignKey(x => new { x.BranchId, x.OrderId })
+                .HasPrincipalKey(x => new { x.BranchId, x.Id })
+                .OnDelete(DeleteBehavior.Restrict);
             BranchOwned(e);
         });
 
@@ -498,6 +579,41 @@ public sealed class CloudDb(DbContextOptions<CloudDb> options) : IdentityUserCon
             e.ToTable("order_lines", t => t.HasCheckConstraint("ck_order_lines_quantity", "quantity BETWEEN 1 AND 999"));
             e.HasKey(x => new { x.BranchId, x.OrderId, x.ProductId });
             e.Property(x => x.ProductId).HasMaxLength(64);
+        });
+
+        builder.Entity<BranchOrderPayment>(e =>
+        {
+            e.ToTable("order_payments", t =>
+            {
+                t.HasCheckConstraint("ck_order_payments_amounts", "amount_minor > 0 AND change_minor >= 0 AND tendered_minor = amount_minor + change_minor");
+                t.HasCheckConstraint("ck_order_payments_method", "method IN ('cash', 'card') AND (method = 'cash' OR change_minor = 0)");
+                t.HasCheckConstraint("ck_order_payments_seq", "seq >= 1");
+            });
+            e.HasKey(x => new { x.BranchId, x.Id });
+            e.HasIndex(x => new { x.BranchId, x.OrderId, x.Seq }).IsUnique();
+            e.Property(x => x.Method).HasMaxLength(10);
+            e.Property(x => x.Allocation).HasMaxLength(10);
+            e.Property(x => x.Items).HasColumnType("jsonb");
+            e.Property(x => x.Label).HasMaxLength(80);
+            e.Property(x => x.OperatorId).HasMaxLength(36);
+            e.Property(x => x.OperatorName).HasMaxLength(80);
+        });
+
+        builder.Entity<BranchOrderRefund>(e =>
+        {
+            e.ToTable("order_refunds", t =>
+            {
+                t.HasCheckConstraint("ck_order_refunds_amount", "amount_minor > 0 AND method IN ('cash', 'card') AND seq >= 1");
+                t.HasCheckConstraint("ck_order_refunds_reason", "length(reason) BETWEEN 1 AND 200");
+            });
+            e.HasKey(x => new { x.BranchId, x.Id });
+            e.HasIndex(x => new { x.BranchId, x.OrderId, x.Seq }).IsUnique();
+            e.Property(x => x.Method).HasMaxLength(10);
+            e.Property(x => x.Reason).HasMaxLength(200);
+            e.Property(x => x.OperatorId).HasMaxLength(36);
+            e.Property(x => x.OperatorName).HasMaxLength(80);
+            e.Property(x => x.ApprovedById).HasMaxLength(36);
+            e.Property(x => x.ApprovedByName).HasMaxLength(80);
         });
 
         builder.Entity<BranchProduct>(e =>

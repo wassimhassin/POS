@@ -57,6 +57,7 @@ public sealed class BridgeDispatcherTests : IDisposable
                 "shared.cancel", "operator.login", "operator.lock", "operator.authorize", // Phase 2.2C (doc 20)
                 "setup.state", "setup.complete", "setup.localGateway", "setup.discover", "setup.main.activate", "setup.main.register",
                 "setup.secondary.pair", "gateway.branchStatus", "terminal.enrollCode", "print.test", // Phase 2.3 (doc 21)
+                "checkout.pay", "checkout.discount", "checkout.refund", "checkout.receipt", // Phase 2.4A (doc 22)
             }.Order(StringComparer.Ordinal),
             _dispatcher.Commands.Order(StringComparer.Ordinal));
     }

@@ -347,6 +347,91 @@ public sealed partial class GatewayStore
         """
         ALTER TABLE catalog_state ADD COLUMN auto_adopt INTEGER NOT NULL DEFAULT 0 CHECK (auto_adopt IN (0, 1));
         """,
+
+        // 8 — Phase 2.4A: payments, discount and refunds (doc 22). Payments and refunds are immutable (triggers refuse any
+        // UPDATE or DELETE); once an order has a payment its lines and its discount are frozen (triggers again, in addition
+        // to the checks of OrderService). A settled order has paid_at set (computed status 'paid').
+        """
+        ALTER TABLE shared_orders ADD COLUMN discount_kind TEXT NULL CHECK (discount_kind IN ('pct', 'amount'));
+        ALTER TABLE shared_orders ADD COLUMN discount_value INTEGER NULL CHECK (discount_value > 0);
+        ALTER TABLE shared_orders ADD COLUMN discount_reason TEXT NULL;
+        ALTER TABLE shared_orders ADD COLUMN discount_by_operator_id TEXT NULL;
+        ALTER TABLE shared_orders ADD COLUMN discount_by_operator_name TEXT NULL;
+        ALTER TABLE shared_orders ADD COLUMN discount_approved_by_id TEXT NULL;
+        ALTER TABLE shared_orders ADD COLUMN discount_approved_by_name TEXT NULL;
+        ALTER TABLE shared_orders ADD COLUMN discount_at TEXT NULL;
+        ALTER TABLE shared_orders ADD COLUMN split_parts INTEGER NULL CHECK (split_parts BETWEEN 2 AND 12);
+        ALTER TABLE shared_orders ADD COLUMN split_base_minor INTEGER NULL CHECK (split_base_minor > 0);
+        ALTER TABLE shared_orders ADD COLUMN paid_at TEXT NULL;
+
+        CREATE TABLE order_payments (
+            id             TEXT    NOT NULL PRIMARY KEY,
+            order_id       TEXT    NOT NULL REFERENCES shared_orders (id),
+            seq            INTEGER NOT NULL CHECK (seq >= 1),
+            method         TEXT    NOT NULL CHECK (method IN ('cash', 'card')),
+            amount_minor   INTEGER NOT NULL CHECK (amount_minor > 0),
+            tendered_minor INTEGER NOT NULL,
+            change_minor   INTEGER NOT NULL CHECK (change_minor >= 0),
+            allocation     TEXT    NULL CHECK (allocation IN ('part', 'items', 'custom')),
+            part_index     INTEGER NULL,
+            part_count     INTEGER NULL,
+            items_json     TEXT    NULL,
+            label          TEXT    NULL,
+            operator_id    TEXT    NULL,
+            operator_name  TEXT    NULL,
+            terminal_id    TEXT    NOT NULL,
+            operation_id   TEXT    NOT NULL UNIQUE,
+            created_at     TEXT    NOT NULL,
+            UNIQUE (order_id, seq),
+            CHECK (tendered_minor = amount_minor + change_minor),
+            CHECK (method = 'cash' OR change_minor = 0),
+            CHECK ((allocation = 'part') = (part_index IS NOT NULL AND part_count IS NOT NULL)),
+            CHECK ((allocation = 'items') = (items_json IS NOT NULL))
+        );
+
+        CREATE UNIQUE INDEX ux_order_payments_part ON order_payments (order_id, part_index) WHERE part_index IS NOT NULL;
+
+        CREATE TABLE order_refunds (
+            id               TEXT    NOT NULL PRIMARY KEY,
+            order_id         TEXT    NOT NULL REFERENCES shared_orders (id),
+            seq              INTEGER NOT NULL CHECK (seq >= 1),
+            method           TEXT    NOT NULL CHECK (method IN ('cash', 'card')),
+            amount_minor     INTEGER NOT NULL CHECK (amount_minor > 0),
+            reason           TEXT    NOT NULL CHECK (length(reason) BETWEEN 1 AND 200),
+            operator_id      TEXT    NULL,
+            operator_name    TEXT    NULL,
+            approved_by_id   TEXT    NULL,
+            approved_by_name TEXT    NULL,
+            terminal_id      TEXT    NOT NULL,
+            operation_id     TEXT    NOT NULL UNIQUE,
+            created_at       TEXT    NOT NULL,
+            UNIQUE (order_id, seq)
+        );
+
+        CREATE TRIGGER order_payments_immutable_update BEFORE UPDATE ON order_payments BEGIN SELECT RAISE(ABORT, 'financial_record_immutable'); END;
+        CREATE TRIGGER order_payments_immutable_delete BEFORE DELETE ON order_payments BEGIN SELECT RAISE(ABORT, 'financial_record_immutable'); END;
+        CREATE TRIGGER order_refunds_immutable_update BEFORE UPDATE ON order_refunds BEGIN SELECT RAISE(ABORT, 'financial_record_immutable'); END;
+        CREATE TRIGGER order_refunds_immutable_delete BEFORE DELETE ON order_refunds BEGIN SELECT RAISE(ABORT, 'financial_record_immutable'); END;
+
+        CREATE TRIGGER order_lines_frozen_insert BEFORE INSERT ON shared_order_lines
+        WHEN EXISTS (SELECT 1 FROM order_payments WHERE order_id = NEW.order_id)
+        BEGIN SELECT RAISE(ABORT, 'order_lines_frozen'); END;
+        CREATE TRIGGER order_lines_frozen_update BEFORE UPDATE ON shared_order_lines
+        WHEN EXISTS (SELECT 1 FROM order_payments WHERE order_id = OLD.order_id)
+        BEGIN SELECT RAISE(ABORT, 'order_lines_frozen'); END;
+        CREATE TRIGGER order_lines_frozen_delete BEFORE DELETE ON shared_order_lines
+        WHEN EXISTS (SELECT 1 FROM order_payments WHERE order_id = OLD.order_id)
+        BEGIN SELECT RAISE(ABORT, 'order_lines_frozen'); END;
+
+        CREATE TRIGGER order_discount_frozen BEFORE UPDATE OF discount_kind, discount_value, discount_reason ON shared_orders
+        WHEN EXISTS (SELECT 1 FROM order_payments WHERE order_id = OLD.id)
+            AND (OLD.discount_kind IS NOT NEW.discount_kind OR OLD.discount_value IS NOT NEW.discount_value OR OLD.discount_reason IS NOT NEW.discount_reason)
+        BEGIN SELECT RAISE(ABORT, 'order_discount_frozen'); END;
+
+        CREATE TRIGGER order_paid_final BEFORE UPDATE OF paid_at ON shared_orders
+        WHEN OLD.paid_at IS NOT NULL AND NEW.paid_at IS NOT OLD.paid_at
+        BEGIN SELECT RAISE(ABORT, 'order_paid_final'); END;
+        """,
     ];
 
     private const string CodeAlphabet = "ABCDEFGHJKMNPQRSTVWXYZ23456789"; // no I/L/O/U/0/1 look-alikes

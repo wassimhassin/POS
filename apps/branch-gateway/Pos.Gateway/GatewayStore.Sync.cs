@@ -78,12 +78,14 @@ public sealed partial class GatewayStore
         return sequence;
     }
 
-    internal static SyncOrder ToSyncOrder(SharedOrder o, OrderOperatorIds ids) => new(
+    /// <summary>Financial members are omitted when empty, so events of orders without payments hash exactly as before 2.4A.</summary>
+    internal static SyncOrder ToSyncOrder(SharedOrder o, OrderOperatorIds ids, OrderService.SyncFinancials financials) => new(
         o.Id, o.Number, o.Label, o.Status, o.Version, o.Currency,
         [.. o.Lines.Select(l => new SyncOrderLine(l.ProductId, l.Name, l.UnitPriceMinor, l.Quantity, l.LineTotalMinor, l.StationId))],
         o.ItemCount, o.TotalMinor, o.CreatedByName, o.UpdatedByName, o.SubmittedByName, o.CreatedAt, o.UpdatedAt, o.SubmittedAt,
         Operator(ids.CreatedBy, o.CreatedByOperatorName), Operator(ids.SubmittedBy, o.SubmittedByOperatorName), o.CancelledAt,
-        Operator(ids.CancelledBy, o.CancelledByOperatorName), o.CancelReason, Operator(ids.ApprovedBy, o.CancelApprovedByName));
+        Operator(ids.CancelledBy, o.CancelledByOperatorName), o.CancelReason, Operator(ids.ApprovedBy, o.CancelApprovedByName),
+        financials.Discount, financials.Payments.Count > 0 ? financials.Payments : null, financials.Refunds.Count > 0 ? financials.Refunds : null, o.PaidAt, o.SplitBaseMinor);
 
     private static SyncOperator? Operator(string? id, string? name) => id is not null && name is not null ? new SyncOperator(id, name) : null;
 
@@ -105,7 +107,7 @@ public sealed partial class GatewayStore
         {
             var order = OrderService.LoadOrder(connection, tx, id)!;
             AppendOutbox(connection, tx, Guid.NewGuid().ToString("D"), SyncEventTypes.OrderImported, null, null,
-                ToSyncOrder(order, OrderService.LoadOperatorIds(connection, tx, id)), null, null, now);
+                ToSyncOrder(order, OrderService.LoadOperatorIds(connection, tx, id), OrderService.LoadSyncFinancials(connection, tx, id)), null, null, now);
         }
 
         if (ids.Count > 0)

@@ -67,7 +67,7 @@ public sealed class RowLevelSecurityTests(RlsFixture fixture) : IClassFixture<Rl
     [
         "organizations", "businesses", "branches", "gateway_credentials", "provisioning_codes", "branch_sync_states", "sync_events",
         "orders", "order_lines", "branch_products", "report_keys", "organization_memberships", "membership_invitations",
-        "staff_members", "staff_branch_assignments",
+        "staff_members", "staff_branch_assignments", "order_payments", "order_refunds",
     ];
 
     private const string InsufficientPrivilege = "42501";
@@ -120,8 +120,8 @@ public sealed class RowLevelSecurityTests(RlsFixture fixture) : IClassFixture<Rl
     private long OwnerCount(string table, Guid? organization = null) => table switch
     {
         "organizations" => Cloud.Count(organization is null ? "SELECT COUNT(*) FROM organizations" : "SELECT COUNT(*) FROM organizations WHERE id = @p0", [.. Args(organization)]),
-        "order_lines" => Cloud.Count(organization is null ? "SELECT COUNT(*) FROM order_lines"
-            : "SELECT COUNT(*) FROM order_lines l JOIN orders o ON o.branch_id = l.branch_id AND o.id = l.order_id WHERE o.organization_id = @p0", [.. Args(organization)]),
+        "order_lines" or "order_payments" or "order_refunds" => Cloud.Count(organization is null ? $"SELECT COUNT(*) FROM {table}"
+            : $"SELECT COUNT(*) FROM {table} l JOIN orders o ON o.branch_id = l.branch_id AND o.id = l.order_id WHERE o.organization_id = @p0", [.. Args(organization)]),
         _ => Cloud.Count(organization is null ? $"SELECT COUNT(*) FROM {table}" : $"SELECT COUNT(*) FROM {table} WHERE organization_id = @p0", [.. Args(organization)]),
     };
 
@@ -422,8 +422,9 @@ public sealed class RowLevelSecurityTests(RlsFixture fixture) : IClassFixture<Rl
             (object)TenantTables.Append("auth_audit_events").ToArray()));
 
         // The functions belong to the schema owner (migrations); only the lookups are SECURITY DEFINER; PUBLIC may call none.
-        // 9 tenant/lookup functions + 2 catalog (doc 19) and 2 staff (doc 20) revision trigger functions, not SECURITY DEFINER.
-        Assert.Equal(13, Cloud.Count("SELECT COUNT(*) FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = 'public' AND p.proname LIKE 'app\\_%' AND p.proowner = (SELECT relowner FROM pg_class WHERE oid = 'public.orders'::regclass)"));
+        // 9 tenant/lookup functions + 2 catalog (doc 19) and 2 staff (doc 20) revision trigger functions and the financial
+        // immutability trigger function (doc 22), not SECURITY DEFINER.
+        Assert.Equal(14, Cloud.Count("SELECT COUNT(*) FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = 'public' AND p.proname LIKE 'app\\_%' AND p.proowner = (SELECT relowner FROM pg_class WHERE oid = 'public.orders'::regclass)"));
         Assert.Equal(7, Cloud.Count("SELECT COUNT(*) FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = 'public' AND p.proname LIKE 'app\\_%' AND p.prosecdef"));
         Assert.Equal(0, Cloud.Count("SELECT COUNT(*) FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = 'public' AND p.proname LIKE 'app\\_%' AND (p.proacl IS NULL OR EXISTS (SELECT 1 FROM aclexplode(p.proacl) a WHERE a.grantee = 0))"));
         Assert.Equal(1, Cloud.Count("SELECT COUNT(*) FROM \"__EFMigrationsHistory\" WHERE \"MigrationId\" LIKE '%_CloudRowLevelSecurity'"));

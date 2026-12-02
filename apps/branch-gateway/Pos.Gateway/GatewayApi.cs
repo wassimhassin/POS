@@ -129,6 +129,16 @@ public static class GatewayApi
 
             return hub.Publish(result);
         });
+        // Phase 2.4A (doc 22): payments need the payments permission (attributed to the terminal when the branch has no staff);
+        // discounts and refunds are sensitive like cancellations: branch staff, the permission or a manager's approval.
+        branch.MapPost("/orders/{orderId}/payments", (string orderId, RecordPaymentRequest request, HttpContext http, OperatorAuth ops, OrderService orders, Broadcaster hub) =>
+            hub.Publish(orders.RecordPayment(Session(http), ops.RequireOperator(http, Session(http), StaffPermissions.Payments), orderId, request)));
+        branch.MapPost("/orders/{orderId}/discount", (string orderId, SetDiscountRequest request, HttpContext http, OperatorAuth ops, OrderService orders, Broadcaster hub) =>
+            Sensitive(http, ops, hub, orderId, StaffPermissions.Discount, request.ApprovalToken, "La remise",
+                (session, actor, may, approve) => orders.SetDiscount(session, actor, may, orderId, request, approve)));
+        branch.MapPost("/orders/{orderId}/refunds", (string orderId, RefundRequest request, HttpContext http, OperatorAuth ops, OrderService orders, Broadcaster hub) =>
+            Sensitive(http, ops, hub, orderId, StaffPermissions.Refunds, request.ApprovalToken, "Le remboursement",
+                (session, actor, may, approve) => orders.Refund(session, actor, may, orderId, request, approve)));
         branch.MapPost("/operations/{operationId}/resolve", (string operationId, HttpContext http, OrderService orders) =>
             orders.Resolve(Session(http), operationId));
 
@@ -163,6 +173,32 @@ public static class GatewayApi
     }
 
     private static OperatorRef? Actor(HttpContext http, OperatorAuth ops) => ops.RequireOperator(http, Session(http), StaffPermissions.Orders);
+
+    /// <summary>
+    /// Phase 2.4A: an operation that must be attributed to a person and holds <paramref name="permission"/> or a manager's
+    /// single-use approval (consumed inside the writer lock, recorded in the staff audit after commit).
+    /// </summary>
+    private static OperationResult Sensitive(HttpContext http, OperatorAuth ops, Broadcaster hub, string orderId, string permission, string? token, string what,
+        Func<TerminalSession, OperatorRef, bool, Func<OperatorRef>, OperationResult> run)
+    {
+        var session = Session(http);
+        if (!ops.Required)
+        {
+            throw new GatewayException(409, "staff_required",
+                $"{what} nécessite le personnel de la succursale (configuré dans le cloud) : un responsable doit pouvoir l'autoriser.");
+        }
+
+        var actor = ops.RequireOperator(http, session, StaffPermissions.Orders)!;
+        var may = ops.Current(http, session)?.Permissions.Contains(permission, StringComparer.Ordinal) ?? false;
+        OperatorRef? approver = null;
+        var result = run(session, actor, may, () => approver = ops.ConsumeApproval(token, session.TerminalId, permission, orderId));
+        if (approver is not null && !result.Replayed)
+        {
+            ops.RecordApprovalUsed(session.TerminalId, approver, permission, orderId); // after commit
+        }
+
+        return hub.Publish(result);
+    }
 
     public static TerminalSession Session(HttpContext http) =>
         http.Items[typeof(TerminalSession)] as TerminalSession ?? throw TerminalAuth.Unauthorized();

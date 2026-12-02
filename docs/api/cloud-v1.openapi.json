@@ -7416,7 +7416,7 @@
         "tags": [
           "Reports"
         ],
-        "summary": "Synced orders of a branch, by number (status = open|submitted|cancelled, limit 1..500).",
+        "summary": "Synced orders of a branch, by number (status = open|submitted|cancelled|paid, limit 1..500).",
         "operationId": "ListBranchOrders",
         "parameters": [
           {
@@ -9405,6 +9405,58 @@
         },
         "additionalProperties": false
       },
+      "SyncDiscount": {
+        "required": [
+          "kind",
+          "value",
+          "amountMinor",
+          "reason",
+          "operator",
+          "approvedBy",
+          "at"
+        ],
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string"
+          },
+          "value": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "amountMinor": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "operator": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/SyncOperator"
+              }
+            ]
+          },
+          "approvedBy": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/SyncOperator"
+              }
+            ]
+          },
+          "at": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
       "SyncEvent": {
         "required": [
           "sequence",
@@ -9672,6 +9724,47 @@
                 "$ref": "#/components/schemas/SyncOperator"
               }
             ]
+          },
+          "discount": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/SyncDiscount"
+              }
+            ]
+          },
+          "payments": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/SyncPayment"
+            }
+          },
+          "refunds": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/SyncRefund"
+            }
+          },
+          "paidAt": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "splitBaseMinor": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int64"
           }
         },
         "additionalProperties": false
@@ -9714,6 +9807,117 @@
         },
         "additionalProperties": false
       },
+      "SyncPayment": {
+        "required": [
+          "id",
+          "seq",
+          "method",
+          "amountMinor",
+          "tenderedMinor",
+          "changeMinor",
+          "allocation",
+          "partIndex",
+          "partCount",
+          "label",
+          "operator",
+          "terminalId",
+          "at"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "seq": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "method": {
+            "type": "string"
+          },
+          "amountMinor": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "tenderedMinor": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "changeMinor": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "allocation": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "partIndex": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int32"
+          },
+          "partCount": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int32"
+          },
+          "label": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "operator": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/SyncOperator"
+              }
+            ]
+          },
+          "terminalId": {
+            "type": "string"
+          },
+          "at": {
+            "type": "string"
+          },
+          "items": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/SyncPaymentItem"
+            }
+          }
+        },
+        "additionalProperties": false
+      },
+      "SyncPaymentItem": {
+        "required": [
+          "productId",
+          "units"
+        ],
+        "type": "object",
+        "properties": {
+          "productId": {
+            "type": "string"
+          },
+          "units": {
+            "type": "integer",
+            "format": "int32"
+          }
+        },
+        "additionalProperties": false
+      },
       "SyncProduct": {
         "required": [
           "id",
@@ -9750,6 +9954,66 @@
           },
           "isActive": {
             "type": "boolean"
+          }
+        },
+        "additionalProperties": false
+      },
+      "SyncRefund": {
+        "required": [
+          "id",
+          "seq",
+          "method",
+          "amountMinor",
+          "reason",
+          "operator",
+          "approvedBy",
+          "terminalId",
+          "at"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "seq": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "method": {
+            "type": "string"
+          },
+          "amountMinor": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "operator": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/SyncOperator"
+              }
+            ]
+          },
+          "approvedBy": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/SyncOperator"
+              }
+            ]
+          },
+          "terminalId": {
+            "type": "string"
+          },
+          "at": {
+            "type": "string"
           }
         },
         "additionalProperties": false

@@ -1,0 +1,30 @@
+# PosSaaS — project rules
+
+## Mandatory design fidelity
+
+Approved design sources (read-only):
+- Windows POS: `C:\Users\user\Desktop\project\POS-SaaS\Premium Café POS Interface`
+- Owner Dashboard: `C:\Users\user\Desktop\project\POS-SaaS\Premium POS Owner Dashboard`
+
+Rules:
+- Inspect and reuse the original frontend source code and components.
+- Preserve exact layouts, typography, colors, spacing, icons and proportions.
+- Preserve navigation, animations, transitions, timing, easing, drawers, dialogs and interactions.
+- Preserve light/dark themes and responsive behavior.
+- Replace mock data and actions with real backend functionality.
+- Never recreate an approximation or independently redesign approved screens.
+- New interfaces must reuse the same components, layout patterns, navigation and animations.
+- Correct existing discrepancies incrementally.
+- Verify visual and interaction parity and report unavoidable deviations.
+- Never modify the original design folders. They are untracked: commit with explicit paths, never `git add -A`.
+
+## Visual testing
+
+- Capture only application windows (CDP screenshots, PrintWindow), never the entire desktop.
+
+## Working rules
+
+- Never push to GitHub unless explicitly asked.
+- Targeted tests per phase, full regression only at milestones; label commits as targeted/provisional.
+- Never log PINs, codes, tokens or secrets.
+- Ask before any elevated (UAC) action or host-level installation.

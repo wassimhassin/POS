@@ -391,14 +391,17 @@ public sealed partial class GatewayStore
             upsert.ExecuteNonQuery();
         }
 
-        using (var delete = Command(connection, tx, "DELETE FROM shared_order_lines WHERE order_id = $id;"))
+        // Phase 2.4A: once a payment exists the lines are frozen (and identical in every later snapshot): never rewritten.
+        var localPayments = CountPayments(connection, tx, order.Id);
+        if (localPayments == 0)
         {
+            using var delete = Command(connection, tx, "DELETE FROM shared_order_lines WHERE order_id = $id;");
             delete.Parameters.AddWithValue("$id", order.Id);
             delete.ExecuteNonQuery();
         }
 
         var lineNo = 0;
-        foreach (var line in order.Lines)
+        foreach (var line in localPayments == 0 ? order.Lines : [])
         {
             using var insert = Command(connection, tx, """
                 INSERT INTO shared_order_lines (order_id, product_id, line_no, product_name, unit_price_minor, quantity) VALUES ($o, $p, $n, $name, $price, $q);
@@ -419,7 +422,104 @@ public sealed partial class GatewayStore
             }
         }
 
+        ImportFinancials(connection, tx, order, localPayments);
         return null;
+    }
+
+    private static long CountPayments(SqliteConnection connection, SqliteTransaction tx, string orderId)
+    {
+        using var count = Command(connection, tx, "SELECT COUNT(*) FROM order_payments WHERE order_id = $id;");
+        count.Parameters.AddWithValue("$id", orderId);
+        return Convert.ToInt64(count.ExecuteScalar(), CultureInfo.InvariantCulture);
+    }
+
+    /// <summary>
+    /// Phase 2.4A: discount, split plan, settlement and the payments and refunds the cloud confirmed. Immutable records are
+    /// only ever added, with their original ids (a record that already exists locally is kept as it is).
+    /// </summary>
+    private static void ImportFinancials(SqliteConnection connection, SqliteTransaction tx, SyncOrder order, long localPayments)
+    {
+        if (localPayments == 0)
+        {
+            using var discount = Command(connection, tx, """
+                UPDATE shared_orders SET discount_kind = $kind, discount_value = $value, discount_reason = $reason, discount_by_operator_id = $opId,
+                    discount_by_operator_name = $opName, discount_approved_by_id = $apId, discount_approved_by_name = $apName, discount_at = $at WHERE id = $id;
+                """);
+            var d = order.Discount;
+            discount.Parameters.AddWithValue("$kind", (object?)d?.Kind ?? DBNull.Value);
+            discount.Parameters.AddWithValue("$value", (object?)d?.Value ?? DBNull.Value);
+            discount.Parameters.AddWithValue("$reason", (object?)d?.Reason ?? DBNull.Value);
+            discount.Parameters.AddWithValue("$opId", (object?)d?.Operator?.Id ?? DBNull.Value);
+            discount.Parameters.AddWithValue("$opName", (object?)d?.Operator?.Name ?? DBNull.Value);
+            discount.Parameters.AddWithValue("$apId", (object?)d?.ApprovedBy?.Id ?? DBNull.Value);
+            discount.Parameters.AddWithValue("$apName", (object?)d?.ApprovedBy?.Name ?? DBNull.Value);
+            discount.Parameters.AddWithValue("$at", (object?)d?.At ?? DBNull.Value);
+            discount.Parameters.AddWithValue("$id", order.Id);
+            discount.ExecuteNonQuery();
+        }
+
+        foreach (var p in order.Payments ?? [])
+        {
+            using var insert = Command(connection, tx, """
+                INSERT OR IGNORE INTO order_payments (id, order_id, seq, method, amount_minor, tendered_minor, change_minor, allocation, part_index, part_count,
+                    items_json, label, operator_id, operator_name, terminal_id, operation_id, created_at)
+                VALUES ($id, $order, $seq, $method, $amount, $tendered, $change, $allocation, $partIndex, $partCount, $items, $label, $opId, $opName,
+                    $terminal, $operation, $at);
+                """);
+            insert.Parameters.AddWithValue("$id", p.Id);
+            insert.Parameters.AddWithValue("$order", order.Id);
+            insert.Parameters.AddWithValue("$seq", p.Seq);
+            insert.Parameters.AddWithValue("$method", p.Method);
+            insert.Parameters.AddWithValue("$amount", p.AmountMinor);
+            insert.Parameters.AddWithValue("$tendered", p.TenderedMinor);
+            insert.Parameters.AddWithValue("$change", p.ChangeMinor);
+            insert.Parameters.AddWithValue("$allocation", (object?)p.Allocation ?? DBNull.Value);
+            insert.Parameters.AddWithValue("$partIndex", (object?)p.PartIndex ?? DBNull.Value);
+            insert.Parameters.AddWithValue("$partCount", (object?)p.PartCount ?? DBNull.Value);
+            insert.Parameters.AddWithValue("$items", p.Items is null ? DBNull.Value
+                : JsonSerializer.Serialize(p.Items.Select(i => new PaymentItem(i.ProductId, i.Units)).ToList(), GatewayProtocol.Json));
+            insert.Parameters.AddWithValue("$label", (object?)p.Label ?? DBNull.Value);
+            insert.Parameters.AddWithValue("$opId", (object?)p.Operator?.Id ?? DBNull.Value);
+            insert.Parameters.AddWithValue("$opName", (object?)p.Operator?.Name ?? DBNull.Value);
+            insert.Parameters.AddWithValue("$terminal", p.TerminalId);
+            insert.Parameters.AddWithValue("$operation", p.Id); // the original operation id is not part of the snapshot
+            insert.Parameters.AddWithValue("$at", p.At);
+            insert.ExecuteNonQuery();
+        }
+
+        foreach (var r in order.Refunds ?? [])
+        {
+            using var insert = Command(connection, tx, """
+                INSERT OR IGNORE INTO order_refunds (id, order_id, seq, method, amount_minor, reason, operator_id, operator_name, approved_by_id,
+                    approved_by_name, terminal_id, operation_id, created_at)
+                VALUES ($id, $order, $seq, $method, $amount, $reason, $opId, $opName, $apId, $apName, $terminal, $operation, $at);
+                """);
+            insert.Parameters.AddWithValue("$id", r.Id);
+            insert.Parameters.AddWithValue("$order", order.Id);
+            insert.Parameters.AddWithValue("$seq", r.Seq);
+            insert.Parameters.AddWithValue("$method", r.Method);
+            insert.Parameters.AddWithValue("$amount", r.AmountMinor);
+            insert.Parameters.AddWithValue("$reason", r.Reason);
+            insert.Parameters.AddWithValue("$opId", (object?)r.Operator?.Id ?? DBNull.Value);
+            insert.Parameters.AddWithValue("$opName", (object?)r.Operator?.Name ?? DBNull.Value);
+            insert.Parameters.AddWithValue("$apId", (object?)r.ApprovedBy?.Id ?? DBNull.Value);
+            insert.Parameters.AddWithValue("$apName", (object?)r.ApprovedBy?.Name ?? DBNull.Value);
+            insert.Parameters.AddWithValue("$terminal", r.TerminalId);
+            insert.Parameters.AddWithValue("$operation", r.Id);
+            insert.Parameters.AddWithValue("$at", r.At);
+            insert.ExecuteNonQuery();
+        }
+
+        var parts = (order.Payments ?? []).FirstOrDefault(p => p.PartCount is not null)?.PartCount;
+        using var settle = Command(connection, tx, """
+            UPDATE shared_orders SET paid_at = COALESCE(paid_at, $paidAt), split_parts = COALESCE(split_parts, $parts),
+                split_base_minor = COALESCE(split_base_minor, $base) WHERE id = $id;
+            """);
+        settle.Parameters.AddWithValue("$paidAt", (object?)order.PaidAt ?? DBNull.Value);
+        settle.Parameters.AddWithValue("$parts", (object?)parts ?? DBNull.Value);
+        settle.Parameters.AddWithValue("$base", parts is null ? DBNull.Value : (object?)order.SplitBaseMinor ?? DBNull.Value);
+        settle.Parameters.AddWithValue("$id", order.Id);
+        settle.ExecuteNonQuery();
     }
 
     private static PrintIntent? CreateUncertainIntent(SqliteConnection connection, SqliteTransaction tx, SyncOrder order, string stationId, string operationId, PrintQueue printQueue, string now)

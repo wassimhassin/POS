@@ -460,3 +460,15 @@ See [docs/20-STAFF-PIN-PERMISSIONS.md](docs/20-STAFF-PIN-PERMISSIONS.md).
 - **E2E:** `node tests/e2e/installation-wizard.mjs`.
 
 See [docs/21-WINDOWS-INSTALLER.md](docs/21-WINDOWS-INSTALLER.md), which includes the manual testing guide.
+
+## Payments and checkout (Phase 2.4A)
+
+- **Checkout:** the approved design's checkout dialog, opened with "Encaisser" on a shared order. It supports cash with
+  change, manual card recording, mixed and partial payments, and splits by equal parts, items or free amount.
+- **Discounts and refunds:** a mandatory reason and a staff PIN (the operator's own, or a manager's single-use approval).
+- **Receipts:** printed and reprinted (DUPLICATA) from the gateway's order. A printer failure never affects the payment.
+- **Reliability:** the gateway is authoritative. Amounts are exact integer millimes, operations are idempotent and
+  overpayment is impossible across tills. Financial records are immutable and synchronized to the cloud.
+- **E2E:** `node tests/e2e/checkout.mjs`.
+
+See [docs/22-PAYMENTS-CHECKOUT.md](docs/22-PAYMENTS-CHECKOUT.md).

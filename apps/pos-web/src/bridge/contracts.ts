@@ -91,7 +91,7 @@ export interface SharedOrder {
   id: string;
   number: number;
   label: string | null;
-  status: 'open' | 'submitted' | 'cancelled';
+  status: 'open' | 'submitted' | 'cancelled' | 'paid';
   version: number;
   lines: SharedOrderLine[];
   itemCount: number;
@@ -111,6 +111,66 @@ export interface SharedOrder {
   cancelledByOperatorName?: string | null;
   cancelReason?: string | null;
   cancelApprovedByName?: string | null;
+  /** Phase 2.4A (doc 22): settlement, computed by the gateway in integer minor units. totalMinor stays the lines' total. */
+  discountMinor?: number;
+  netMinor?: number;
+  paidMinor?: number;
+  refundedMinor?: number;
+  dueMinor?: number;
+  discount?: OrderDiscount | null;
+  payments?: OrderPayment[] | null;
+  refunds?: OrderRefund[] | null;
+  paidAt?: string | null;
+  splitParts?: number | null;
+  splitBaseMinor?: number | null;
+}
+
+export type PaymentMethod = 'cash' | 'card';
+export type PaymentAllocation = 'part' | 'items' | 'custom';
+
+export interface PaymentItem {
+  productId: string;
+  units: number;
+}
+
+export interface OrderPayment {
+  id: string;
+  seq: number;
+  method: PaymentMethod;
+  amountMinor: number;
+  tenderedMinor: number;
+  changeMinor: number;
+  allocation: PaymentAllocation | null;
+  partIndex: number | null;
+  partCount: number | null;
+  items: PaymentItem[] | null;
+  label: string | null;
+  operatorName: string | null;
+  terminalName: string;
+  at: string;
+}
+
+export interface OrderRefund {
+  id: string;
+  seq: number;
+  method: PaymentMethod;
+  amountMinor: number;
+  reason: string;
+  operatorName: string | null;
+  approvedByName: string | null;
+  terminalName: string;
+  at: string;
+}
+
+/** kind 'pct': value in thousandths of a percent (10 % = 10000); 'amount': minor units. */
+export interface OrderDiscount {
+  kind: 'pct' | 'amount';
+  value: number;
+  amountMinor: number;
+  reason: string;
+  operatorName: string | null;
+  approvedByName: string | null;
+  at: string;
 }
 
 /** Phase 2.2C: operational permissions checked by the gateway. */
@@ -309,6 +369,47 @@ export interface BridgeCommands {
     request: { operationId: string; orderId: string; expectedVersion: number; reason: string; approvalToken: string | null };
     response: OperationResult;
   };
+  // Phase 2.4A (doc 22): checkout on the gateway
+  'checkout.pay': {
+    request: {
+      operationId: string;
+      orderId: string;
+      expectedVersion: number;
+      method: PaymentMethod;
+      amountMinor: number;
+      tenderedMinor: number | null;
+      allocation: PaymentAllocation | null;
+      partIndex: number | null;
+      partCount: number | null;
+      items: PaymentItem[] | null;
+    };
+    response: OperationResult;
+  };
+  'checkout.discount': {
+    request: {
+      operationId: string;
+      orderId: string;
+      expectedVersion: number;
+      kind: 'pct' | 'amount' | null;
+      value: number;
+      reason: string | null;
+      approvalToken: string | null;
+    };
+    response: OperationResult;
+  };
+  'checkout.refund': {
+    request: {
+      operationId: string;
+      orderId: string;
+      expectedVersion: number;
+      method: PaymentMethod;
+      amountMinor: number;
+      reason: string;
+      approvalToken: string | null;
+    };
+    response: OperationResult;
+  };
+  'checkout.receipt': { request: { orderId: string; confirmDuplicate: boolean }; response: EnqueueResult };
   'operator.login': { request: { pin: string }; response: GatewaySnapshot };
   'operator.lock': { request: { reason: 'lock' | 'logout' }; response: GatewaySnapshot };
   'operator.authorize': { request: { pin: string; action: StaffPermission; orderId: string | null }; response: ApprovalResult };

@@ -66,10 +66,57 @@ body {
   --accentInk: oklch(0.5 0.13 38);
   --shTile: 0 1px 1px rgba(70, 45, 20, 0.05), 0 6px 16px -8px rgba(70, 45, 20, 0.16);
   --shSheet: 0 40px 100px -30px rgba(40, 25, 10, 0.5), 0 12px 30px -12px rgba(40, 25, 10, 0.18);
+  --dock: #25211d;
+  --dockInk: #f3ede5;
+  --dockKey: rgba(255, 255, 255, 0.09);
   --serif: "Newsreader", "Georgia", "Times New Roman", serif;
   font-family: "Geist", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
   color: var(--ink);
 }
+
+/* Phase 2.4A: the design's dark theme (THEMES.dark + dark accent), applied when the till's theme is set to dark
+   (html[data-pos-theme="dark"]); the till has no theme switch yet, so the light theme is the default. */
+:root[data-pos-theme="dark"] .pos-design {
+  --canvas: #161412;
+  --surface: #1f1c19;
+  --raised: #2a2622;
+  --sunken: #121110;
+  --ink: #f3ede5;
+  --ink2: #ada398;
+  --ink3: #7a7168;
+  --line: rgba(243, 237, 229, 0.09);
+  --scrim: rgba(0, 0, 0, 0.55);
+  --dock: #2b2723;
+  --dockInk: #f3ede5;
+  --dockKey: rgba(255, 255, 255, 0.07);
+  --shTile: 0 1px 0 rgba(255, 255, 255, 0.035) inset, 0 8px 18px -10px rgba(0, 0, 0, 0.6);
+  --shSheet: 0 0 0 1px rgba(255, 255, 255, 0.05), 0 40px 100px -30px rgba(0, 0, 0, 0.85);
+  --ok: oklch(0.78 0.09 135);
+  --okSoft: oklch(0.3 0.04 135);
+  --dangerSoft: oklch(0.3 0.06 27);
+  --dangerInk: oklch(0.77 0.12 27);
+  --accent: oklch(0.72 0.13 38);
+  --onAccent: #1c1310;
+  --accentInk: oklch(0.78 0.11 38);
+  --accentSoft: oklch(0.33 0.055 38);
+  color-scheme: dark;
+}
+
+/* The design's style-active press feedback. */
+.pos-press:active { transform: scale(0.96); }
+.pos-press-92:active { transform: scale(0.92); }
+.pos-press-93:active { transform: scale(0.93); background: var(--sunken) !important; }
+.pos-press-94:active { transform: scale(0.94); background: var(--sunken) !important; }
+.pos-press-95:active { transform: scale(0.95); }
+.pos-press-97:active { transform: scale(0.97); }
+.pos-press-98:active { transform: scale(0.98); }
+.pos-press-985:active { transform: scale(0.985); }
+.pos-press-90:active { transform: scale(0.9); }
+.pos-press-bg-canvas:active { background: var(--canvas) !important; }
+.pos-press-bg-surface:active { background: var(--surface) !important; }
+.pos-press-bg-accent:active { background: var(--accentSoft) !important; }
+.pos-design button { cursor: pointer; }
+.pos-design button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 @keyframes pos-sheet-in {
   from { opacity: 0; transform: translateY(14px) scale(0.985); }

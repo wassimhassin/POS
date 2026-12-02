@@ -419,10 +419,11 @@ public sealed partial class CloudProcess : IAsyncDisposable
         return http;
     }
 
-    public async Task<List<ReportOrder>> OrdersAsync(string reportKey, Guid branchId)
+    public async Task<List<ReportOrder>> OrdersAsync(string reportKey, Guid branchId, string? status = null)
     {
         using var http = Http(reportKey);
-        return (await http.GetFromJsonAsync<List<ReportOrder>>($"v1/reports/branches/{branchId:D}/orders", SyncProtocol.Json))!;
+        var query = status is null ? "" : $"?status={status}";
+        return (await http.GetFromJsonAsync<List<ReportOrder>>($"v1/reports/branches/{branchId:D}/orders{query}", SyncProtocol.Json))!;
     }
 
     public async ValueTask DisposeAsync()
