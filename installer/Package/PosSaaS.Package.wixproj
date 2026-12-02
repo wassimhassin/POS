@@ -1,0 +1,17 @@
+<Project Sdk="WixToolset.Sdk/5.0.2">
+  <!-- Phase 2.3: built by scripts/package.ps1 only (not part of PosSaaS.slnx: developers do not need WiX). -->
+  <PropertyGroup>
+    <OutputName>PosSaaS</OutputName>
+    <Platform>x64</Platform>
+    <InstallerPlatform>x64</InstallerPlatform>
+    <DefineConstants>ProductName=$(ProductName);ProductVersion=$(ProductVersion);DisplayVersion=$(DisplayVersion);Edition=$(Edition);CaisseDir=$(CaisseDir);PasserelleDir=$(PasserelleDir);AssetsDir=$(MSBuildThisFileDirectory)..\assets</DefineConstants>
+    <SuppressValidation>false</SuppressValidation>
+    <!-- Per-machine package (ALLUSERS=1): ProgramMenuFolder and DesktopFolder are the all-users folders, so these
+         per-user shortcut ICEs are false positives. ICE60: runtime satellite files without a language column. -->
+    <SuppressIces>ICE43;ICE57;ICE60</SuppressIces>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="WixToolset.Util.wixext" Version="5.0.2" />
+    <PackageReference Include="WixToolset.Firewall.wixext" Version="5.0.2" />
+  </ItemGroup>
+</Project>

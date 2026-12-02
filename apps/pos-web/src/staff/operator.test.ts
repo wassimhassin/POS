@@ -5,7 +5,7 @@ import { catalogChanged } from '../gateway/shared';
 import { hasPermission, initials, isLocked, pinFailure, pressKey, roleLabel, validReason } from './operator';
 
 const lina: OperatorInfo = { id: 's1', name: 'Lina Ben Salah', role: 'serveur', permissions: ['orders'] };
-const state = (required: boolean, current: OperatorInfo | null): OperatorState => ({ required, pinLength: 4, current });
+const state = (required: boolean, current: OperatorInfo | null): OperatorState => ({ required, pinLength: 4, current, known: true });
 
 describe('staff PIN helpers', () => {
   it('masks input to the PIN length and supports erase / clear', () => {

@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
 import { api, ApiError, type Business, type LoginResult, type Me, type Organization } from './api';
 import { Products } from './Products';
+import { Places } from './Places';
+import { Team } from './Team';
 
 type Session =
   | { kind: 'loading' }
@@ -15,8 +17,8 @@ const NAV: { label: string; items: { id: string; label: string; icon: string; re
     items: [
       { id: 'products', label: 'Produits', icon: 'restaurant_menu', ready: true },
       { id: 'stock', label: 'Stocks', icon: 'inventory_2', ready: false },
-      { id: 'team', label: 'Équipe', icon: 'group', ready: false },
-      { id: 'places', label: 'Établissements', icon: 'storefront', ready: false },
+      { id: 'team', label: 'Équipe', icon: 'group', ready: true },
+      { id: 'places', label: 'Établissements', icon: 'storefront', ready: true },
     ],
   },
   {
@@ -127,6 +129,7 @@ function Shell({ me, onSignedOut }: { me: Me; onSignedOut: () => void }) {
   const [org, setOrg] = useState<Organization | null>(null);
   const [businesses, setBusinesses] = useState<Business[] | null>(null);
   const [businessId, setBusinessId] = useState<string | null>(null);
+  const [page, setPage] = useState<'products' | 'team' | 'places'>('products');
   const [error, setError] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [theme, setTheme] = useState<'light' | 'dark'>(() => (document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light'));
@@ -202,11 +205,13 @@ function Shell({ me, onSignedOut }: { me: Me; onSignedOut: () => void }) {
             <div key={g.label} style={{ paddingTop: 10 }}>
               <div style={{ height: 28, padding: '0 16px', display: 'flex', alignItems: 'center', fontSize: 11, fontWeight: 500, letterSpacing: '.09em', textTransform: 'uppercase', color: 'var(--ink-3)' }}>{g.label}</div>
               {g.items.map((it) => {
-                const on = it.id === 'products';
+                const on = it.id === page;
                 return (
                   <button
                     key={it.id}
                     disabled={!it.ready}
+                    data-testid={`nav-${it.id}`}
+                    onClick={() => setPage(it.id as typeof page)}
                     title={it.ready ? it.label : `${it.label} · bientôt disponible`}
                     style={{
                       width: '100%', height: 40, display: 'flex', alignItems: 'center', gap: 14, padding: '0 16px', borderRadius: 12, textAlign: 'left',
@@ -235,7 +240,9 @@ function Shell({ me, onSignedOut }: { me: Me; onSignedOut: () => void }) {
         {error && <p role="alert" style={{ color: 'var(--neg)' }}>{error}</p>}
         {!orgId && <p style={{ color: 'var(--ink-2)' }}>Votre compte n’est rattaché à aucune organisation.</p>}
         {businesses && businesses.length === 0 && <p style={{ color: 'var(--ink-2)' }}>Aucun établissement actif dans cette organisation.</p>}
-        {orgId && business && <Products key={business.id} organizationId={orgId} business={business} notify={setToast} />}
+        {orgId && business && page === 'products' && <Products key={business.id} organizationId={orgId} business={business} notify={setToast} />}
+        {orgId && business && page === 'team' && <Team key={business.id} organizationId={orgId} business={business} notify={setToast} />}
+        {orgId && business && page === 'places' && <Places key={business.id} organizationId={orgId} business={business} notify={setToast} />}
       </main>
       {toast && (
         <div role="status" data-testid="toast" style={{ position: 'fixed', left: '50%', bottom: 24, transform: 'translateX(-50%)', maxWidth: 'min(560px, calc(100% - 32px))', padding: '12px 18px', borderRadius: 14, background: 'var(--solid)', color: 'var(--solid-ink)', fontSize: 13.5, boxShadow: 'var(--shadow-pop)', animation: 'rise .35s ease both', zIndex: 90 }}>

@@ -6,6 +6,8 @@
     <TargetFramework>net10.0-windows</TargetFramework>
     <UseWPF>true</UseWPF>
     <AssemblyName>Pos.Desktop</AssemblyName>
+    <!-- Phase 2.3: application icon (shortcuts, taskbar, installer). -->
+    <ApplicationIcon>$(MSBuildThisFileDirectory)..\..\..\installer\assets\PosSaaS.ico</ApplicationIcon>
     <WebUiDist>$(MSBuildThisFileDirectory)..\..\pos-web\dist\</WebUiDist>
   </PropertyGroup>
 

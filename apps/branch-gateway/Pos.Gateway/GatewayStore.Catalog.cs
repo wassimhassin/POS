@@ -152,9 +152,15 @@ public sealed partial class GatewayStore
 
             if (!cloud)
             {
+                // Phase 2.3: a gateway activated by the setup wizard asks for the adoption of its first usable catalog itself.
+                var sellable = snapshot.Products.Any(p => !p.Archived && !snapshot.Categories.Single(c => c.Id == p.CategoryId).Archived);
                 using var stage = Command(connection, tx, """
-                    UPDATE catalog_state SET staged_revision = $revision, staged_snapshot = $json, staged_at = $now, last_error = NULL WHERE id = 1;
+                    UPDATE catalog_state SET staged_revision = $revision, staged_snapshot = $json, staged_at = $now, last_error = NULL,
+                        adopt_requested_at = CASE WHEN auto_adopt = 1 AND $sellable = 1 THEN $now ELSE adopt_requested_at END,
+                        auto_adopt = CASE WHEN $sellable = 1 THEN 0 ELSE auto_adopt END
+                    WHERE id = 1;
                     """);
+                stage.Parameters.AddWithValue("$sellable", sellable ? 1 : 0);
                 stage.Parameters.AddWithValue("$revision", snapshot.Revision);
                 stage.Parameters.AddWithValue("$json", JsonSerializer.Serialize(snapshot, SyncProtocol.Json));
                 stage.Parameters.AddWithValue("$now", Now());
@@ -170,6 +176,13 @@ public sealed partial class GatewayStore
                 snapshot.Revision, snapshot.Products.Count, snapshot.Products.Count(p => !p.Archived));
             return CatalogOutcome.Applied;
         }
+    }
+
+    /// <summary>Phase 2.3: set when the setup wizard activates a new gateway (see migration 7).</summary>
+    public void EnableCatalogAutoAdopt()
+    {
+        using var connection = Database.OpenConnection();
+        Execute(connection, null, "UPDATE catalog_state SET auto_adopt = 1 WHERE id = 1 AND mode = 'local';");
     }
 
     /// <summary>Operator command: switch to the staged cloud catalog. Performed by the running gateway (see <see cref="AdoptIfRequested"/>).</summary>

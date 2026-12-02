@@ -27,6 +27,36 @@ public static class GatewayApi
         v1.MapPost("/auth/token", (TokenRequest request, TerminalAuth auth) => auth.IssueToken(request))
             .AllowAnonymous().RequireRateLimiting(AnonymousRateLimit);
 
+        // Phase 2.3 (doc 21): pairing from the setup wizard.
+        v1.MapPost("/enroll/proof", (EnrollProofRequest request, GatewayStore store, GatewayCertificate certificate) =>
+        {
+            if (request.Nonce is not { Length: >= 32 and <= 128 } || !request.Nonce.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_'))
+            {
+                throw new GatewayException(400, "bad_request", "Requête invalide.");
+            }
+
+            var proofs = store.ActiveEnrollmentCodeHashes().Select(h => GatewayProtocol.EnrollProof(h, certificate.Fingerprint, request.Nonce)).ToList();
+            return new EnrollProofResponse(proofs, store.GetIdentity()!.BranchName);
+        }).AllowAnonymous().RequireRateLimiting(EnrollRateLimit);
+
+        // The first till of a branch is installed on the gateway's own PC: from the loopback interface only, and only while
+        // no till is paired, the setup wizard obtains its pairing code without anyone typing it.
+        v1.MapPost("/local/enrollments", (EnrollmentCodeRequest request, HttpContext http, GatewayStore store, GatewayCertificate certificate) =>
+        {
+            if (http.Connection.RemoteIpAddress is not { } remote || !IPAddress.IsLoopback(remote.IsIPv4MappedToIPv6 ? remote.MapToIPv4() : remote))
+            {
+                throw new GatewayException(403, "loopback_only", "Réservé au poste de la passerelle.");
+            }
+
+            if (store.ActiveTerminalCount() > 0)
+            {
+                throw new GatewayException(409, "terminals_exist",
+                    "Une caisse est déjà appairée : ajoutez cette caisse depuis une caisse existante (Réglages › Ajouter une caisse).");
+            }
+
+            return IssueEnrollmentCode(store, certificate, request.Name);
+        }).AllowAnonymous().RequireRateLimiting(EnrollRateLimit);
+
         var branch = v1.MapGroup("/branches/{branchId}").AddEndpointFilter(async (context, next) =>
         {
             // The branch in the URL must be the authenticated terminal's branch (= this gateway's branch).
@@ -42,6 +72,13 @@ public static class GatewayApi
             var s = Session(http);
             return new TerminalInfo(s.TerminalId, s.TerminalName, s.BranchId, store.GetIdentity()!.BranchName);
         });
+        branch.MapGet("/status", (GatewayStore store) => BranchStatus(store));
+        // Phase 2.3: "Ajouter une caisse" from a paired till (an operator with the terminals permission once staff exists).
+        branch.MapPost("/enrollments", (EnrollmentCodeRequest request, HttpContext http, OperatorAuth ops, GatewayStore store, GatewayCertificate certificate) =>
+        {
+            ops.RequireOperator(http, Session(http), StaffPermissions.Terminals);
+            return IssueEnrollmentCode(store, certificate, request.Name);
+        }).RequireRateLimiting(EnrollRateLimit);
         branch.MapGet("/orders", (OrderService orders) => orders.Snapshot());
         branch.MapGet("/catalog", (GatewayStore store) => store.GetBranchCatalog()); // Phase 2.2B: what the branch sells
         branch.MapGet("/orders/{orderId}", (string orderId, OrderService orders) => orders.Get(orderId));
@@ -96,6 +133,33 @@ public static class GatewayApi
             orders.Resolve(Session(http), operationId));
 
         app.MapHub<OrdersHub>(GatewayProtocol.HubPath, o => o.Transports = Microsoft.AspNetCore.Http.Connections.HttpTransportType.WebSockets);
+    }
+
+    /// <summary>Pairing codes from the setup wizard are short-lived: 15 minutes, single use.</summary>
+    private static EnrollmentCodeResponse IssueEnrollmentCode(GatewayStore store, GatewayCertificate certificate, string? name)
+    {
+        try
+        {
+            var (code, expiresAt) = store.CreateEnrollmentCode(name ?? "", TimeSpan.FromMinutes(15));
+            return new EnrollmentCodeResponse(code, expiresAt.ToString("O", System.Globalization.CultureInfo.InvariantCulture), name!.Trim(), certificate.Fingerprint);
+        }
+        catch (Pos.Core.PosValidationException ex)
+        {
+            throw new GatewayException(400, ex.Code, ex.Message);
+        }
+    }
+
+    public static BranchStatusResponse BranchStatus(GatewayStore store)
+    {
+        ArgumentNullException.ThrowIfNull(store);
+        var identity = store.GetIdentity()!;
+        var link = store.GetCloudLink();
+        var sync = store.GetSyncStatus();
+        var catalog = store.GetCatalogStatus();
+        var staff = store.GetStaffStatus();
+        return new BranchStatusResponse(identity.BranchName, link?.BusinessName, link?.OrganizationName, link?.IsLinked ?? false,
+            sync.LastSuccessAt, sync.LastError, sync.Pending, catalog.Mode, catalog.Revision, catalog.ActiveProducts,
+            staff.Revision, staff.Members, store.ActiveTerminalCount());
     }
 
     private static OperatorRef? Actor(HttpContext http, OperatorAuth ops) => ops.RequireOperator(http, Session(http), StaffPermissions.Orders);

@@ -38,7 +38,8 @@ public sealed record GatewayNotice(long Id, string Tone, string Message, string 
 /// Phase 2.2C: staff sign-in on this till. <see cref="Required"/>: the branch has staff, so shared orders need a signed-in
 /// operator (the UI shows the PIN screen). The operator token stays in memory only: a POS restart asks for the PIN again.
 /// </summary>
-public sealed record OperatorState(bool Required, int PinLength, OperatorInfo? Current);
+/// <see cref="Known"/> (Phase 2.3): the gateway reported its staff since this POS started (false: offline since start).
+public sealed record OperatorState(bool Required, int PinLength, OperatorInfo? Current, bool Known = false);
 
 /// <summary><see cref="CatalogRevision"/>: the cloud catalog revision applied on this till (the UI reloads products when it changes).</summary>
 public sealed record GatewaySnapshot(
@@ -112,7 +113,19 @@ public sealed partial class GatewayClient : IAsyncDisposable
                 [.. _orders.Values.OrderByDescending(o => o.Status == SharedOrderStatus.Open).ThenByDescending(o => o.Number)],
                 [.. _notices],
                 _catalog?.Revision,
-                new OperatorState(_staff?.Required ?? false, _staff?.PinLength ?? 4, _operator?.Operator));
+                new OperatorState(_staff?.Required ?? false, _staff?.PinLength ?? 4, _operator?.Operator, _staff is not null));
+        }
+    }
+
+    /// <summary>Phase 2.3: whether the branch has staff (PIN required); null until the gateway reported it.</summary>
+    public bool? StaffRequired
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _staff?.Required;
+            }
         }
     }
 
@@ -468,6 +481,26 @@ public sealed partial class GatewayClient : IAsyncDisposable
         }
     }
 
+    // ------------------------------------------------------------------ Phase 2.3: diagnostics and adding tills
+
+    /// <summary>The branch's state as the gateway sees it (cloud link, catalog, staff, tills).</summary>
+    public async Task<BranchStatusResponse> BranchStatusAsync(CancellationToken ct = default)
+    {
+        var link = RequireConnected();
+        using var response = await SendAsync(link, HttpMethod.Get, "status", null, ct).ConfigureAwait(false);
+        await EnsureSuccess(response).ConfigureAwait(false);
+        return (await response.Content.ReadFromJsonAsync<BranchStatusResponse>(GatewayProtocol.Json, ct).ConfigureAwait(false))!;
+    }
+
+    /// <summary>A one-time pairing code for a new till (needs an operator with the terminals permission once staff exists).</summary>
+    public async Task<EnrollmentCodeResponse> IssueEnrollmentCodeAsync(string name, CancellationToken ct = default)
+    {
+        var link = RequireConnected();
+        using var response = await SendAsync(link, HttpMethod.Post, "enrollments", new EnrollmentCodeRequest(name), ct).ConfigureAwait(false);
+        await EnsureSuccess(response).ConfigureAwait(false);
+        return (await response.Content.ReadFromJsonAsync<EnrollmentCodeResponse>(GatewayProtocol.Json, ct).ConfigureAwait(false))!;
+    }
+
     public async Task<IReadOnlyList<PrintIntent>> PrintIntentsAsync(string orderId, CancellationToken ct = default)
     {
         var link = RequireConnected();
@@ -821,7 +854,7 @@ public sealed partial class GatewayClient : IAsyncDisposable
         }
     }
 
-    private static Uri ParseGatewayUrl(string url)
+    internal static Uri ParseGatewayUrl(string url)
     {
         if (!Uri.TryCreate(url?.Trim(), UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttps
             || !string.IsNullOrEmpty(uri.UserInfo) || uri.PathAndQuery != "/" || !string.IsNullOrEmpty(uri.Fragment))

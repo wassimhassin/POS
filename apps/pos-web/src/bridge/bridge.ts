@@ -98,6 +98,7 @@ function ensureListener(wv: WebViewMessaging): void {
 export function call<K extends BridgeCommand>(
   type: K,
   payload: BridgeCommands[K]['request'],
+  timeoutMs: number = REQUEST_TIMEOUT_MS,
 ): Promise<BridgeCommands[K]['response']> {
   const wv = webview();
   if (!wv) return Promise.reject(new BridgeError('not_hosted', "L'application doit être lancée depuis le poste POS."));
@@ -108,7 +109,7 @@ export function call<K extends BridgeCommand>(
     const timer = setTimeout(() => {
       pending.delete(id);
       reject(new BridgeError('timeout', `Le poste n'a pas répondu (${type}).`));
-    }, REQUEST_TIMEOUT_MS);
+    }, timeoutMs);
     pending.set(id, { resolve: resolve as (v: unknown) => void, reject, timer });
     wv.postMessage({ v: BRIDGE_PROTOCOL_VERSION, id, type, payload });
   });

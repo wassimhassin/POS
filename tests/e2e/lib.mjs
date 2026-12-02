@@ -249,7 +249,10 @@ export class TestSession {
     return { child, exited };
   }
 
-  /** Starts the app and attaches over CDP once the product grid is rendered (12 sample products unless told otherwise). */
+  /**
+   * Starts the app and attaches over CDP once the product grid is rendered (12 sample products unless told otherwise),
+   * or, when `expectedProducts` is a CSS selector, once that element exists (e.g. the setup wizard).
+   */
   async launch(exe, port, expectedProducts = 12) {
     const app = this.start(exe, { port });
     const target = await waitUntil(async () => {
@@ -259,8 +262,13 @@ export class TestSession {
     app.cdp = await Cdp.connect(target.webSocketDebuggerUrl);
     app.port = port;
     await waitUntil(
-      () => app.cdp.evaluate(`document.querySelectorAll('[data-testid="product-card"]').length === ${expectedProducts}`),
-      'product grid',
+      () =>
+        app.cdp.evaluate(
+          typeof expectedProducts === 'string'
+            ? `!!document.querySelector(${JSON.stringify(expectedProducts)})`
+            : `document.querySelectorAll('[data-testid="product-card"]').length === ${expectedProducts}`,
+        ),
+      typeof expectedProducts === 'string' ? expectedProducts : 'product grid',
     );
     log(`App started (pid ${app.child.pid})`);
     return app;

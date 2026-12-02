@@ -1,0 +1,134 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Phase 2.3 (doc 21): the per-machine MSI chained by Setup.exe.
+   - Program Files\PosSaaS\Caisse      : the Windows POS (self-contained .NET, packaged React UI)
+   - Program Files\PosSaaS\Passerelle  : the branch gateway (self-contained .NET), Windows service "PosSaaSGateway"
+                                         (virtual account, automatic start, restart on failure)
+   - ProgramData\PosSaaS\Gateway       : gateway data; never removed (upgrades and uninstall keep it)
+   - HKLM\SOFTWARE\PosSaaS\Caisse      : Mode=business (the POS runs the setup wizard and enforces staff PIN),
+                                         CloudUrl (optional MSI property CLOUDURL), GatewayPort, Version, Edition
+  No credential of any kind is embedded: activation uses a one-time code typed in the setup wizard.
+  Per-user POS data (%LOCALAPPDATA%\PosSaaS) is not touched by the installer.
+-->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
+     xmlns:fw="http://wixtoolset.org/schemas/v4/wxs/firewall"
+     xmlns:util="http://wixtoolset.org/schemas/v4/wxs/util">
+
+  <Package Name="$(var.ProductName)"
+           Manufacturer="PosSaaS"
+           Version="$(var.ProductVersion)"
+           UpgradeCode="7a1f3c52-58d4-4b7e-9f0e-2c6b1d8e4a90"
+           Scope="perMachine"
+           Language="1036"
+           Codepage="1252"
+           Compressed="yes">
+
+    <SummaryInformation Description="$(var.ProductName) $(var.DisplayVersion)" Manufacturer="PosSaaS" />
+
+    <MajorUpgrade DowngradeErrorMessage="Une version plus récente de [ProductName] est déjà installée." AllowSameVersionUpgrades="no" />
+    <MediaTemplate EmbedCab="yes" CompressionLevel="high" />
+
+    <Icon Id="PosSaaSIcon" SourceFile="$(var.AssetsDir)\PosSaaS.ico" />
+    <Property Id="ARPPRODUCTICON" Value="PosSaaSIcon" />
+    <Property Id="ARPNOMODIFY" Value="1" />
+    <Property Id="ARPNOREPAIR" Value="1" />
+    <Property Id="ARPCOMMENTS" Value="$(var.Edition) — $(var.DisplayVersion)" />
+
+    <!-- Optional default cloud address shown by the setup wizard (no secret). Kept across upgrades. -->
+    <Property Id="CLOUDURL" Secure="yes">
+      <RegistrySearch Id="PreviousCloudUrl" Root="HKLM" Key="SOFTWARE\PosSaaS\Caisse" Name="CloudUrl" Type="raw" Bitness="always64" />
+    </Property>
+
+    <Launch Condition="VersionNT64" Message="[ProductName] nécessite Windows 64 bits." />
+    <Launch Condition="VersionNT &gt;= 603" Message="[ProductName] nécessite Windows 10 ou Windows 11." />
+
+    <StandardDirectory Id="ProgramFiles64Folder">
+      <Directory Id="ProductDir" Name="PosSaaS">
+        <Directory Id="CaisseDir" Name="Caisse" />
+        <Directory Id="PasserelleDir" Name="Passerelle" />
+      </Directory>
+    </StandardDirectory>
+    <StandardDirectory Id="CommonAppDataFolder">
+      <Directory Id="DataRootDir" Name="PosSaaS">
+        <Directory Id="GatewayDataDir" Name="Gateway" />
+      </Directory>
+    </StandardDirectory>
+    <StandardDirectory Id="ProgramMenuFolder">
+      <Directory Id="MenuDir" Name="PosSaaS" />
+    </StandardDirectory>
+    <StandardDirectory Id="DesktopFolder" />
+
+    <Feature Id="Main" Title="$(var.ProductName)" Level="1" AllowAbsent="no">
+      <ComponentGroupRef Id="CaisseFiles" />
+      <ComponentGroupRef Id="PasserelleFiles" />
+      <ComponentRef Id="GatewayData" />
+      <ComponentRef Id="InstallationConfig" />
+    </Feature>
+
+    <!-- The POS (everything published, the executable separately for the shortcuts). -->
+    <ComponentGroup Id="CaisseFiles" Directory="CaisseDir">
+      <Component Id="CaisseExe" Bitness="always64">
+        <File Id="PosDesktopExe" Source="$(var.CaisseDir)\Pos.Desktop.exe" KeyPath="yes">
+          <Shortcut Id="MenuShortcut" Directory="MenuDir" Name="PosSaaS Caisse" Description="Caisse PosSaaS" WorkingDirectory="CaisseDir" Icon="PosSaaSIcon" Advertise="no" />
+          <Shortcut Id="DesktopShortcut" Directory="DesktopFolder" Name="PosSaaS Caisse" Description="Caisse PosSaaS" WorkingDirectory="CaisseDir" Icon="PosSaaSIcon" Advertise="no" />
+        </File>
+        <RemoveFolder Id="RemoveMenuDir" Directory="MenuDir" On="uninstall" />
+      </Component>
+      <Files Include="$(var.CaisseDir)\**">
+        <Exclude Files="$(var.CaisseDir)\Pos.Desktop.exe" />
+      </Files>
+    </ComponentGroup>
+
+    <!-- The gateway and its Windows service. -->
+    <ComponentGroup Id="PasserelleFiles" Directory="PasserelleDir">
+      <Component Id="GatewayService" Bitness="always64">
+        <File Id="PosGatewayExe" Source="$(var.PasserelleDir)\Pos.Gateway.exe" KeyPath="yes" />
+        <!-- "[GatewayDataDir]." : the directory property ends with a backslash, which would escape the closing quote. -->
+        <ServiceInstall Id="GatewayServiceInstall"
+                        Name="PosSaaSGateway"
+                        DisplayName="PosSaaS Passerelle"
+                        Description="Passerelle locale de l'établissement : commandes partagées entre caisses, synchronisation avec le cloud, fonctionnement hors ligne."
+                        Type="ownProcess"
+                        Start="auto"
+                        ErrorControl="normal"
+                        Account="NT SERVICE\PosSaaSGateway"
+                        Arguments="run --data-dir &quot;[GatewayDataDir].&quot; --listen https://0.0.0.0:7443"
+                        Vital="yes">
+          <!-- Recovery: a gateway that fails (fatal error: the process exits abnormally) is restarted after 10 s. -->
+          <util:ServiceConfig FirstFailureActionType="restart" SecondFailureActionType="restart" ThirdFailureActionType="restart"
+                              RestartServiceDelayInSeconds="10" ResetPeriodInDays="1" />
+        </ServiceInstall>
+        <ServiceControl Id="GatewayServiceControl" Name="PosSaaSGateway" Start="install" Stop="both" Remove="uninstall" Wait="yes" />
+        <!-- LAN only: other tills of the establishment (HTTPS) and their discovery probes (UDP). -->
+        <fw:FirewallException Id="GatewayHttpsRule" Name="PosSaaS Passerelle (HTTPS)" Port="7443" Protocol="tcp" Scope="localSubnet" Profile="all" />
+        <fw:FirewallException Id="GatewayDiscoveryRule" Name="PosSaaS Passerelle (découverte)" Port="7444" Protocol="udp" Scope="localSubnet" Profile="all" />
+      </Component>
+      <Files Include="$(var.PasserelleDir)\**">
+        <Exclude Files="$(var.PasserelleDir)\Pos.Gateway.exe" />
+      </Files>
+    </ComponentGroup>
+
+    <!-- Gateway data: permanent (kept on upgrade and uninstall). The service gets full control, so on first start it can
+         restrict the folder to SYSTEM, Administrators and itself (ProgramData is readable by local users by default). -->
+    <Component Id="GatewayData" Directory="GatewayDataDir" Permanent="yes" Bitness="always64" Guid="5b0e6f43-2a1d-4c8e-b7f6-9d3a2e1c0b74">
+      <CreateFolder>
+        <util:PermissionEx User="SYSTEM" GenericAll="yes" />
+        <util:PermissionEx User="Administrators" GenericAll="yes" />
+        <util:PermissionEx Domain="NT SERVICE" User="PosSaaSGateway" GenericAll="yes" />
+      </CreateFolder>
+      <RegistryValue Root="HKLM" Key="SOFTWARE\PosSaaS\Passerelle" Name="DataDir" Type="string" Value="[GatewayDataDir]" KeyPath="yes" />
+    </Component>
+
+    <!-- Installation mode read by the POS (only an administrator can change HKLM). -->
+    <Component Id="InstallationConfig" Directory="CaisseDir" Bitness="always64" Guid="c3d9a7e2-1f4b-4a60-8e25-7b6f0d9c1a38">
+      <RegistryKey Root="HKLM" Key="SOFTWARE\PosSaaS\Caisse">
+        <RegistryValue Name="Mode" Type="string" Value="business" KeyPath="yes" />
+        <RegistryValue Name="CloudUrl" Type="string" Value="[CLOUDURL]" />
+        <RegistryValue Name="GatewayPort" Type="integer" Value="7443" />
+        <RegistryValue Name="Version" Type="string" Value="$(var.DisplayVersion)" />
+        <RegistryValue Name="Edition" Type="string" Value="$(var.Edition)" />
+      </RegistryKey>
+    </Component>
+
+  </Package>
+</Wix>

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { call, isHosted, logToHost } from './bridge/bridge';
-import type { DraftOrder, Product } from './bridge/contracts';
+import type { DraftOrder, Product, SetupState } from './bridge/contracts';
 import { addProduct, type Cart, cartFromDraft, setQuantity, viewCart } from './cart/cart';
 import { useDraftSync } from './cart/useDraftSync';
 import { CartPanel } from './components/CartPanel';
@@ -19,11 +19,14 @@ import { useGateway } from './gateway/useGateway';
 import { OperatorChip } from './staff/OperatorChip';
 import { useStaff } from './staff/StaffLayer';
 import { catalogChanged } from './gateway/shared';
+import { SetupWizard } from './setup/SetupWizard';
+import { BusinessLock, businessLocked } from './setup/BusinessLock';
 
 type LoadState =
   | { kind: 'loading' }
   | { kind: 'error'; message: string }
-  | { kind: 'ready'; products: Product[]; draft: DraftOrder | null };
+  | { kind: 'setup'; setup: SetupState }
+  | { kind: 'ready'; products: Product[]; draft: DraftOrder | null; setup: SetupState };
 
 export function App() {
   const [state, setState] = useState<LoadState>({ kind: 'loading' });
@@ -34,8 +37,16 @@ export function App() {
       return;
     }
     setState({ kind: 'loading' });
-    Promise.all([call('products.list', {}), call('draft.load', {})])
-      .then(([products, draft]) => setState({ kind: 'ready', products, draft }))
+    // Phase 2.3: a till installed by Setup.exe (business mode) runs the setup wizard until it is paired and set up.
+    call('setup.state', {})
+      .then(async (setup) => {
+        if (setup.mode === 'business' && !setup.completed) {
+          setState({ kind: 'setup', setup });
+          return;
+        }
+        const [products, draft] = await Promise.all([call('products.list', {}), call('draft.load', {})]);
+        setState({ kind: 'ready', products, draft, setup });
+      })
       .catch((e: unknown) => {
         const message = e instanceof Error ? e.message : String(e);
         logToHost('error', 'Initial load failed', message);
@@ -48,14 +59,25 @@ export function App() {
   if (state.kind === 'loading') return <FullScreenMessage title="Chargement…" body="Lecture du catalogue local." />;
   if (state.kind === 'error')
     return <FullScreenMessage title="Impossible de charger le POS" body={state.message} action={{ label: 'Réessayer', onClick: load }} />;
-  return <PosScreen products={state.products} initialDraft={state.draft} />;
+  if (state.kind === 'setup') return <SetupWizard initial={state.setup} onDone={load} />;
+  return <PosScreen products={state.products} initialDraft={state.draft} business={state.setup.mode === 'business'} onUnpaired={load} />;
 }
 
 type Notice = { tone: 'ok' | 'warning' | 'danger'; text: string } | null;
 
 const NOTICE_TONE = { ok: 'bg-success', warning: 'bg-warning', danger: 'bg-danger' } as const;
 
-function PosScreen({ products: initialProducts, initialDraft }: { products: Product[]; initialDraft: DraftOrder | null }) {
+function PosScreen({
+  products: initialProducts,
+  initialDraft,
+  business,
+  onUnpaired,
+}: {
+  products: Product[];
+  initialDraft: DraftOrder | null;
+  business: boolean;
+  onUnpaired: () => void;
+}) {
   const [products, setProducts] = useState(initialProducts);
   const catalog = useMemo(() => new Map(products.map((p) => [p.id, p])), [products]);
   const [cart, setCart] = useState<Cart>(() => cartFromDraft(initialDraft, catalog));
@@ -293,6 +315,7 @@ function PosScreen({ products: initialProducts, initialDraft }: { products: Prod
           onUnpaired={(message) => {
             setGatewayDialog(false);
             notify('ok', message);
+            if (business) onUnpaired(); // back to the setup wizard
           }}
         />
       )}
@@ -319,6 +342,7 @@ function PosScreen({ products: initialProducts, initialDraft }: { products: Prod
       )}
       {confirm && <ConfirmDialog request={confirm} onCancel={() => setConfirm(null)} />}
       {staff.layer}
+      {business && businessLocked(gateway) && <BusinessLock snapshot={gateway} />}
     </div>
   );
 }

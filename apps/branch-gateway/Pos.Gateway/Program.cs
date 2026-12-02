@@ -302,7 +302,16 @@ try
             return 0;
 
         case "run":
-            return await RunAsync(store, options, dataDir, loggerFactory, log);
+            // Phase 2.3: console or Windows service; an unconfigured gateway starts in setup mode (doc 21).
+            if (GatewayHosting.IsService && OperatingSystem.IsWindows())
+            {
+                GatewayHosting.HardenDataDirectory(dataDir, log);
+            }
+
+            return GatewayHosting.Run(ct => GatewayHosting.LoopAsync(store,
+                serveCt => RunAsync(store, options, dataDir, loggerFactory, log, serveCt),
+                setupCt => GatewaySetup.RunAsync(store, options, dataDir, loggerFactory, log, setupCt),
+                ct));
 
         default:
             Console.Error.WriteLine($"Commande inconnue : {command}");
@@ -325,7 +334,7 @@ finally
     instance?.Dispose();
 }
 
-static async Task<int> RunAsync(GatewayStore store, Cli options, string dataDir, ILoggerFactory loggerFactory, ILogger log)
+static async Task<int> RunAsync(GatewayStore store, Cli options, string dataDir, ILoggerFactory loggerFactory, ILogger log, CancellationToken ct)
 {
     var identity = store.GetIdentity()
         ?? throw new CliException("Passerelle non initialisée : exécutez d'abord « Pos.Gateway init --branch-id <guid> --branch-name <nom> ».");
@@ -338,7 +347,6 @@ static async Task<int> RunAsync(GatewayStore store, Cli options, string dataDir,
     builder.Configuration.Sources.Clear();
     builder.Logging.ClearProviders();
     builder.Services.AddSingleton(loggerFactory);
-    builder.Host.UseWindowsService(o => o.ServiceName = "PosSaaSGateway");
 
     builder.WebHost.ConfigureKestrel(k =>
     {
@@ -415,6 +423,10 @@ static async Task<int> RunAsync(GatewayStore store, Cli options, string dataDir,
     builder.Services.AddSingleton(orders);
     builder.Services.AddHostedService(_ => new PrintWorkerService(printWorker));
     builder.Services.AddHostedService(_ => new BackupWorker(store, loggerFactory.CreateLogger<BackupWorker>(), TimeProvider.System));
+    if (!options.Has("no-discovery"))
+    {
+        builder.Services.AddHostedService(_ => new DiscoveryResponder(store, listen.Port, loggerFactory.CreateLogger<DiscoveryResponder>()));
+    }
     var recovery = store.GetRecoveryState();
     if (!recovery.IsNormal)
     {
@@ -468,7 +480,9 @@ static async Task<int> RunAsync(GatewayStore store, Cli options, string dataDir,
     app.Lifetime.ApplicationStarted.Register(() => log.LogInformation(
         "Gateway listening on https://{ListenEndpoint} for branch {BranchName} ({BranchId}); certificate SHA-256 {Fingerprint}",
         listen, identity.BranchName, identity.BranchId, certificate.Fingerprint));
-    await app.RunAsync();
+    await app.StartAsync(ct);
+    await app.WaitForShutdownAsync(ct);
+    await app.DisposeAsync();
     log.LogInformation("Gateway stopped");
     return 0;
 }

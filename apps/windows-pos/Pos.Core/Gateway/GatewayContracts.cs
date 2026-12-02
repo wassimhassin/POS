@@ -71,7 +71,65 @@ public static class GatewayProtocol
 
     public static bool IsId(string? value) =>
         value is { Length: 36 } && Guid.TryParseExact(value, "D", out _);
+
+    // ------------------------------------------------------------------ Phase 2.3: installation and pairing
+
+    /// <summary>The gateway's HTTPS port (installer default) and its LAN discovery port (UDP).</summary>
+    public const int DefaultPort = 7443;
+    public const int DiscoveryPort = 7444;
+    public const string DiscoveryRequest = "POSSAAS-DISCOVER-1";
+
+    /// <summary>SHA-256 of a normalized one-time code (what the gateway stores; never the code itself).</summary>
+    public static string CodeHash(string code) =>
+        Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(NormalizeCode(code))));
+
+    /// <summary>
+    /// Pairing without typing the certificate fingerprint: before a till reveals its pairing code, the gateway proves it
+    /// knows it, bound to the certificate the till actually sees and to the till's fresh nonce. A machine in the middle
+    /// presents another certificate and does not know the code, so it cannot produce the proof; the code is only sent
+    /// afterwards, to the certificate thus verified (and pinned).
+    /// </summary>
+    public static string EnrollProof(string codeHash, string certificateSha256, string nonce) =>
+        Convert.ToHexString(HMACSHA256.HashData(Encoding.UTF8.GetBytes(codeHash), Encoding.UTF8.GetBytes($"pos-gateway-enroll-proof-v1\n{certificateSha256}\n{nonce}")));
 }
+
+/// <summary>A till's fresh nonce (32 random bytes, base64url).</summary>
+public sealed record EnrollProofRequest(string Nonce);
+
+/// <summary>One proof per active pairing code; the branch name is informative until the proof is verified.</summary>
+public sealed record EnrollProofResponse(IReadOnlyList<string> Proofs, string BranchName);
+
+/// <summary>Setup mode (unconfigured gateway, loopback only).</summary>
+public sealed record SetupStateResponse(string State, string Fingerprint, string Version);
+
+/// <summary><see cref="CloudPin"/>: SHA-256 of the cloud certificate (development clouds with a self-signed certificate).</summary>
+public sealed record SetupActivateRequest(string CloudUrl, string Code, string? CloudPin = null);
+
+public sealed record SetupActivateResponse(string OrganizationName, string BusinessName, string BranchId, string BranchName, string Fingerprint);
+
+/// <summary>A one-time pairing code for a new till of the branch, with the certificate the till will pin.</summary>
+public sealed record EnrollmentCodeRequest(string Name);
+
+public sealed record EnrollmentCodeResponse(string Code, string ExpiresAt, string TerminalName, string Fingerprint);
+
+/// <summary>Branch diagnostics for the tills (setup wizard, status screen).</summary>
+public sealed record BranchStatusResponse(
+    string BranchName,
+    string? BusinessName,
+    string? OrganizationName,
+    bool CloudLinked,
+    string? CloudLastSuccessAt,
+    string? CloudLastError,
+    long CloudPending,
+    string CatalogMode,
+    long? CatalogRevision,
+    int ActiveProducts,
+    long? StaffRevision,
+    int StaffMembers,
+    int ActiveTerminals);
+
+/// <summary>Reply to a LAN discovery probe (UDP).</summary>
+public sealed record DiscoveryReply(int V, string BranchName, int Port);
 
 public static class SharedOrderStatus
 {

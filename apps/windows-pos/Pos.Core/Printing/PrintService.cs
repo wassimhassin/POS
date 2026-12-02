@@ -37,6 +37,41 @@ public sealed class PrintService(
 
     public IReadOnlyList<PrintJob> ListJobs() => queue.ListRecent();
 
+    /// <summary>
+    /// Phase 2.3 (setup wizard): a short test page sent straight to a printer (not an order ticket, not queued).
+    /// "Sent" means the Windows spooler accepted it; whether paper came out is for the operator to check.
+    /// </summary>
+    public PrintAttemptResult PrintTest(string printerName, int paperWidthMm, string? destinationName)
+    {
+        if (string.IsNullOrWhiteSpace(printerName) || !printers.ListPrinters().Any(p => p.Name == printerName))
+        {
+            throw new PosValidationException("printer_not_found", "Imprimante introuvable sur ce poste.");
+        }
+
+        if (!TicketLayout.SupportedPaperWidths.Contains(paperWidthMm))
+        {
+            throw new PosValidationException("invalid_paper_width", "Largeur de papier non prise en charge (58 ou 80 mm).");
+        }
+
+        var columns = TicketLayout.Columns(paperWidthMm);
+        var now = TimeZoneInfo.ConvertTime(_time.GetUtcNow(), _timeZone).ToString("dd/MM/yyyy HH:mm", System.Globalization.CultureInfo.InvariantCulture);
+        IReadOnlyList<TicketLine> lines =
+        [
+            new("TEST", LineAlign.Center, Bold: true, Large: true),
+            new("Impression de test", LineAlign.Center, Bold: true),
+            new(new string('-', columns)),
+            new($"Imprimante : {printerName}"),
+            new($"Destination : {destinationName ?? "-"}"),
+            new($"Papier : {paperWidthMm} mm ({columns} colonnes)"),
+            new($"Date : {now}"),
+            new("Accents : é è à ç ô ù €"),
+            new(new string('-', columns)),
+            new("Si ce ticket est lisible,", LineAlign.Center),
+            new("l'imprimante est prête.", LineAlign.Center),
+        ];
+        return printers.PrintRaw(printerName, "Test d'impression", TicketRenderer.ToEscPos(lines));
+    }
+
     public EnqueueResult EnqueueReceipt(string orderId, bool confirmDuplicate)
     {
         var draft = LoadDraft(orderId);

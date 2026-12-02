@@ -1482,7 +1482,7 @@ namespace Pos.Cloud.Migrations
 
                     b.ToTable("staff_members", null, t =>
                         {
-                            t.HasCheckConstraint("ck_staff_members_permissions", "permissions <@ ARRAY['orders', 'orders.cancel', 'payments', 'refunds', 'discount', 'reports']::text[]");
+                            t.HasCheckConstraint("ck_staff_members_permissions", "permissions <@ ARRAY['orders', 'orders.cancel', 'payments', 'refunds', 'discount', 'reports', 'terminals']::text[]");
 
                             t.HasCheckConstraint("ck_staff_members_pin_verifier", "pin_verifier IS NULL OR pin_verifier ~ '^[0-9A-F]{64}$'");
 

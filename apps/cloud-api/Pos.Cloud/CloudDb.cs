@@ -381,7 +381,7 @@ public sealed class CloudDb(DbContextOptions<CloudDb> options) : IdentityUserCon
                 t.HasCheckConstraint("ck_staff_members_role", "role IN ('caissier', 'serveur', 'manager')");
                 t.HasCheckConstraint("ck_staff_members_pin_verifier", "pin_verifier IS NULL OR pin_verifier ~ '^[0-9A-F]{64}$'");
                 t.HasCheckConstraint("ck_staff_members_permissions",
-                    "permissions <@ ARRAY['orders', 'orders.cancel', 'payments', 'refunds', 'discount', 'reports']::text[]");
+                    "permissions <@ ARRAY['orders', 'orders.cancel', 'payments', 'refunds', 'discount', 'reports', 'terminals']::text[]");
             });
             e.HasKey(x => x.Id);
             e.HasAlternateKey(x => new { x.OrganizationId, x.BusinessId, x.Id });

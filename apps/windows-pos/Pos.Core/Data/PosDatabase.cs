@@ -155,6 +155,15 @@ public sealed class PosDatabase
             received_at  TEXT    NOT NULL
         );
         """,
+
+        // Phase 2.3: installation state of this till (setup wizard completed, role main/secondary).
+        """
+        CREATE TABLE app_settings (
+            key        TEXT NOT NULL PRIMARY KEY,
+            value      TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        );
+        """,
     ];
 
     /// <summary>For migration tests: the SQL of each schema version.</summary>

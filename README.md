@@ -438,3 +438,25 @@ See [docs/19-CLOUD-CATALOG-SYNC.md](docs/19-CLOUD-CATALOG-SYNC.md).
 - **E2E:** `node tests/e2e/staff-dashboard.mjs` (needs PostgreSQL binaries and Microsoft Edge).
 
 See [docs/20-STAFF-PIN-PERMISSIONS.md](docs/20-STAFF-PIN-PERMISSIONS.md).
+
+## Windows installer and first-run setup (Phase 2.3)
+
+- **Setup.exe:** `.\scripts\package.ps1` builds `release\PosSaaS-Setup-<version>-dev-unsigned.exe`. It contains the
+  self-contained POS and gateway and installs the WebView2 Runtime if it is missing. The gateway becomes the
+  `PosSaaSGateway` Windows service (virtual account, automatic start, restart on failure). Shortcuts and LAN-only
+  firewall rules are added.
+- **Data is preserved:** upgrades and uninstall keep `C:\ProgramData\PosSaaS` and `%LOCALAPPDATA%\PosSaaS`.
+- **First-run wizard** (approved design), in this order:
+  1. main or secondary till;
+  2. activation with a one-time owner code (Owner Dashboard › Établissements), or proof-verified pairing with the main
+     till;
+  3. establishment and till name;
+  4. printers and test ticket;
+  5. first catalog and staff synchronization;
+  6. staff PIN.
+- **Business mode:** an installed till refuses sales until it is set up, then requires a staff PIN.
+- **Signing:** development builds are unsigned and labelled as such. `-Production` requires an Authenticode
+  certificate (`-CertificateThumbprint` or `-PfxPath`).
+- **E2E:** `node tests/e2e/installation-wizard.mjs`.
+
+See [docs/21-WINDOWS-INSTALLER.md](docs/21-WINDOWS-INSTALLER.md), which includes the manual testing guide.

@@ -341,6 +341,12 @@ public sealed partial class GatewayStore
         ALTER TABLE shared_orders ADD COLUMN cancel_approved_by_name TEXT NULL;
         ALTER TABLE operations ADD COLUMN operator_id TEXT NULL;
         """,
+
+        // 7 — Phase 2.3: a gateway activated from the setup wizard (new installation, no local history to keep) adopts the
+        // first cloud catalog it receives without an operator command.
+        """
+        ALTER TABLE catalog_state ADD COLUMN auto_adopt INTEGER NOT NULL DEFAULT 0 CHECK (auto_adopt IN (0, 1));
+        """,
     ];
 
     private const string CodeAlphabet = "ABCDEFGHJKMNPQRSTVWXYZ23456789"; // no I/L/O/U/0/1 look-alikes
@@ -469,6 +475,28 @@ public sealed partial class GatewayStore
         insert.ExecuteNonQuery();
         _logger.LogInformation("Enrollment code created for terminal {TerminalName}, expires {ExpiresAt}", terminalName, expiresAt);
         return (string.Join('-', code.Chunk(5).Select(c => new string(c))), expiresAt);
+    }
+
+    /// <summary>Phase 2.3: hashes of the pairing codes still usable (for the pairing proof).</summary>
+    public IReadOnlyList<string> ActiveEnrollmentCodeHashes()
+    {
+        using var connection = Database.OpenConnection();
+        using var query = Command(connection, null, "SELECT code_hash FROM enrollment_codes WHERE used_at IS NULL AND expires_at > $now ORDER BY created_at;");
+        query.Parameters.AddWithValue("$now", Now());
+        using var reader = query.ExecuteReader();
+        var hashes = new List<string>();
+        while (reader.Read())
+        {
+            hashes.Add(reader.GetString(0));
+        }
+
+        return hashes;
+    }
+
+    public int ActiveTerminalCount()
+    {
+        using var connection = Database.OpenConnection();
+        return Convert.ToInt32(Scalar(connection, null, "SELECT COUNT(*) FROM terminals WHERE status = 'active';"), CultureInfo.InvariantCulture);
     }
 
     /// <summary>How long the terminal that consumed a pairing code may repeat its enrollment (reply lost).</summary>

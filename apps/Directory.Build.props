@@ -5,6 +5,8 @@
     <LangVersion>latest</LangVersion>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <AnalysisLevel>latest-recommended</AnalysisLevel>
+    <!-- Phase 2.3: product version (scripts/package.ps1 overrides it; development builds carry a "-dev" suffix). -->
+    <Version>0.3.0</Version>
     <!-- Prototype: XML docs on public APIs are not required. -->
     <NoWarn>$(NoWarn);CA1848;CA1873;CA1716;CA1515</NoWarn>
   </PropertyGroup>

@@ -114,7 +114,7 @@ export interface SharedOrder {
 }
 
 /** Phase 2.2C: operational permissions checked by the gateway. */
-export type StaffPermission = 'orders' | 'orders.cancel' | 'payments' | 'refunds' | 'discount' | 'reports';
+export type StaffPermission = 'orders' | 'orders.cancel' | 'payments' | 'refunds' | 'discount' | 'reports' | 'terminals';
 
 export interface OperatorInfo {
   id: string;
@@ -128,6 +128,75 @@ export interface OperatorState {
   required: boolean;
   pinLength: number;
   current: OperatorInfo | null;
+  /** Phase 2.3: the gateway reported its staff since the POS started (false: offline since start). */
+  known: boolean;
+}
+
+// --- Phase 2.3: setup wizard (doc 21) ---
+
+export interface SetupState {
+  mode: 'business' | 'development';
+  completed: boolean;
+  role: 'main' | 'secondary' | null;
+  paired: boolean;
+  branchName: string | null;
+  terminalName: string | null;
+  defaultCloudUrl: string | null;
+  version: string;
+}
+
+export interface LocalGatewayState {
+  state: 'absent' | 'setup' | 'ready';
+  fingerprint: string | null;
+  version: string | null;
+}
+
+export interface ActivationResult {
+  organizationName: string;
+  businessName: string;
+  branchId: string;
+  branchName: string;
+  fingerprint: string;
+}
+
+export interface PairResult {
+  branchName: string;
+  terminalName: string;
+  role: 'main' | 'secondary';
+}
+
+export interface DiscoveredGateway {
+  url: string;
+  address: string;
+  branchName: string;
+}
+
+export interface BranchStatus {
+  branchName: string;
+  businessName: string | null;
+  organizationName: string | null;
+  cloudLinked: boolean;
+  cloudLastSuccessAt: string | null;
+  cloudLastError: string | null;
+  cloudPending: number;
+  catalogMode: 'local' | 'cloud';
+  catalogRevision: number | null;
+  activeProducts: number;
+  staffRevision: number | null;
+  staffMembers: number;
+  activeTerminals: number;
+}
+
+export interface EnrollmentCode {
+  code: string;
+  expiresAt: string;
+  terminalName: string;
+  fingerprint: string;
+}
+
+export interface PrintTestResult {
+  outcome: 'sent' | 'notsent' | 'uncertain';
+  error: string | null;
 }
 
 export interface ApprovalResult {
@@ -243,6 +312,17 @@ export interface BridgeCommands {
   'operator.login': { request: { pin: string }; response: GatewaySnapshot };
   'operator.lock': { request: { reason: 'lock' | 'logout' }; response: GatewaySnapshot };
   'operator.authorize': { request: { pin: string; action: StaffPermission; orderId: string | null }; response: ApprovalResult };
+  // Phase 2.3 (doc 21)
+  'setup.state': { request: Record<string, never>; response: SetupState };
+  'setup.complete': { request: Record<string, never>; response: SetupState };
+  'setup.localGateway': { request: Record<string, never>; response: LocalGatewayState };
+  'setup.discover': { request: Record<string, never>; response: DiscoveredGateway[] };
+  'setup.main.activate': { request: { cloudUrl: string; code: string; cloudPin: string | null }; response: ActivationResult };
+  'setup.main.register': { request: { name: string }; response: PairResult };
+  'setup.secondary.pair': { request: { url: string; code: string }; response: PairResult };
+  'gateway.branchStatus': { request: Record<string, never>; response: BranchStatus };
+  'terminal.enrollCode': { request: { name: string }; response: EnrollmentCode };
+  'print.test': { request: { printerName: string; paperWidthMm: PaperWidthMm; destinationName: string | null }; response: PrintTestResult };
 }
 
 export type BridgeCommand = keyof BridgeCommands;

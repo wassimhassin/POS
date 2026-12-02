@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Phase 2.3 (doc 21): Setup.exe. Installs the Microsoft Edge WebView2 Runtime when it is missing (evergreen bootstrapper,
+  needs Internet; Windows 11 already includes it), then the PosSaaS MSI. "Lancer" starts the POS as the signed-in user
+  (not elevated): the till's keys are protected for that Windows user.
+  Optional: Setup.exe CLOUDURL=https://… pre-fills the cloud address of the setup wizard (no secret).
+-->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
+     xmlns:bal="http://wixtoolset.org/schemas/v4/wxs/bal"
+     xmlns:util="http://wixtoolset.org/schemas/v4/wxs/util">
+
+  <Bundle Name="$(var.ProductName)"
+          Manufacturer="PosSaaS"
+          Version="$(var.ProductVersion)"
+          UpgradeCode="3e9c7b21-4d5a-4f86-b1e0-8a2f6c4d9e57"
+          IconSourceFile="$(var.AssetsDir)\PosSaaS.ico"
+          Compressed="yes">
+
+    <BootstrapperApplication>
+      <bal:WixStandardBootstrapperApplication Theme="hyperlinkLicense"
+                                              LicenseUrl=""
+                                              ShowVersion="yes"
+                                              SuppressOptionsUI="yes"
+                                              SuppressRepair="yes"
+                                              LaunchTarget="[ProgramFiles64Folder]PosSaaS\Caisse\Pos.Desktop.exe"
+                                              LaunchWorkingFolder="[ProgramFiles64Folder]PosSaaS\Caisse" />
+    </BootstrapperApplication>
+
+    <Variable Name="CLOUDURL" Type="string" Value="" bal:Overridable="yes" />
+
+    <!-- WebView2 Runtime present for the machine (or for this user)? -->
+    <util:RegistrySearch Id="WebView2Machine" Root="HKLM" Key="SOFTWARE\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}"
+                         Value="pv" Variable="WebView2MachineVersion" Bitness="always32" />
+    <util:RegistrySearch Id="WebView2User" Root="HKCU" Key="Software\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}"
+                         Value="pv" Variable="WebView2UserVersion" />
+
+    <Chain>
+      <ExePackage Id="WebView2Runtime"
+                  DisplayName="Microsoft Edge WebView2 Runtime"
+                  SourceFile="$(var.WebView2Bootstrapper)"
+                  Permanent="yes"
+                  Vital="yes"
+                  PerMachine="yes"
+                  InstallArguments="/silent /install"
+                  DetectCondition="(WebView2MachineVersion AND WebView2MachineVersion &lt;&gt; &quot;0.0.0.0&quot;) OR (WebView2UserVersion AND WebView2UserVersion &lt;&gt; &quot;0.0.0.0&quot;)" />
+      <MsiPackage Id="PosSaaS" SourceFile="$(var.MsiPath)" Vital="yes">
+        <MsiProperty Name="CLOUDURL" Value="[CLOUDURL]" Condition="CLOUDURL" />
+      </MsiPackage>
+    </Chain>
+  </Bundle>
+</Wix>

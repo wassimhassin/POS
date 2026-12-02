@@ -18,12 +18,16 @@ public sealed partial class GatewayProcess : IAsyncDisposable
     private Process? _process;
     private readonly Dictionary<string, string> _environment = new(StringComparer.Ordinal);
 
-    public GatewayProcess()
+    /// <param name="initialize">false: a fresh installation (no branch identity) that starts in setup mode (Phase 2.3).</param>
+    public GatewayProcess(bool initialize = true)
     {
         DataDir = Directory.CreateTempSubdirectory("pos-gw-test-").FullName;
         Port = FreePort();
         BranchId = Guid.NewGuid().ToString("D");
-        Run("init", "--branch-id", BranchId, "--branch-name", BranchName);
+        if (initialize)
+        {
+            Run("init", "--branch-id", BranchId, "--branch-name", BranchName);
+        }
     }
 
     public string DataDir { get; }
@@ -94,7 +98,8 @@ public sealed partial class GatewayProcess : IAsyncDisposable
             RedirectStandardError = true,
             CreateNoWindow = true,
         };
-        foreach (var arg in new[] { "run", "--data-dir", DataDir, "--listen", $"https://127.0.0.1:{Port}" }.Concat(RunArguments))
+        // LAN discovery (UDP, one fixed port) is off: parallel test gateways would compete for it.
+        foreach (var arg in new[] { "run", "--data-dir", DataDir, "--listen", $"https://127.0.0.1:{Port}", "--no-discovery" }.Concat(RunArguments))
         {
             info.ArgumentList.Add(arg);
         }

@@ -35,14 +35,17 @@ public static class StaffPermissions
     public const string Discount = "discount";
     public const string Reports = "reports";
 
-    public static readonly IReadOnlyList<string> All = [Orders, OrdersCancel, Payments, Refunds, Discount, Reports];
+    /// <summary>Phase 2.3: add tills to the branch (one-time pairing codes issued from a paired till).</summary>
+    public const string Terminals = "terminals";
+
+    public static readonly IReadOnlyList<string> All = [Orders, OrdersCancel, Payments, Refunds, Discount, Reports, Terminals];
 
     /// <summary>Default permissions of a role (the design's RDEF); each member's set can then be adjusted.</summary>
     public static IReadOnlyList<string> Defaults(string role) => role switch
     {
         StaffRoles.Caissier => [Orders, Payments],
         StaffRoles.Serveur => [Orders],
-        StaffRoles.Manager => [Orders, OrdersCancel, Payments, Refunds, Discount, Reports],
+        StaffRoles.Manager => [Orders, OrdersCancel, Payments, Refunds, Discount, Reports, Terminals],
         _ => [],
     };
 

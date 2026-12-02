@@ -201,9 +201,17 @@ public sealed partial class GatewayRegistration(CloudDb db, TimeProvider time, I
 
     public async Task<RegisterGatewayResponse> RegisterAsync(RegisterGatewayRequest request, CancellationToken ct)
     {
-        if (SyncProtocol.NormalizeCode(request.Code).Length != CodeLength || !Guid.TryParseExact(request.BranchId, "D", out var branchId))
+        // Phase 2.3: a gateway being activated from the installer's setup wizard does not know its branch yet; it sends an
+        // empty branchId (signed as such) and takes the branch the code was issued for from the response.
+        Guid? declaredBranch = null;
+        if (SyncProtocol.NormalizeCode(request.Code).Length != CodeLength)
         {
             throw Invalid();
+        }
+
+        if (request.BranchId.Length > 0)
+        {
+            declaredBranch = Guid.TryParseExact(request.BranchId, "D", out var parsed) ? parsed : throw Invalid();
         }
 
         byte[] publicKey;
@@ -230,6 +238,7 @@ public sealed partial class GatewayRegistration(CloudDb db, TimeProvider time, I
         await using var tx = await db.BeginTenantAsync(organizationId, ct);
         var code = await db.ProvisioningCodes.FromSql($"SELECT * FROM provisioning_codes WHERE code_hash = {hash} FOR UPDATE").SingleOrDefaultAsync(ct);
         var fingerprint = SyncProtocol.Sha256Hex(publicKey);
+        var branchId = declaredBranch ?? code?.BranchId ?? Guid.Empty;
         if (code is { UsedAt: { } usedAt, UsedByGatewayId: { } usedBy })
         {
             // Idempotent retry: only the very key that consumed the code (possession just proven above), for the same

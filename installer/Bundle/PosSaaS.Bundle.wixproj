@@ -1,0 +1,13 @@
+<Project Sdk="WixToolset.Sdk/5.0.2">
+  <!-- Phase 2.3: Setup.exe (Burn bundle). Built by scripts/package.ps1 after the MSI. -->
+  <PropertyGroup>
+    <OutputType>Bundle</OutputType>
+    <OutputName>PosSaaS-Installer</OutputName>
+    <Platform>x64</Platform>
+    <DefineConstants>ProductName=$(ProductName);ProductVersion=$(ProductVersion);DisplayVersion=$(DisplayVersion);MsiPath=$(MsiPath);WebView2Bootstrapper=$(WebView2Bootstrapper);AssetsDir=$(MSBuildThisFileDirectory)..\assets</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="WixToolset.Util.wixext" Version="5.0.2" />
+    <PackageReference Include="WixToolset.Bal.wixext" Version="5.0.2" />
+  </ItemGroup>
+</Project>

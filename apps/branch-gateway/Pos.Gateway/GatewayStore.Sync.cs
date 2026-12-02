@@ -207,7 +207,9 @@ public sealed partial class GatewayStore
         using var connection = Database.OpenConnection();
         using var upsert = Command(connection, null, """
             INSERT INTO cloud_link (id, cloud_url, cloud_pin, pending_code, requested_at) VALUES (1, $url, $pin, $code, $now)
-            ON CONFLICT (id) DO UPDATE SET cloud_url = $url, cloud_pin = $pin, pending_code = $code, pending_private_key = NULL, requested_at = $now;
+            ON CONFLICT (id) DO UPDATE SET cloud_url = $url, cloud_pin = $pin, pending_code = $code, requested_at = $now,
+                -- same code again (reply lost): keep the key, so the cloud's idempotent replay matches
+                pending_private_key = CASE WHEN pending_code = $code AND cloud_url = $url THEN pending_private_key ELSE NULL END;
             UPDATE sync_state SET last_error = NULL, consecutive_failures = 0 WHERE id = 1;
             """);
         upsert.Parameters.AddWithValue("$url", uri.GetLeftPart(UriPartial.Authority) + "/");

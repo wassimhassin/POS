@@ -12,6 +12,7 @@ using Pos.Core.Hosting;
 using Pos.Core.Logging;
 using Pos.Core.Orders;
 using Pos.Core.Printing;
+using Pos.Core.Setup;
 
 namespace Pos.Desktop;
 
@@ -69,12 +70,18 @@ public partial class App : Application
             _log.LogInformation("Terminal identity {TerminalId}", terminal.TerminalId);
             _gatewayTask = Task.Run(() => _gateway.RunAsync(_shutdown.Token));
 
+            // Phase 2.3: installation mode (business = Setup.exe) and the setup wizard's host side.
+            var installation = PosInstallation.Resolve();
+            _log.LogInformation("Installation mode {PosMode}", installation.Mode);
+            var setup = new SetupService(database, _gateway, installation, _loggerFactory.CreateLogger<SetupService>());
+
             var dispatcher = new BridgeDispatcher(
                 new ProductRepository(database),
                 drafts,
                 printing,
                 _loggerFactory,
-                _gateway);
+                _gateway,
+                setup);
 
             var window = new MainWindow(paths, dispatcher, UiLocation.Resolve(e.Args), _loggerFactory.CreateLogger<MainWindow>());
             var gateway = _gateway;

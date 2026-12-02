@@ -19,26 +19,45 @@ public sealed class CloudClient(GatewayStore store, TimeSpan timeout) : IDisposa
     private ECDsa? _key;
     private string? _keyFor;
 
-    /// <summary>Registers with the pending one-time code (proof of key possession) and stores the credential.</summary>
-    public async Task RegisterAsync(CloudLink link, CancellationToken ct)
+    /// <summary>
+    /// Registers with the pending one-time code (proof of key possession) and stores the credential. A gateway without an
+    /// identity yet (Phase 2.3 setup wizard) sends no branch and takes the one the code was issued for.
+    /// </summary>
+    public async Task<RegisterGatewayResponse> RegisterAsync(CloudLink link, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(link);
-        var identity = store.GetIdentity() ?? throw new SyncFailureException("Passerelle non initialisée.");
+        var identity = store.GetIdentity();
+        var declaredBranch = identity?.BranchId ?? "";
         using var key = store.PendingCloudKey(link); // same key on every retry of this code
         var publicKey = key.ExportSubjectPublicKeyInfo();
-        var signature = key.SignData(SyncProtocol.RegisterPayload(link.PendingCode!, identity.BranchId, publicKey), HashAlgorithmName.SHA256);
-        var request = new RegisterGatewayRequest(link.PendingCode!, identity.BranchId, Convert.ToBase64String(publicKey), Convert.ToBase64String(signature));
+        var signature = key.SignData(SyncProtocol.RegisterPayload(link.PendingCode!, declaredBranch, publicKey), HashAlgorithmName.SHA256);
+        var request = new RegisterGatewayRequest(link.PendingCode!, declaredBranch, Convert.ToBase64String(publicKey), Convert.ToBase64String(signature));
 
         using var response = await Http(link).PostAsJsonAsync("v1/gateways/register", request, SyncProtocol.Json, ct);
         if (!response.IsSuccessStatusCode)
         {
-            throw new SyncFailureException($"Enregistrement auprès du cloud refusé ({(int)response.StatusCode} {await ReadErrorAsync(response, ct)}). " +
-                "Générez un nouveau code avec « Pos.Cloud gateway-code » puis « Pos.Gateway cloud-link ».");
+            CloudError? refusal = null;
+            try
+            {
+                refusal = await response.Content.ReadFromJsonAsync<CloudError>(SyncProtocol.Json, ct);
+            }
+            catch (JsonException)
+            {
+                // unreadable: reported with the status code only
+            }
+
+            throw new SyncFailureException($"Enregistrement auprès du cloud refusé ({(int)response.StatusCode} {refusal?.Code}: {refusal?.Message}). " +
+                "Générez un nouveau code d'activation (tableau de bord, ou « Pos.Cloud gateway-code ») puis réessayez.")
+            { RefusalCode = refusal?.Code ?? $"http_{(int)response.StatusCode}" };
         }
 
         var registration = await response.Content.ReadFromJsonAsync<RegisterGatewayResponse>(SyncProtocol.Json, ct)
             ?? throw new SyncFailureException("Réponse d'enregistrement vide.");
-        if (registration.BranchId != identity.BranchId)
+        if (identity is null)
+        {
+            store.InitIdentity(registration.BranchId, registration.BranchName);
+        }
+        else if (registration.BranchId != identity.BranchId)
         {
             throw new SyncFailureException($"Le cloud a associé cette passerelle à la succursale {registration.BranchId}, attendu {identity.BranchId}.");
         }
@@ -52,6 +71,8 @@ public sealed class CloudClient(GatewayStore store, TimeSpan timeout) : IDisposa
         {
             CryptographicOperations.ZeroMemory(pkcs8);
         }
+
+        return registration;
     }
 
     public async Task<HttpResponseMessage> SendSignedAsync(CloudLink link, HttpMethod method, string pathAndQuery, byte[]? body, CancellationToken ct)

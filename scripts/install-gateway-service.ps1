@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-  Installs the branch gateway as a Windows Service on the designated gateway PC (prototype).
+  Installs the branch gateway as a Windows Service on the designated gateway PC (prototype; superseded by Setup.exe, doc 21).
 .DESCRIPTION
   - Publishes Pos.Gateway (Release) to -InstallDir.
   - Creates the data folder with an ACL limited to SYSTEM, Administrators and the service's virtual account.

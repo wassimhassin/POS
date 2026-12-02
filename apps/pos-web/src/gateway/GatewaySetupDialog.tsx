@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { call } from '../bridge/bridge';
-import type { GatewayStatus } from '../bridge/contracts';
+import type { EnrollmentCode, GatewayStatus } from '../bridge/contracts';
+import { formatCode } from '../setup/setup';
 import { presentStatus } from './shared';
 
 interface Props {
@@ -27,6 +28,21 @@ export function GatewaySetupDialog({ status, onClose, onEnrolled, onUnpaired }: 
   const [confirmUnpair, setConfirmUnpair] = useState(false);
   const [discardPending, setDiscardPending] = useState(false);
   const pending = status?.pendingOperations ?? 0;
+  const [newName, setNewName] = useState('Caisse 2');
+  const [issued, setIssued] = useState<EnrollmentCode | null>(null);
+
+  // Phase 2.3: one-time pairing code for a new till of the branch (entered in that till's setup wizard).
+  const addTerminal = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      setIssued(await call('terminal.enrollCode', { name: newName.trim() }));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
+    }
+  };
 
   // Replacement or reassignment of this till: forget the pairing AND this till's identity (a new one is created at
   // the next pairing). The administrator revokes the old identity on the gateway (« replace-terminal »).
@@ -107,6 +123,33 @@ export function GatewaySetupDialog({ status, onClose, onEnrolled, onUnpaired }: 
               {busy ? 'Appairage…' : 'Appairer ce poste'}
             </button>
           </form>
+        )}
+
+        {paired && status?.state === 'connected' && (
+          <div className="mt-5 flex flex-col gap-3 rounded-xl border border-line p-4" data-testid="gw-add-terminal">
+            <span className="text-sm font-semibold">Ajouter une caisse</span>
+            {issued ? (
+              <div className="flex flex-col gap-1">
+                <span className="text-sm text-ink-muted">Code d'appairage pour « {issued.terminalName} » (usage unique, expire à {new Date(issued.expiresAt).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}) :</span>
+                <span className="font-mono text-2xl font-bold tracking-wider select-text" data-testid="gw-new-code">
+                  {formatCode(issued.code)}
+                </span>
+                <span className="text-sm text-ink-muted">Saisissez-le dans l'assistant d'installation de la nouvelle caisse (Caisse secondaire).</span>
+              </div>
+            ) : (
+              <div className="flex gap-2">
+                <input className={input} value={newName} onChange={(e) => setNewName(e.target.value)} maxLength={40} aria-label="Nom de la nouvelle caisse" data-testid="gw-new-name" />
+                <button type="button" disabled={busy} onClick={() => void addTerminal()} className="mt-1 h-12 shrink-0 rounded-xl bg-brand px-4 font-semibold text-white disabled:opacity-50" data-testid="gw-new-code-issue">
+                  Générer un code
+                </button>
+              </div>
+            )}
+            {error && !confirmUnpair && (
+              <p className="text-sm font-semibold text-danger" role="alert">
+                {error}
+              </p>
+            )}
+          </div>
         )}
 
         {paired && (

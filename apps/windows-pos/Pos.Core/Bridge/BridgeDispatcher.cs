@@ -7,6 +7,7 @@ using Pos.Core.Catalog;
 using Pos.Core.Gateway;
 using Pos.Core.Orders;
 using Pos.Core.Printing;
+using Pos.Core.Setup;
 
 namespace Pos.Core.Bridge;
 
@@ -38,9 +39,25 @@ public sealed partial class BridgeDispatcher
     private readonly ILogger _logger;
     private readonly ILogger _uiLogger;
 
-    /// <param name="gateway">Phase 1.3 LAN gateway client; null when the shared-order feature is not wired (unit tests).</param>
-    public BridgeDispatcher(ProductRepository products, DraftOrderRepository drafts, PrintService printing, ILoggerFactory loggerFactory, GatewayClient? gateway = null)
+    /// <summary>
+    /// Phase 2.3: commands that sell or change what is sold. In business mode they need a set-up, paired till with a
+    /// signed-in operator (see <see cref="SetupService.SalesBlockReason"/>), checked here on the host: the UI cannot skip it.
+    /// </summary>
+    public static readonly IReadOnlySet<string> SalesCommands = new HashSet<string>(StringComparer.Ordinal)
     {
+        "draft.save", "draft.clear", "print.receipt", "print.tickets", "print.jobs.reprint", "print.jobs.retry", "routing.update",
+        "print.destinations.update", "gateway.unpair", "shared.create", "shared.addItem", "shared.setQuantity", "shared.submit",
+        "shared.cancel", "terminal.enrollCode",
+    };
+
+    private readonly SetupService? _setup;
+
+    /// <param name="gateway">Phase 1.3 LAN gateway client; null when the shared-order feature is not wired (unit tests).</param>
+    /// <param name="setup">Phase 2.3 setup wizard and business-mode gate; null in unit tests and development wiring.</param>
+    public BridgeDispatcher(ProductRepository products, DraftOrderRepository drafts, PrintService printing, ILoggerFactory loggerFactory, GatewayClient? gateway = null,
+        SetupService? setup = null)
+    {
+        _setup = setup;
         ArgumentNullException.ThrowIfNull(products);
         ArgumentNullException.ThrowIfNull(drafts);
         ArgumentNullException.ThrowIfNull(printing);
@@ -144,6 +161,25 @@ public sealed partial class BridgeDispatcher
                 Gateway().Unpair(req.DiscardPending);
                 return Gateway().Snapshot();
             },
+
+            // --- Phase 2.3: setup wizard (doc 21) ---
+            ["setup.state"] = p =>
+            {
+                Read<EmptyPayload>(p);
+                return Setup().State();
+            },
+            ["setup.complete"] = p =>
+            {
+                Read<EmptyPayload>(p);
+                Setup().Complete();
+                return Setup().State();
+            },
+            ["print.test"] = p =>
+            {
+                var req = Read<PrintTestPayload>(p);
+                var result = printing.PrintTest(req.PrinterName, req.PaperWidthMm, req.DestinationName);
+                return new { outcome = result.Outcome.ToString().ToLowerInvariant(), error = result.Error };
+            },
         };
 
         // Network-bound commands. Operation IDs come from the UI (one per operator action), so a retried
@@ -201,8 +237,47 @@ public sealed partial class BridgeDispatcher
             },
         };
 
+        _asyncHandlers["setup.localGateway"] = async p =>
+        {
+            Read<EmptyPayload>(p);
+            return await Setup().LocalGatewayAsync().ConfigureAwait(false);
+        };
+        _asyncHandlers["setup.discover"] = async p =>
+        {
+            Read<EmptyPayload>(p);
+            return await Setup().DiscoverAsync().ConfigureAwait(false);
+        };
+        _asyncHandlers["setup.main.activate"] = async p =>
+        {
+            var req = Read<ActivatePayload>(p);
+            return await Setup().ActivateLocalGatewayAsync(req.CloudUrl, req.Code, req.CloudPin).ConfigureAwait(false);
+        };
+        _asyncHandlers["setup.main.register"] = async p =>
+        {
+            var req = Read<NamePayload>(p);
+            return await Setup().RegisterMainAsync(req.Name).ConfigureAwait(false);
+        };
+        _asyncHandlers["setup.secondary.pair"] = async p =>
+        {
+            var req = Read<SecondaryPairPayload>(p);
+            return await Setup().PairSecondaryAsync(req.Url, req.Code).ConfigureAwait(false);
+        };
+        _asyncHandlers["gateway.branchStatus"] = async p =>
+        {
+            Read<EmptyPayload>(p);
+            return await Gateway().BranchStatusAsync().ConfigureAwait(false);
+        };
+        _asyncHandlers["terminal.enrollCode"] = async p =>
+        {
+            var req = Read<NamePayload>(p);
+            return await Gateway().IssueEnrollmentCodeAsync(req.Name).ConfigureAwait(false);
+        };
+
         GatewayClient Gateway() =>
             gateway ?? throw new BridgeException("gateway_not_configured", "Les commandes partagées ne sont pas disponibles sur ce poste.");
+
+        SetupService Setup() =>
+            _setup ?? throw new BridgeException("setup_unavailable", "L'assistant d'installation n'est pas disponible sur ce poste.");
     }
 
     public IReadOnlyCollection<string> Commands => [.. _handlers.Keys, .. _asyncHandlers.Keys];
@@ -266,6 +341,11 @@ public sealed partial class BridgeDispatcher
             if (!root.TryGetProperty("payload", out var payload) || payload.ValueKind != JsonValueKind.Object)
             {
                 throw new BridgeException("bad_request", "Message invalide.");
+            }
+
+            if (SalesCommands.Contains(type) && _setup?.SalesBlockReason(setupStep: type == "print.destinations.update") is { } blocked)
+            {
+                throw new BridgeException("terminal_locked", blocked);
             }
 
             var result = handler is not null ? handler(payload) : await asyncHandler!(payload).ConfigureAwait(false);
@@ -395,6 +475,14 @@ public sealed partial class BridgeDispatcher
     private sealed record OperatorLockPayload(string Reason);
 
     private sealed record AuthorizePayload(string Pin, string Action, string? OrderId);
+
+    private sealed record PrintTestPayload(string PrinterName, int PaperWidthMm, string? DestinationName);
+
+    private sealed record ActivatePayload(string CloudUrl, string Code, string? CloudPin);
+
+    private sealed record NamePayload(string Name);
+
+    private sealed record SecondaryPairPayload(string Url, string Code);
 }
 
 public sealed class BridgeException : Exception

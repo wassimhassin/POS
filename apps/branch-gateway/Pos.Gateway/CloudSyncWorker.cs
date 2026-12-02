@@ -23,6 +23,9 @@ internal sealed class SyncFailureException : Exception
     public SyncFailureException(string message, Exception innerException) : base(message, innerException) { }
 
     public long? BlockedSequence { get; }
+
+    /// <summary>The cloud's error code when it refused a registration (invalid_code, gateway_already_active, …).</summary>
+    public string? RefusalCode { get; init; }
 }
 
 /// <summary>
