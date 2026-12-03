@@ -26,3 +26,6 @@ logs/
 # Phase 2.3: installer build output (scripts/package.ps1)
 artifacts/
 release/
+
+Premium Café POS Interface/
+Premium POS Owner Dashboard/
