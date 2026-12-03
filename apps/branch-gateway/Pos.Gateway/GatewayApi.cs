@@ -155,6 +155,53 @@ public static class GatewayApi
             cash.Count(CashCaller(http, ops, StaffPermissions.Payments), sessionId, request));
         branch.MapPost("/cash-sessions/{sessionId}/close", (string sessionId, CloseCashSessionRequest request, HttpContext http, OperatorAuth ops, CashSessionService cash) =>
             CashApproved(http, ops, sessionId, request.ApprovalToken, (caller, approve) => cash.Close(caller, sessionId, request, approve)));
+        branch.MapPost("/cash-sessions/{sessionId}/report-prints", (string sessionId, CashReportPrintRequest request, HttpContext http, OperatorAuth ops, CashSessionService cash) =>
+            cash.RecordReportPrint(CashCaller(http, ops, StaffPermissions.Orders), sessionId, request));
+        // Phase 2.4C (doc 24): tables, service and history. Order operations need the orders permission; the floor plan is
+        // readable by every signed-in operator and editable by a manager (reports) or with a manager's approval.
+        branch.MapGet("/orders/history", (string? q, string? status, string? mode, string? from, string? to, int? limit, int? before,
+            HttpContext http, OperatorAuth ops, OrderService orders) =>
+        {
+            Actor(http, ops);
+            return orders.History(q, status, mode, from, to, limit, before);
+        });
+        branch.MapPost("/orders/save", (SaveOrderRequest request, HttpContext http, OperatorAuth ops, OrderService orders, Broadcaster hub) =>
+            hub.Publish(orders.SaveOrder(Session(http), Actor(http, ops), request)));
+        branch.MapPost("/orders/{orderId}/transfer", (string orderId, TransferOrderRequest request, HttpContext http, OperatorAuth ops, OrderService orders, Broadcaster hub) =>
+            hub.Publish(orders.Transfer(Session(http), Actor(http, ops), orderId, request)));
+        branch.MapPost("/orders/{orderId}/merge", (string orderId, MergeOrderRequest request, HttpContext http, OperatorAuth ops, OrderService orders, Broadcaster hub) =>
+            hub.Publish(orders.Merge(Session(http), Actor(http, ops), orderId, request)));
+        branch.MapPost("/orders/{orderId}/bill", (string orderId, BillRequest request, HttpContext http, OperatorAuth ops, OrderService orders, Broadcaster hub) =>
+            hub.Publish(orders.RequestBill(Session(http), Actor(http, ops), orderId, request)));
+        branch.MapPost("/orders/{orderId}/discard", (string orderId, DiscardOrderRequest request, HttpContext http, OperatorAuth ops, OrderService orders, Broadcaster hub) =>
+            hub.Publish(orders.Discard(Session(http), Actor(http, ops), orderId, request)));
+        branch.MapGet("/floor", (FloorService floor) => floor.Get()); // like the order snapshot: the terminal session suffices
+        branch.MapPut("/floor", (SaveFloorRequest request, HttpContext http, OperatorAuth ops, FloorService floor, Broadcaster hub) =>
+        {
+            var session = Session(http);
+            var actor = Actor(http, ops);
+            var manager = actor is null || (ops.Current(http, session)?.Permissions.Contains(StaffPermissions.Reports, StringComparer.Ordinal) ?? false);
+            OperatorRef? approver = null;
+            if (!manager)
+            {
+                // Validated before the approval is consumed: a malformed plan never burns the manager's token.
+                FloorService.Validate(request.Spaces, request.Tables);
+                approver = ops.ConsumeApproval(request.ApprovalToken, session.TerminalId, StaffPermissions.Reports, null);
+            }
+
+            var (layout, replayed) = floor.Save(session, actor, request with { ApprovalToken = null });
+            if (approver is not null && !replayed)
+            {
+                ops.RecordApprovalUsed(session.TerminalId, approver, StaffPermissions.Reports, null);
+            }
+
+            if (!replayed)
+            {
+                hub.FloorChanged(layout.Revision);
+            }
+
+            return layout;
+        });
         branch.MapPost("/operations/{operationId}/resolve", (string operationId, HttpContext http, OrderService orders) =>
             orders.Resolve(Session(http), operationId));
 
@@ -311,6 +358,10 @@ public sealed class Broadcaster(IHubContext<OrdersHub> hub, GatewayStore store)
         {
             var group = OrdersHub.Group(store.GetIdentity()!.BranchId);
             _ = hub.Clients.Group(group).SendAsync(GatewayProtocol.OrderChangedMethod, new OrderChangedEvent(result.Position, result.Order));
+            foreach (var other in result.Related ?? [])
+            {
+                _ = hub.Clients.Group(group).SendAsync(GatewayProtocol.OrderChangedMethod, new OrderChangedEvent(result.Position, other)); // Phase 2.4C: merge
+            }
         }
 
         return result;
@@ -319,6 +370,10 @@ public sealed class Broadcaster(IHubContext<OrdersHub> hub, GatewayStore store)
     /// <summary>Phase 2.2B: a cloud catalog revision is in service; connected terminals reload the catalog.</summary>
     public void CatalogChanged(long revision) =>
         _ = hub.Clients.Group(OrdersHub.Group(store.GetIdentity()!.BranchId)).SendAsync(GatewayProtocol.CatalogChangedMethod, new CatalogChangedEvent(revision));
+
+    /// <summary>Phase 2.4C: the floor plan changed; terminals reload it.</summary>
+    public void FloorChanged(long revision) =>
+        _ = hub.Clients.Group(OrdersHub.Group(store.GetIdentity()!.BranchId)).SendAsync(GatewayProtocol.FloorChangedMethod, new FloorChangedEvent(revision));
 
     /// <summary>Phase 2.2C: the branch staff changed; terminals re-check their operator (a revoked one is signed out).</summary>
     public void StaffChanged(long revision) =>

@@ -475,7 +475,7 @@ See [docs/22-PAYMENTS-CHECKOUT.md](docs/22-PAYMENTS-CHECKOUT.md).
 
 ## Cash sessions (Phase 2.4B)
 
-- **Register:** the approved design's "Ouverture & Clôture de caisse" screen, opened from "Caisse" in the header. It
+- **Register:** the approved design's "Ouverture & Clôture de caisse" screen, opened from the main menu (Phase 2.4C). It
   covers the opening float, deposits and withdrawals (reason required), the blind count by denomination or total, the
   closing with its discrepancy reason, and the report and history.
 - **Rules:** one open session per till, and no payment outside a session. The expected cash is computed by the gateway
@@ -488,3 +488,20 @@ See [docs/22-PAYMENTS-CHECKOUT.md](docs/22-PAYMENTS-CHECKOUT.md).
 - **E2E:** `node tests/e2e/cash-session.mjs`.
 
 See [docs/23-CASH-SESSIONS.md](docs/23-CASH-SESSIONS.md).
+
+## Tables & Orders (Phase 2.4C)
+
+- **Approved POS screens:** the main menu, order view (product grid + ticket), "Tables & Salle" and "Commandes &
+  Historique" replace the prototype sales screen; the register (Clôture de caisse), checkout, PIN and print settings
+  open from them.
+- **Service:** dine-in on a table (covers), takeaway (customer name) and counter; rounds sent to preparation; bill
+  requested; transfer to a free table; merge of two tables; cancellation with a reason and manager PIN; history with
+  search and filters.
+- **Floor plan:** rooms and tables (round, square, rectangular) with capacity, drag and drop, resize and grid snapping;
+  versioned on the gateway and pushed live to every till.
+- **Reliability:** the gateway enforces one order per table, sent units, paid-order safety and permissions; the till
+  keeps its ticket through restarts and outages and rebases its edits on conflicts. Closing-report copies are counted
+  branch-wide (DUPLICATA on any till).
+- **E2E:** `node tests/e2e/tables-orders.mjs`.
+
+See [docs/24-TABLES-ORDERS.md](docs/24-TABLES-ORDERS.md).

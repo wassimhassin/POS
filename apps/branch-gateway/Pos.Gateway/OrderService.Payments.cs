@@ -412,6 +412,11 @@ public sealed partial class OrderService
 
     private static void RequirePayable(SharedOrder order)
     {
+        if (order.Status is SharedOrderStatus.Merged or SharedOrderStatus.Discarded)
+        {
+            throw Closed(order);
+        }
+
         if (order.Status == SharedOrderStatus.Cancelled)
         {
             throw new GatewayException(409, "order_cancelled", $"La commande n°{order.Number} a été annulée.", order);

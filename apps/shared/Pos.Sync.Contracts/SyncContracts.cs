@@ -18,6 +18,18 @@ namespace Pos.Sync;
 /// </summary>
 public static class SyncProtocol
 {
+    /// <summary>
+    /// Phase 2.4C: a stable GUID for a second event produced by one operation (a merge also records the merged order):
+    /// same operation id and type → same event id, so a retry or a recovery never creates it twice.
+    /// </summary>
+    public static string DerivedEventId(string operationId, string eventType)
+    {
+        var hash = SHA256.HashData(Encoding.UTF8.GetBytes($"{operationId}\n{eventType}"));
+        hash[6] = (byte)((hash[6] & 0x0F) | 0x50); // RFC 9562 name-based layout (version 5 bits, variant 10)
+        hash[8] = (byte)((hash[8] & 0x3F) | 0x80);
+        return new Guid(hash.AsSpan(0, 16), bigEndian: true).ToString("D");
+    }
+
     public const int SchemaVersion = 1;
     public const int MaxBatchEvents = 100;
     public const int MaxBodyBytes = 2 * 1024 * 1024;
@@ -96,9 +108,31 @@ public static class SyncEventTypes
     /// <summary>Phase 2.4B: the session closed with its counted amount, discrepancy and report (final).</summary>
     public const string CashSessionClosed = "cash_session_closed";
 
+    /// <summary>Phase 2.4C (doc 24): an order saved as a whole (service and lines), possibly sending a new round.</summary>
+    public const string SaveOrder = "save_order";
+
+    /// <summary>Phase 2.4C: an order moved to another (free) table.</summary>
+    public const string TransferOrder = "transfer_order";
+
+    /// <summary>Phase 2.4C: an order that received another order's lines and covers (the merge operation).</summary>
+    public const string MergeOrder = "merge_order";
+
+    /// <summary>Phase 2.4C: the order that was merged into another one (same operation; no operation of its own).</summary>
+    public const string OrderMerged = "order_merged";
+
+    /// <summary>Phase 2.4C: the bill was requested (or the request withdrawn).</summary>
+    public const string RequestBill = "request_bill";
+
+    /// <summary>Phase 2.4C: an order released before anything was sent or paid.</summary>
+    public const string DiscardOrder = "discard_order";
+
+    /// <summary>Phase 2.4C: the branch floor plan was saved (carries <see cref="SyncEvent.Floor"/>).</summary>
+    public const string FloorPublished = "floor_published";
+
     public static readonly IReadOnlySet<string> OrderEvents = new HashSet<string>(StringComparer.Ordinal)
     {
         CreateOrder, AddItem, SetQuantity, Submit, OrderImported, CancelOrder, RecordPayment, SetDiscount, Refund,
+        SaveOrder, TransferOrder, MergeOrder, OrderMerged, RequestBill, DiscardOrder,
     };
 
     /// <summary>Events carrying a <see cref="SyncEvent.CashSession"/> snapshot.</summary>
@@ -107,7 +141,7 @@ public static class SyncEventTypes
         CashSessionOpened, CashMovement, CashCount, CashSessionClosed,
     };
 
-    public static bool IsKnown(string type) => OrderEvents.Contains(type) || CashEvents.Contains(type) || type == CatalogPublished;
+    public static bool IsKnown(string type) => OrderEvents.Contains(type) || CashEvents.Contains(type) || type == CatalogPublished || type == FloorPublished;
 }
 
 public static class SyncOrderStatus
@@ -120,12 +154,20 @@ public static class SyncOrderStatus
 
     /// <summary>Phase 2.4A: settled by payments (closed; refunds may follow, then possibly a cancellation).</summary>
     public const string Paid = "paid";
+
+    /// <summary>Phase 2.4C: merged into another order (final).</summary>
+    public const string Merged = "merged";
+
+    /// <summary>Phase 2.4C: released before anything was sent or paid (final).</summary>
+    public const string Discarded = "discarded";
 }
 
 /// <summary>A branch staff member acting at a till (Phase 2.2C): id and display name at the time of the operation.</summary>
 public sealed record SyncOperator(string Id, string Name);
 
-public sealed record SyncOrderLine(string ProductId, string Name, long UnitPriceMinor, int Quantity, long LineTotalMinor, string? StationId);
+/// <summary><see cref="SentQuantity"/> (Phase 2.4C): units sent to preparation; null (omitted) when 0, so older events hash as before and older gateways stay accepted.</summary>
+public sealed record SyncOrderLine(string ProductId, string Name, long UnitPriceMinor, int Quantity, long LineTotalMinor, string? StationId,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? SentQuantity = null);
 
 /// <summary>
 /// Full state of an order after the operation (state transfer: the cloud never recomputes branch state). The Phase 2.2C
@@ -158,7 +200,32 @@ public sealed record SyncOrder(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<SyncPayment>? Payments = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<SyncRefund>? Refunds = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? PaidAt = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] long? SplitBaseMinor = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] long? SplitBaseMinor = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] SyncOrderService? Service = null); // Phase 2.4C
+
+/// <summary>
+/// Phase 2.4C (doc 24): how and where the order is served, and its table lifecycle. The table is recorded by id and by its
+/// number and room at the time (history keeps them even if the plan changes later).
+/// </summary>
+public sealed record SyncOrderService(
+    string Mode,
+    string? TableId,
+    int? TableNumber,
+    string? SpaceName,
+    int? Covers,
+    string? CustomerName,
+    string? BillRequestedAt,
+    string? MergedIntoId,
+    string? MergedAt,
+    string? DiscardedAt,
+    int Rounds);
+
+/// <summary>Phase 2.4C: the branch floor plan (rooms and tables) at a revision.</summary>
+public sealed record SyncFloor(long Revision, IReadOnlyList<SyncFloorSpace> Spaces, IReadOnlyList<SyncFloorTable> Tables);
+
+public sealed record SyncFloorSpace(string Id, string Name);
+
+public sealed record SyncFloorTable(string Id, int Number, string SpaceId, string Shape, int X, int Y, int W, int H, int Capacity);
 
 /// <summary>Phase 2.4A: the order discount. Pct: <see cref="Value"/> in thousandths of a percent; amount: minor units.</summary>
 public sealed record SyncDiscount(string Kind, long Value, long AmountMinor, string Reason, SyncOperator? Operator, SyncOperator? ApprovedBy, string At);
@@ -272,7 +339,8 @@ public sealed record SyncEvent(
     IReadOnlyList<string>? PrintStations,
     IReadOnlyList<SyncProduct>? Catalog,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] SyncOperator? Operator = null, // Phase 2.2C: who performed it
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] SyncCashSession? CashSession = null); // Phase 2.4B
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] SyncCashSession? CashSession = null, // Phase 2.4B
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] SyncFloor? Floor = null); // Phase 2.4C
 
 public sealed record SyncBatch(IReadOnlyList<SyncEvent> Events);
 

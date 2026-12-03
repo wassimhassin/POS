@@ -85,13 +85,19 @@ export interface SharedOrderLine {
   quantity: number;
   lineTotalMinor: number;
   stationId: string | null;
+  /** Phase 2.4C: units already sent to preparation (the rest is "Nouveau"), and when the last of them were sent. */
+  sentQuantity?: number;
+  sentAt?: string | null;
 }
+
+/** Phase 2.4C (doc 24): the design's "Sur place", "À emporter" and "Comptoir". */
+export type OrderMode = 'dine_in' | 'takeaway' | 'counter';
 
 export interface SharedOrder {
   id: string;
   number: number;
   label: string | null;
-  status: 'open' | 'submitted' | 'cancelled' | 'paid';
+  status: 'open' | 'submitted' | 'cancelled' | 'paid' | 'merged' | 'discarded';
   version: number;
   lines: SharedOrderLine[];
   itemCount: number;
@@ -123,6 +129,54 @@ export interface SharedOrder {
   paidAt?: string | null;
   splitParts?: number | null;
   splitBaseMinor?: number | null;
+  /** Phase 2.4C (doc 24): service, table and rounds. */
+  mode?: OrderMode;
+  tableId?: string | null;
+  tableNumber?: number | null;
+  spaceName?: string | null;
+  covers?: number | null;
+  customerName?: string | null;
+  billRequestedAt?: string | null;
+  mergedIntoId?: string | null;
+  mergedIntoNumber?: number | null;
+  mergedAt?: string | null;
+  discardedAt?: string | null;
+  rounds?: number;
+  lastSentAt?: string | null;
+}
+
+// --- Phase 2.4C: floor plan (doc 24). Design coordinates: a 920 × 550 plan on a 20-unit grid. ---
+
+export type TableShape = 'round' | 'square' | 'rect';
+
+export interface FloorSpace {
+  id: string;
+  name: string;
+}
+
+export interface FloorTable {
+  id: string;
+  number: number;
+  spaceId: string;
+  shape: TableShape;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  capacity: number;
+}
+
+export interface FloorLayout {
+  revision: number;
+  spaces: FloorSpace[];
+  tables: FloorTable[];
+  updatedAt?: string | null;
+  updatedByName?: string | null;
+}
+
+export interface OrderHistory {
+  orders: SharedOrder[];
+  more: boolean;
 }
 
 export type PaymentMethod = 'cash' | 'card';
@@ -279,6 +333,8 @@ export interface GatewaySnapshot {
   /** Phase 2.2B/2.2C: cloud catalog revision applied on this till; the product grid reloads when it changes. */
   catalogRevision: number | null;
   operator: OperatorState;
+  /** Phase 2.4C: the branch floor plan (kept by the till while the gateway is unreachable). */
+  floor?: FloorLayout | null;
 }
 
 export interface OperationResult {
@@ -288,6 +344,8 @@ export interface OperationResult {
   order: SharedOrder;
   printIntents: { stationId: string; printJobId: string }[];
   unroutedItems: string[];
+  /** Phase 2.4C: the other order changed by the operation (the source of a merge). */
+  related?: SharedOrder[] | null;
 }
 
 export interface EnrollResult {
@@ -457,7 +515,40 @@ export interface BridgeCommands {
     request: { operationId: string; sessionId: string; expectedVersion: number; reason: string | null; approvalToken: string | null };
     response: CashOperationResult;
   };
-  'cash.print': { request: { sessionId: string; confirmDuplicate: boolean }; response: EnqueueResult };
+  'cash.print': { request: { sessionId: string; confirmDuplicate: boolean; operationId?: string }; response: EnqueueResult };
+  // Phase 2.4C (doc 24): tables, service and history. The gateway enforces every rule and permission.
+  'till.state.load': { request: Record<string, never>; response: { json: string | null } };
+  'till.state.save': { request: { json: string | null }; response: Record<string, never> };
+  'order.save': {
+    request: {
+      operationId: string;
+      orderId: string | null;
+      expectedVersion: number | null;
+      mode: OrderMode;
+      tableId: string | null;
+      covers: number | null;
+      customerName: string | null;
+      lines: { productId: string; quantity: number }[];
+      send: boolean;
+    };
+    response: OperationResult;
+  };
+  'order.transfer': { request: { operationId: string; orderId: string; expectedVersion: number; tableId: string }; response: OperationResult };
+  'order.merge': {
+    request: { operationId: string; orderId: string; expectedVersion: number; targetOrderId: string; targetExpectedVersion: number };
+    response: OperationResult;
+  };
+  'order.bill': { request: { operationId: string; orderId: string; expectedVersion: number; requested: boolean }; response: OperationResult };
+  'order.discard': { request: { operationId: string; orderId: string; expectedVersion: number }; response: OperationResult };
+  'order.history': {
+    request: { q: string | null; status: string | null; mode: OrderMode | null; from: string | null; to: string | null; limit: number | null; before: number | null };
+    response: OrderHistory;
+  };
+  'floor.get': { request: Record<string, never>; response: FloorLayout };
+  'floor.save': {
+    request: { operationId: string; expectedRevision: number; spaces: FloorSpace[]; tables: FloorTable[]; approvalToken: string | null };
+    response: FloorLayout;
+  };
 }
 
 export type BridgeCommand = keyof BridgeCommands;

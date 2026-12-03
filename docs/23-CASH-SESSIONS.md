@@ -114,9 +114,9 @@ cannot run from `file://`). `shoot <outDir> pos steps.json` captures named state
 
 ## Remaining limits
 
-- The main sale screen is still the prototype shell (pre-existing); only the register, checkout and PIN screens follow
-  the design. The register opens from the header ("Caisse") rather than the design's main menu, which is not ported.
+- ~~The main sale screen is still the prototype shell~~ — Phase 2.4C (doc 24): the approved main menu and sales screens
+  are ported; the register opens from the menu's "Clôture de caisse".
 - Denominations are fixed to the design's TND list; no per-business configuration.
-- The duplicate state of a report is known to the till that printed it (local print queue); another till reprinting
-  the same session prints an original.
+- ~~The duplicate state of a report is known only to the till that printed it~~ — fixed in Phase 2.4C (ADR-074): the
+  gateway counts copies for the whole branch.
 - Cash sessions are not shown in the Owner Dashboard yet (API available).

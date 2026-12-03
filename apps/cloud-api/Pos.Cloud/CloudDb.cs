@@ -193,6 +193,20 @@ public sealed class BranchOrder
     public long RefundedMinor { get; set; }
     public DateTimeOffset? PaidAt { get; set; }
     public long? SplitBaseMinor { get; set; }
+
+    // Phase 2.4C (doc 24): service and table lifecycle (the table number and room as they were at the time).
+    public string Mode { get; set; } = "counter";
+    public string? TableId { get; set; }
+    public int? TableNumber { get; set; }
+    public string? SpaceName { get; set; }
+    public int? Covers { get; set; }
+    public string? CustomerName { get; set; }
+    public DateTimeOffset? BillRequestedAt { get; set; }
+    public Guid? MergedIntoId { get; set; }
+    public DateTimeOffset? MergedAt { get; set; }
+    public DateTimeOffset? DiscardedAt { get; set; }
+    public int Rounds { get; set; }
+
     public long LastSequence { get; set; }
     public List<BranchOrderLine> Lines { get; set; } = [];
     public List<BranchOrderPayment> Payments { get; set; } = [];
@@ -258,6 +272,20 @@ public sealed class BranchOrderLine
     public int Quantity { get; set; }
     public long LineTotalMinor { get; set; }
     public string? StationId { get; set; }
+    public int SentQuantity { get; set; } // Phase 2.4C: units sent to preparation
+}
+
+/// <summary>Phase 2.4C (doc 24): the branch floor plan, latest revision (rooms and tables as JSON, as the branch saved it).</summary>
+public sealed class BranchFloor
+{
+    public Guid OrganizationId { get; set; }
+    public Guid BusinessId { get; set; }
+    public Guid BranchId { get; set; }
+    public long Revision { get; set; }
+    public string Layout { get; set; } = "";
+    public int TableCount { get; set; }
+    public DateTimeOffset UpdatedAt { get; set; }
+    public long LastSequence { get; set; }
 }
 
 /// <summary>
@@ -373,6 +401,7 @@ public sealed class CloudDb(DbContextOptions<CloudDb> options) : IdentityUserCon
     public DbSet<BranchCashCount> CashCounts => Set<BranchCashCount>();
     public DbSet<BranchOrderRefund> OrderRefunds => Set<BranchOrderRefund>();
     public DbSet<BranchProduct> BranchProducts => Set<BranchProduct>();
+    public DbSet<BranchFloor> BranchFloors => Set<BranchFloor>();
     public DbSet<CatalogCategory> CatalogCategories => Set<CatalogCategory>();
     public DbSet<CatalogProduct> CatalogProducts => Set<CatalogProduct>();
     public DbSet<ReportKey> ReportKeys => Set<ReportKey>();
@@ -537,7 +566,11 @@ public sealed class CloudDb(DbContextOptions<CloudDb> options) : IdentityUserCon
         {
             e.ToTable("orders", t =>
             {
-                t.HasCheckConstraint("ck_orders_status", "status IN ('open', 'submitted', 'cancelled', 'paid')");
+                t.HasCheckConstraint("ck_orders_status", "status IN ('open', 'submitted', 'cancelled', 'paid', 'merged', 'discarded')");
+                t.HasCheckConstraint("ck_orders_service", "mode IN ('dine_in', 'takeaway', 'counter') AND rounds >= 0"
+                    + " AND (covers IS NULL OR covers BETWEEN 1 AND 99) AND (table_id IS NULL OR mode = 'dine_in')");
+                t.HasCheckConstraint("ck_orders_merged", "(status = 'merged') = (merged_at IS NOT NULL AND merged_into_id IS NOT NULL)");
+                t.HasCheckConstraint("ck_orders_discarded", "(status = 'discarded') = (discarded_at IS NOT NULL)");
                 t.HasCheckConstraint("ck_orders_paid", "(status = 'paid') = (paid_at IS NOT NULL AND cancelled_at IS NULL)");
                 t.HasCheckConstraint("ck_orders_discount", "(discount_kind IS NULL) = (discount_value IS NULL) AND discount_minor >= 0"
                     + " AND discount_minor <= total_minor AND (discount_kind IS NULL OR discount_kind IN ('pct', 'amount'))");
@@ -568,6 +601,10 @@ public sealed class CloudDb(DbContextOptions<CloudDb> options) : IdentityUserCon
             e.Property(x => x.DiscountByOperatorName).HasMaxLength(80);
             e.Property(x => x.DiscountApprovedById).HasMaxLength(36);
             e.Property(x => x.DiscountApprovedByName).HasMaxLength(80);
+            e.Property(x => x.Mode).HasMaxLength(10).HasDefaultValue("counter");
+            e.Property(x => x.TableId).HasMaxLength(40);
+            e.Property(x => x.SpaceName).HasMaxLength(30);
+            e.Property(x => x.CustomerName).HasMaxLength(60);
             e.HasMany(x => x.Lines).WithOne()
                 .HasForeignKey(x => new { x.BranchId, x.OrderId })
                 .HasPrincipalKey(x => new { x.BranchId, x.Id })
@@ -585,7 +622,11 @@ public sealed class CloudDb(DbContextOptions<CloudDb> options) : IdentityUserCon
 
         builder.Entity<BranchOrderLine>(e =>
         {
-            e.ToTable("order_lines", t => t.HasCheckConstraint("ck_order_lines_quantity", "quantity BETWEEN 1 AND 999"));
+            e.ToTable("order_lines", t =>
+            {
+                t.HasCheckConstraint("ck_order_lines_quantity", "quantity BETWEEN 1 AND 999");
+                t.HasCheckConstraint("ck_order_lines_sent", "sent_quantity BETWEEN 0 AND quantity");
+            });
             e.HasKey(x => new { x.BranchId, x.OrderId, x.ProductId });
             e.Property(x => x.ProductId).HasMaxLength(64);
         });
@@ -690,6 +731,14 @@ public sealed class CloudDb(DbContextOptions<CloudDb> options) : IdentityUserCon
             e.Property(x => x.Counts).HasColumnType("jsonb");
             e.Property(x => x.OperatorId).HasMaxLength(36);
             e.Property(x => x.OperatorName).HasMaxLength(80);
+        });
+
+        builder.Entity<BranchFloor>(e =>
+        {
+            e.ToTable("branch_floors", t => t.HasCheckConstraint("ck_branch_floors_revision", "revision >= 1 AND table_count >= 0"));
+            e.HasKey(x => x.BranchId);
+            e.Property(x => x.Layout).HasColumnType("jsonb");
+            BranchOwned(e);
         });
 
         builder.Entity<BranchProduct>(e =>

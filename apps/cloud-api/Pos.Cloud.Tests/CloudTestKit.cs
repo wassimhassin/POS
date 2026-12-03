@@ -737,7 +737,7 @@ public static class Compare
 
     public static SyncOrder FromGateway(SharedOrder o) => new(
         o.Id, o.Number, o.Label, o.Status, o.Version, o.Currency,
-        [.. o.Lines.Select(l => new SyncOrderLine(l.ProductId, l.Name, l.UnitPriceMinor, l.Quantity, l.LineTotalMinor, l.StationId))],
+        [.. o.Lines.Select(l => new SyncOrderLine(l.ProductId, l.Name, l.UnitPriceMinor, l.Quantity, l.LineTotalMinor, l.StationId, l.SentQuantity > 0 ? l.SentQuantity : null))],
         o.ItemCount, o.TotalMinor, o.CreatedByName, o.UpdatedByName, o.SubmittedByName, o.CreatedAt, o.UpdatedAt, o.SubmittedAt,
         Named(o.CreatedByOperatorName), Named(o.SubmittedByOperatorName), o.CancelledAt, Named(o.CancelledByOperatorName), o.CancelReason,
         Named(o.CancelApprovedByName));

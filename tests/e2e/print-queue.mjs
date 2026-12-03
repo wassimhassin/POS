@@ -6,7 +6,7 @@
 //
 // Usage: node tests/e2e/print-queue.mjs [path\to\Debug\Pos.Desktop.exe]
 
-import { assert, assertEqual, desktopExe, log, randomPort, runTest, sleep, waitUntil } from './lib.mjs';
+import { assert, assertEqual, desktopExe, log, posModule, randomPort, runTest, waitUntil } from './lib.mjs';
 
 const exe = desktopExe('Debug', process.argv[2]);
 const port = randomPort();
@@ -23,8 +23,6 @@ const bridge = (cdp, type, payload) =>
     window.chrome.webview.postMessage({ v: 1, id, type: ${JSON.stringify(type)}, payload: ${JSON.stringify(payload)} });
   })`);
 
-const click = (cdp, testId) => cdp.evaluate(`document.querySelector('[data-testid="${testId}"]').click()`);
-const exists = (cdp, testId) => cdp.evaluate(`!!document.querySelector('[data-testid="${testId}"]')`);
 
 async function jobs(cdp) {
   const res = await bridge(cdp, 'print.jobs.list', {});
@@ -41,11 +39,17 @@ await runTest('print-queue', async (session) => {
     assert(res.ok, `destination ${id} → missing printer`);
   }
 
-  await app.cdp.evaluate(`document.querySelector('[data-product-id="p-espresso"]').click()`);
-  await app.cdp.evaluate(`document.querySelector('[data-product-id="p-pizza"]').click()`);
-  await waitUntil(() => app.cdp.evaluate(`!document.querySelector('[data-testid="print-tickets"]').disabled`), 'print enabled after save');
+  // Phase 2.4C: the legacy "vente directe" screen is replaced by the approved POS design (orders go through the
+  // gateway); the local draft and its print commands are driven through the same allowlisted bridge.
+  const call = async (type, payload) => {
+    const res = await bridge(app.cdp, type, payload);
+    return res;
+  };
+  const draft = await call('draft.save', { orderId: null, lines: [{ productId: 'p-espresso', quantity: 1 }, { productId: 'p-pizza', quantity: 1 }] });
+  assert(draft.ok, 'local draft saved');
+  const orderId = draft.result.id;
 
-  await click(app.cdp, 'print-tickets');
+  assert((await call('print.tickets', { orderId, confirmDuplicate: false })).ok, 'tickets enqueued');
   await waitUntil(async () => (await jobs(app.cdp)).length === 2, 'two station jobs');
   const attempted = await waitUntil(async () => {
     const list = await jobs(app.cdp);
@@ -55,20 +59,16 @@ await runTest('print-queue', async (session) => {
   assert(attempted.every((j) => j.lastError.includes('introuvable')), 'spooler error recorded', JSON.stringify(attempted.map((j) => j.lastError)));
   assert(attempted.every((j) => j.nextAttemptAt), 'automatic retry scheduled');
 
-  // Second send → duplicate warning. Cancel adds nothing; confirm adds marked copies.
-  await click(app.cdp, 'print-tickets');
-  await waitUntil(() => exists(app.cdp, 'confirm-dialog'), 'duplicate warning dialog');
-  await app.cdp.evaluate(`[...document.querySelectorAll('[data-testid="confirm-dialog"] button')].find((b) => b.textContent === 'Annuler').click()`);
-  await sleep(300);
-  assertEqual((await jobs(app.cdp)).length, 2, 'cancel adds no job');
-  await click(app.cdp, 'print-tickets');
-  await waitUntil(() => exists(app.cdp, 'confirm-dialog'), 'duplicate warning dialog (again)');
-  await click(app.cdp, 'confirm-accept');
+  // Second send → duplicate refused until confirmed; the confirmed copies are marked.
+  const dup = await call('print.tickets', { orderId, confirmDuplicate: false });
+  assertEqual(dup.error?.code, 'duplicate_confirmation_required', 'duplicate needs a confirmation');
+  assertEqual((await jobs(app.cdp)).length, 2, 'unconfirmed duplicate adds no job');
+  assert((await call('print.tickets', { orderId, confirmDuplicate: true })).ok, 'confirmed duplicates');
   await waitUntil(async () => (await jobs(app.cdp)).length === 4, 'confirmed duplicates enqueued');
   assertEqual((await jobs(app.cdp)).map((j) => j.copyNumber).sort(), [0, 0, 1, 1], 'copies are numbered');
 
-  // The print panel lists the jobs with the error.
-  await click(app.cdp, 'open-print-panel');
+  // The print panel (main menu → Paramètres) lists the jobs with the error.
+  await posModule(app.cdp, 'params');
   await waitUntil(() => app.cdp.evaluate(`document.querySelectorAll('[data-testid="print-job"]').length === 4`), 'panel lists 4 jobs');
   const before = await jobs(app.cdp);
   await session.stop(app, { force: false });

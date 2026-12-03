@@ -1,0 +1,39 @@
+/*
+ * Phase 2.4C — responsive POS screens (CLAUDE.md "Responsive requirements").
+ * The generated view keeps the design's exact sizes as var() fallbacks, so 1366×768 and wider render unchanged.
+ * Below 1200 px the ticket column, the orders table and the menu narrow instead of scaling the whole frame down:
+ * every control keeps its size and stays touchable.
+ */
+@media (max-width: 1199px) {
+  .pos-design[data-testid='pos'] {
+    --ov-aside: 340px;
+    --od-cols: 88px minmax(0, 1fr) 140px 176px 108px 16px;
+    --od-search: 240px;
+    --m-left: 300px;
+  }
+}
+@media (max-width: 1099px) {
+  .pos-design[data-testid='pos'] {
+    --ov-aside: 320px;
+    --od-cols: 76px minmax(0, 1fr) 118px 150px 96px 12px;
+    --od-search: 200px;
+    --m-left: 270px;
+  }
+}
+/* The orders toolbar (tabs + three filter chips) needs ~1170 px on one line: below that, the chips wrap under the tabs. */
+@media (max-width: 1199px) {
+  .pos-design[data-testid='pos'] div:has(> [data-odtabs]) {
+    flex-wrap: wrap;
+    row-gap: 8px;
+  }
+}
+/* The order drawer's footer (cancel, bill, pay, resume) fits the 1366 drawer exactly; below 1100 px its buttons tighten. */
+@media (max-width: 1099px) {
+  .pos-design[data-testid='pos'] div:has(> [data-odpri]) {
+    gap: 6px !important;
+    padding-inline: 12px !important;
+  }
+  .pos-design[data-testid='pos'] div:has(> [data-odpri]) > button {
+    padding-inline: 12px !important;
+  }
+}

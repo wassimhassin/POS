@@ -47,7 +47,8 @@ public sealed record GatewaySnapshot(
     IReadOnlyList<SharedOrder> Orders,
     IReadOnlyList<GatewayNotice> Notices,
     long? CatalogRevision,
-    OperatorState Operator);
+    OperatorState Operator,
+    FloorLayout? Floor = null);
 
 /// <summary>
 /// A terminal's connection to the branch gateway.
@@ -81,6 +82,7 @@ public sealed partial class GatewayClient : IAsyncDisposable
 
     private Dictionary<string, SharedOrder> _orders = new(StringComparer.Ordinal);
     private TerminalCatalogInfo? _catalog;
+    private FloorLayout? _floor; // Phase 2.4C
     private readonly List<GatewayNotice> _notices = [];
     private long _nextNoticeId = 1;
     private GatewayStatus _status;
@@ -113,7 +115,8 @@ public sealed partial class GatewayClient : IAsyncDisposable
                 [.. _orders.Values.OrderByDescending(o => o.Status == SharedOrderStatus.Open).ThenByDescending(o => o.Number)],
                 [.. _notices],
                 _catalog?.Revision,
-                new OperatorState(_staff?.Required ?? false, _staff?.PinLength ?? 4, _operator?.Operator, _staff is not null));
+                new OperatorState(_staff?.Required ?? false, _staff?.PinLength ?? 4, _operator?.Operator, _staff is not null),
+                _floor);
         }
     }
 
@@ -160,6 +163,18 @@ public sealed partial class GatewayClient : IAsyncDisposable
         lock (_gate)
         {
             return _orders.GetValueOrDefault(orderId);
+        }
+    }
+
+    /// <summary>Phase 2.4C: the branch floor plan as last loaded from the gateway (null until the first load).</summary>
+    public FloorLayout? Floor
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _floor;
+            }
         }
     }
 
@@ -325,6 +340,7 @@ public sealed partial class GatewayClient : IAsyncDisposable
                 hub.On<OrderChangedEvent>(GatewayProtocol.OrderChangedMethod, e => Apply(e.Order));
                 hub.On<CatalogChangedEvent>(GatewayProtocol.CatalogChangedMethod, e => _ = ReloadCatalogAsync(link, e.Revision, session.Token));
                 hub.On<StaffChangedEvent>(GatewayProtocol.StaffChangedMethod, e => _ = ReloadStaffAsync(link, e.Revision, session.Token));
+                hub.On<FloorChangedEvent>(GatewayProtocol.FloorChangedMethod, e => _ = ReloadFloorAsync(link, e.Revision, session.Token));
                 hub.Closed += ex =>
                 {
                     closed.TrySetResult(ex);
@@ -337,6 +353,7 @@ public sealed partial class GatewayClient : IAsyncDisposable
                 await RefreshAsync(link, session.Token).ConfigureAwait(false);
                 await RefreshCatalogAsync(link, session.Token).ConfigureAwait(false);
                 await RefreshStaffAsync(link, session.Token).ConfigureAwait(false);
+                await ReloadFloorAsync(link, 0, session.Token).ConfigureAwait(false);
                 failures = 0;
                 SetStatus(GatewayState.Connected, null);
                 LogConnected(_logger, link.GatewayUrl);
@@ -451,6 +468,180 @@ public sealed partial class GatewayClient : IAsyncDisposable
         {
             return Order(orderId) ?? throw new PosValidationException("order_not_found", "Commande introuvable sur ce poste (passerelle injoignable).");
         }
+    }
+
+    // ------------------------------------------------------------------ Phase 2.4C: tables, service and history (doc 24)
+
+    /// <summary>Creates (no order id) or updates an order as a whole; <see cref="SaveOrderRequest.Send"/> sends a new round.</summary>
+    public Task<OperationResult> SaveOrderAsync(string operationId, SaveOrderRequest request, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        return MutateAsync(operationId, "save_order", request.Send ? "Envoi en préparation" : "Enregistrement de la commande", "orders/save",
+            request with { OperationId = operationId }, ct);
+    }
+
+    public Task<OperationResult> TransferOrderAsync(string operationId, string orderId, long expectedVersion, string tableId, CancellationToken ct = default) =>
+        MutateAsync(operationId, "transfer_order", "Transfert de table", $"orders/{RequireId(orderId)}/transfer",
+            new TransferOrderRequest(operationId, expectedVersion, tableId), ct);
+
+    public Task<OperationResult> MergeOrderAsync(string operationId, string orderId, long expectedVersion, string targetOrderId, long targetExpectedVersion,
+        CancellationToken ct = default) =>
+        MutateAsync(operationId, "merge_order", "Fusion de tables", $"orders/{RequireId(orderId)}/merge",
+            new MergeOrderRequest(operationId, expectedVersion, RequireId(targetOrderId), targetExpectedVersion), ct);
+
+    public Task<OperationResult> RequestBillAsync(string operationId, string orderId, long expectedVersion, bool requested, CancellationToken ct = default) =>
+        MutateAsync(operationId, "request_bill", requested ? "Addition demandée" : "Addition annulée", $"orders/{RequireId(orderId)}/bill",
+            new BillRequest(operationId, expectedVersion, requested), ct);
+
+    public Task<OperationResult> DiscardOrderAsync(string operationId, string orderId, long expectedVersion, CancellationToken ct = default) =>
+        MutateAsync(operationId, "discard_order", "Libération de la table", $"orders/{RequireId(orderId)}/discard",
+            new DiscardOrderRequest(operationId, expectedVersion), ct);
+
+    /// <summary>The branch order history (newest first), with the design's search and filters.</summary>
+    public async Task<OrderHistory> OrderHistoryAsync(string? q, string? status, string? mode, string? from, string? to, int? limit, int? before,
+        CancellationToken ct = default)
+    {
+        var link = RequireConnected();
+        var query = new List<string>();
+        void Add(string name, string? value)
+        {
+            if (!string.IsNullOrEmpty(value))
+            {
+                query.Add($"{name}={Uri.EscapeDataString(value)}");
+            }
+        }
+
+        Add("q", q);
+        Add("status", status);
+        Add("mode", mode);
+        Add("from", from);
+        Add("to", to);
+        Add("limit", limit?.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        Add("before", before?.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        using var response = await SendAsync(link, HttpMethod.Get, "orders/history" + (query.Count > 0 ? "?" + string.Join('&', query) : ""), null, ct)
+            .ConfigureAwait(false);
+        await EnsureSuccess(response).ConfigureAwait(false);
+        return (await response.Content.ReadFromJsonAsync<OrderHistory>(GatewayProtocol.Json, ct).ConfigureAwait(false))!;
+    }
+
+    /// <summary>The current floor plan (reloaded from the gateway; the cached plan when it cannot be reached).</summary>
+    public async Task<FloorLayout> FloorAsync(CancellationToken ct = default)
+    {
+        try
+        {
+            var link = RequireConnected();
+            await RefreshFloorAsync(link, ct).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or PosValidationException { Code: "gateway_unavailable" } && !ct.IsCancellationRequested)
+        {
+            // offline: the last plan this till loaded
+        }
+
+        return Floor ?? throw new PosValidationException("gateway_unavailable", "Plan de salle indisponible : passerelle injoignable.");
+    }
+
+    /// <summary>Saves the floor plan at the revision it was loaded from (idempotent by operation id; retried with the same id).</summary>
+    public async Task<FloorLayout> SaveFloorAsync(string operationId, SaveFloorRequest request, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        if (!GatewayProtocol.IsId(operationId))
+        {
+            throw new PosValidationException("invalid_operation_id", "Identifiant d'opération invalide.");
+        }
+
+        var link = RequireConnected();
+        for (var attempt = 1; ; attempt++)
+        {
+            try
+            {
+                using var response = await SendAsync(link, HttpMethod.Put, "floor", request with { OperationId = operationId }, ct).ConfigureAwait(false);
+                if ((int)response.StatusCode >= 500)
+                {
+                    throw new HttpRequestException($"Gateway error {(int)response.StatusCode}");
+                }
+
+                await EnsureSuccess(response).ConfigureAwait(false);
+                var layout = (await response.Content.ReadFromJsonAsync<FloorLayout>(GatewayProtocol.Json, ct).ConfigureAwait(false))!;
+                SetFloor(layout);
+                return layout;
+            }
+            catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException && !ct.IsCancellationRequested)
+            {
+                LogUncertain(_logger, "floor_published", operationId, attempt, ex.Message);
+                if (attempt >= 3)
+                {
+                    throw new PosValidationException("gateway_unavailable", "La passerelle ne répond pas : le plan n'a peut-être pas été enregistré. Rechargez-le.");
+                }
+
+                await Task.Delay(TimeSpan.FromMilliseconds(400 * attempt), ct).ConfigureAwait(false);
+            }
+        }
+    }
+
+    /// <summary>Records a closing-report print on the gateway (branch-wide copy number: 1 = original, 2+ = DUPLICATA).</summary>
+    public async Task<int> RecordCashReportPrintAsync(string operationId, string sessionId, bool confirmDuplicate, CancellationToken ct = default)
+    {
+        var link = RequireConnected();
+        for (var attempt = 1; ; attempt++)
+        {
+            try
+            {
+                using var response = await SendAsync(link, HttpMethod.Post, $"cash-sessions/{RequireId(sessionId)}/report-prints",
+                    new CashReportPrintRequest(operationId, confirmDuplicate), ct).ConfigureAwait(false);
+                if ((int)response.StatusCode >= 500)
+                {
+                    throw new HttpRequestException($"Gateway error {(int)response.StatusCode}");
+                }
+
+                await EnsureSuccess(response).ConfigureAwait(false);
+                return (await response.Content.ReadFromJsonAsync<CashReportPrintResponse>(GatewayProtocol.Json, ct).ConfigureAwait(false))!.Copy;
+            }
+            catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException && !ct.IsCancellationRequested)
+            {
+                if (attempt >= 3)
+                {
+                    throw new PosValidationException("gateway_unavailable", "La passerelle ne répond pas : réessayez l'impression.");
+                }
+
+                await Task.Delay(TimeSpan.FromMilliseconds(400 * attempt), ct).ConfigureAwait(false);
+            }
+        }
+    }
+
+    private async Task RefreshFloorAsync(GatewayLink link, CancellationToken ct)
+    {
+        using var response = await SendAsync(link, HttpMethod.Get, "floor", null, ct).ConfigureAwait(false);
+        await EnsureSuccess(response).ConfigureAwait(false);
+        SetFloor((await response.Content.ReadFromJsonAsync<FloorLayout>(GatewayProtocol.Json, ct).ConfigureAwait(false))!);
+    }
+
+    private async Task ReloadFloorAsync(GatewayLink link, long revision, CancellationToken ct)
+    {
+        try
+        {
+            await RefreshFloorAsync(link, ct).ConfigureAwait(false);
+        }
+#pragma warning disable CA1031 // a notification must never break the connection; the next (re)connection reloads anyway
+        catch (Exception ex)
+#pragma warning restore CA1031
+        {
+            LogFloorReloadFailed(_logger, revision, Describe(ex));
+        }
+    }
+
+    private void SetFloor(FloorLayout layout)
+    {
+        lock (_gate)
+        {
+            if (_floor is not null && _floor.Revision > layout.Revision)
+            {
+                return;
+            }
+
+            _floor = layout;
+        }
+
+        RaiseChanged();
     }
 
     // ------------------------------------------------------------------ Phase 2.4B: cash sessions (doc 23)
@@ -706,6 +897,11 @@ public sealed partial class GatewayClient : IAsyncDisposable
                 var result = (await response.Content.ReadFromJsonAsync<OperationResult>(GatewayProtocol.Json, ct).ConfigureAwait(false))!;
                 _store.RemovePending(operationId);
                 Apply(result.Order);
+                foreach (var other in result.Related ?? [])
+                {
+                    Apply(other); // Phase 2.4C: the merged order
+                }
+
                 return result;
             }
             catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException && !ct.IsCancellationRequested)
@@ -1150,6 +1346,9 @@ public sealed partial class GatewayClient : IAsyncDisposable
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Operator {StaffId}: {What}")]
     private static partial void LogOperator(ILogger logger, string staffId, string what);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Floor plan reload after revision {Revision} failed: {Reason}")]
+    private static partial void LogFloorReloadFailed(ILogger logger, long revision, string reason);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Staff reload after revision {Revision} failed: {Reason}")]
     private static partial void LogStaffReloadFailed(ILogger logger, long revision, string reason);

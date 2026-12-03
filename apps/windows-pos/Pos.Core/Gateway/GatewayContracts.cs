@@ -23,6 +23,9 @@ public static class GatewayProtocol
     /// <summary>Phase 2.2C: the branch staff changed (cloud snapshot applied); terminals re-check their operator.</summary>
     public const string StaffChangedMethod = "staffChanged";
 
+    /// <summary>Phase 2.4C: the floor plan changed (tills reload it).</summary>
+    public const string FloorChangedMethod = "floorChanged";
+
     /// <summary>Phase 2.2C: the operator session token (from a PIN sign-in), sent with every request made for that operator.</summary>
     public const string OperatorHeader = "X-Pos-Operator";
     public const int MaxCancelReasonLength = 200;
@@ -147,6 +150,22 @@ public static class SharedOrderStatus
 
     /// <summary>Phase 2.4A: settled (payments cover the net total); the sale is closed, only refunds remain possible.</summary>
     public const string Paid = "paid";
+
+    /// <summary>Phase 2.4C: merged into another order (its lines and covers moved there; final).</summary>
+    public const string Merged = "merged";
+
+    /// <summary>Phase 2.4C: released before anything was sent or paid (an empty table order; final).</summary>
+    public const string Discarded = "discarded";
+}
+
+/// <summary>Phase 2.4C (doc 24): how an order is served — the design's "Sur place", "À emporter" and "Comptoir".</summary>
+public static class OrderModes
+{
+    public const string DineIn = "dine_in";
+    public const string Takeaway = "takeaway";
+    public const string Counter = "counter";
+
+    public static bool IsKnown(string? mode) => mode is DineIn or Takeaway or Counter;
 }
 
 public sealed record EnrollRequest(string Code, string TerminalId, string PublicKey, string Signature);
@@ -161,7 +180,9 @@ public sealed record TokenRequest(string TerminalId, string Nonce, string Signat
 
 public sealed record TokenResponse(string Token, DateTimeOffset ExpiresAt, string BranchId, string BranchName, string TerminalName);
 
-public sealed record SharedOrderLine(string ProductId, string Name, long UnitPriceMinor, int Quantity, long LineTotalMinor, string? StationId);
+/// <summary><see cref="SentQuantity"/> (Phase 2.4C): units already sent to preparation; the rest is "Nouveau" (not sent yet).</summary>
+public sealed record SharedOrderLine(string ProductId, string Name, long UnitPriceMinor, int Quantity, long LineTotalMinor, string? StationId,
+    int SentQuantity = 0, string? SentAt = null);
 
 public sealed record SharedOrder(
     string Id,
@@ -196,7 +217,20 @@ public sealed record SharedOrder(
     IReadOnlyList<OrderRefund>? Refunds = null,
     string? PaidAt = null,
     int? SplitParts = null,
-    long? SplitBaseMinor = null);
+    long? SplitBaseMinor = null,
+    string Mode = OrderModes.Counter,
+    string? TableId = null,
+    int? TableNumber = null,
+    string? SpaceName = null,
+    int? Covers = null,
+    string? CustomerName = null,
+    string? BillRequestedAt = null,
+    string? MergedIntoId = null,
+    int? MergedIntoNumber = null,
+    string? MergedAt = null,
+    string? DiscardedAt = null,
+    int Rounds = 0,
+    string? LastSentAt = null);
 
 /// <summary>Full state at log position <see cref="Position"/> (recovery after connect/reconnect).</summary>
 public sealed record OrdersSnapshot(long Position, IReadOnlyList<SharedOrder> Orders);
@@ -220,7 +254,85 @@ public sealed record OperationResult(
     bool Replayed,
     SharedOrder Order,
     IReadOnlyList<PrintIntent> PrintIntents,
-    IReadOnlyList<string> UnroutedItems);
+    IReadOnlyList<string> UnroutedItems,
+    IReadOnlyList<SharedOrder>? Related = null);
+
+// --- Phase 2.4C: tables, service and order history (doc 24) ---
+
+/// <summary>A desired line state: the absolute quantity of a product (never below what was already sent).</summary>
+public sealed record OrderLineQuantity(string ProductId, int Quantity);
+
+/// <summary>
+/// Creates (<see cref="OrderId"/> null) or updates an order as a whole: service (mode, table, covers, customer) and the
+/// absolute line quantities, versioned. <see cref="Send"/> also sends the unsent quantities to preparation as a new round.
+/// </summary>
+public sealed record SaveOrderRequest(
+    string OperationId,
+    string? OrderId,
+    long? ExpectedVersion,
+    string Mode,
+    string? TableId,
+    int? Covers,
+    string? CustomerName,
+    IReadOnlyList<OrderLineQuantity> Lines,
+    bool Send);
+
+/// <summary>Moves an order to a free table.</summary>
+public sealed record TransferOrderRequest(string OperationId, long ExpectedVersion, string TableId);
+
+/// <summary>Merges this order into <see cref="TargetOrderId"/> (lines and covers move; this order becomes "merged").</summary>
+public sealed record MergeOrderRequest(string OperationId, long ExpectedVersion, string TargetOrderId, long TargetExpectedVersion);
+
+/// <summary>The design's "Addition demandée": the table waits for its payment.</summary>
+public sealed record BillRequest(string OperationId, long ExpectedVersion, bool Requested);
+
+/// <summary>Releases an order nothing was sent or paid for (frees its table).</summary>
+public sealed record DiscardOrderRequest(string OperationId, long ExpectedVersion);
+
+/// <summary>Orders matching a history query, newest first; <see cref="More"/> when the limit cut the list.</summary>
+public sealed record OrderHistory(IReadOnlyList<SharedOrder> Orders, bool More);
+
+public static class TableShapes
+{
+    public const string Round = "round";
+    public const string Square = "square";
+    public const string Rect = "rect";
+
+    public static bool IsKnown(string? shape) => shape is Round or Square or Rect;
+}
+
+/// <summary>A room of the floor plan (the design's "espace": Salle, Terrasse…).</summary>
+public sealed record FloorSpace(string Id, string Name);
+
+/// <summary>A table on the plan (design coordinates: a 920 × 550 plan, 20-unit grid).</summary>
+public sealed record FloorTable(string Id, int Number, string SpaceId, string Shape, int X, int Y, int W, int H, int Capacity);
+
+/// <summary>The branch floor plan at <see cref="Revision"/> (each save is one revision).</summary>
+public sealed record FloorLayout(long Revision, IReadOnlyList<FloorSpace> Spaces, IReadOnlyList<FloorTable> Tables, string? UpdatedAt = null,
+    string? UpdatedByName = null);
+
+/// <summary>Replaces the whole plan if it is still at <see cref="ExpectedRevision"/>.</summary>
+public sealed record SaveFloorRequest(string OperationId, long ExpectedRevision, IReadOnlyList<FloorSpace> Spaces, IReadOnlyList<FloorTable> Tables,
+    string? ApprovalToken = null);
+
+public sealed record FloorChangedEvent(long Revision);
+
+public static class FloorLimits
+{
+    public const int PlanWidth = 920;
+    public const int PlanHeight = 550;
+    public const int MaxSpaces = 12;
+    public const int MaxTables = 200;
+    public const int MaxTableNumber = 999;
+    public const int MaxCapacity = 20;
+    public const int MaxCovers = 99;
+    public const int MaxCustomerName = 60;
+}
+
+/// <summary>Phase 2.4C: records one print of a closing report; <see cref="Copy"/> 1 is the original, 2+ duplicates (all tills).</summary>
+public sealed record CashReportPrintRequest(string OperationId, bool ConfirmDuplicate);
+
+public sealed record CashReportPrintResponse(int Copy);
 
 public static class OperationStatus
 {

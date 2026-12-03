@@ -31,6 +31,9 @@ import {
   gatewayCli,
   gatewayExe,
   log,
+  posCounterSale,
+  posModule,
+  posState,
   randomPort,
   runTest,
   sleep,
@@ -243,7 +246,7 @@ await runTest('cash-session', async (session) => {
     await fill(pos.cdp, 'gw-code', /Code d'appairage : (\S+)/.exec(pairing)[1]);
     await click(pos.cdp, '[data-testid="gw-enroll"]');
     await waitUntil(async () => (await state(pos.cdp)) === 'connected', 'POS connected to the gateway');
-    await waitUntil(() => $(pos.cdp, `document.querySelectorAll('[data-testid="product-card"]').length === 2`), 'POS grid shows the cloud catalog');
+    await waitUntil(() => $(pos.cdp, `document.querySelector('[data-testid="pos"]').dataset.products === '2'`), 'POS grid shows the cloud catalog');
     await waitUntil(() => exists(pos.cdp, '[data-testid="pin-dialog"]'), 'till locked');
     await typePin(pos.cdp, nour.pin);
     await waitUntil(async () => !(await exists(pos.cdp, '[data-testid="pin-dialog"]')), 'cashier signed in');
@@ -292,15 +295,9 @@ await runTest('cash-session', async (session) => {
       await sleep(300);
     };
 
-    await click(pos.cdp, '[data-testid="mode-shared"]');
-    await click(pos.cdp, '[data-testid="shared-new"]');
-    const orderId = await waitUntil(() => $(pos.cdp, `document.querySelector('[data-testid="shared-order"]')?.dataset.orderId`), 'order created');
-    for (const p of [espresso, espresso]) {
-      const before = await $(pos.cdp, `document.querySelector('[data-testid="shared-order"]').dataset.version`);
-      await click(pos.cdp, `[data-testid="product-card"][data-product-id="${p}"]`);
-      await waitUntil(async () => (await $(pos.cdp, `document.querySelector('[data-testid="shared-order"]').dataset.version`)) !== before, 'item added');
-    }
-    await click(pos.cdp, '[data-testid="shared-pay"]');
+    // Phase 2.4C: a counter sale on the approved order view (saved on the gateway).
+    const orderId = await posCounterSale(pos.cdp, [espresso, espresso]);
+    await click(pos.cdp, '[data-pos-pay]');
     await waitUntil(async () => (await step()) === 'open', 'no open session: the register opens instead of the checkout');
     assert(!(await exists(pos.cdp, '[data-testid="checkout"]')), 'checkout not shown without a session');
     await sleep(600);
@@ -346,7 +343,7 @@ await runTest('cash-session', async (session) => {
     await sleep(500); // drawer slide-out
     await key(pos.cdp, 'Escape');
     await waitUntil(async () => (await step()) === null, 'register closed');
-    await click(pos.cdp, '[data-testid="shared-pay"]');
+    await click(pos.cdp, '[data-pos-pay]');
     await waitUntil(() => exists(pos.cdp, '[data-testid="checkout"]'), 'checkout opened (session open)');
     await sleep(500);
     await click(pos.cdp, '[data-testid="co-method-cash"]');
@@ -357,7 +354,7 @@ await runTest('cash-session', async (session) => {
     await waitUntil(async () => !(await exists(pos.cdp, '[data-testid="checkout"]')), 'checkout closed');
 
     // --- Closing: review → blind count by denomination → difference → reason → manager PIN ---
-    await click(pos.cdp, '[data-testid="open-register"]');
+    await posModule(pos.cdp, 'cloture'); // the approved main menu's "Clôture de caisse"
     await waitUntil(async () => (await step()) === 'active', 'register shows the active session');
     await waitUntil(async () => (await rgText()).includes('5,000'), 'session sales: 5,000');
     await press('Clôturer la caisse');
@@ -435,14 +432,9 @@ await runTest('cash-session', async (session) => {
     // --- No sale after the closing ---
     await key(pos.cdp, 'Escape');
     await waitUntil(async () => (await step()) === null, 'register closed');
-    await click(pos.cdp, '[data-testid="shared-new"]');
-    const second = await waitUntil(() => $(pos.cdp, `(() => { const o = document.querySelector('[data-testid="shared-order"]'); return o && o.dataset.orderId !== ${JSON.stringify(orderId)} ? o.dataset.orderId : null; })()`), 'second order');
-    {
-      const before = await $(pos.cdp, `document.querySelector('[data-testid="shared-order"]').dataset.version`);
-      await click(pos.cdp, `[data-testid="product-card"][data-product-id="${espresso}"]`);
-      await waitUntil(async () => (await $(pos.cdp, `document.querySelector('[data-testid="shared-order"]').dataset.version`)) !== before, 'item added');
-    }
-    const secondVersion = Number(await $(pos.cdp, `document.querySelector('[data-testid="shared-order"]').dataset.version`));
+    const second = await posCounterSale(pos.cdp, [espresso]);
+    assert(second !== orderId, 'second order');
+    const secondVersion = Number((await posState(pos.cdp)).version);
     const refused = await bridge(pos.cdp, 'checkout.pay', { operationId: crypto.randomUUID(), orderId: second, expectedVersion: secondVersion, method: 'card', amountMinor: 1, tenderedMinor: null, allocation: null, partIndex: null, partCount: null, items: null })
       .then((r) => (r.ok ? 'accepted' : r.error.code));
     assertEqual(refused, 'cash_session_required', 'payments refused once the session is closed');

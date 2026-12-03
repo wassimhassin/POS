@@ -521,6 +521,129 @@ public sealed partial class GatewayStore
         WHEN (SELECT status FROM cash_sessions WHERE id = NEW.session_id) IS NOT 'open'
         BEGIN SELECT RAISE(ABORT, 'cash_session_closed'); END;
         """,
+
+        // 10 — Phase 2.4C: tables & orders (doc 24). The floor plan (rooms and tables, archived never deleted, each save a
+        // revision), the order's service (mode, table, covers, customer, bill request), merge/discard as final states, at most
+        // one active order per table, preparation in rounds (sent quantity per line, one ticket per order, round and station),
+        // and closing-report prints counted by the gateway for every till.
+        """
+        CREATE TABLE floor_state (
+            id              INTEGER NOT NULL PRIMARY KEY CHECK (id = 1),
+            revision        INTEGER NOT NULL CHECK (revision >= 1),
+            updated_at      TEXT    NOT NULL,
+            updated_by_name TEXT    NULL
+        );
+        INSERT INTO floor_state (id, revision, updated_at) VALUES (1, 1, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'));
+
+        CREATE TABLE floor_spaces (
+            id         TEXT    NOT NULL PRIMARY KEY,
+            name       TEXT    NOT NULL,
+            sort_order INTEGER NOT NULL,
+            archived   INTEGER NOT NULL DEFAULT 0 CHECK (archived IN (0, 1))
+        );
+        INSERT INTO floor_spaces (id, name, sort_order) VALUES ('salle', 'Salle', 0);
+
+        CREATE TABLE floor_tables (
+            id         TEXT    NOT NULL PRIMARY KEY,
+            number     INTEGER NOT NULL CHECK (number BETWEEN 1 AND 999),
+            space_id   TEXT    NOT NULL REFERENCES floor_spaces (id),
+            shape      TEXT    NOT NULL CHECK (shape IN ('round', 'square', 'rect')),
+            x          INTEGER NOT NULL CHECK (x >= 0),
+            y          INTEGER NOT NULL CHECK (y >= 0),
+            w          INTEGER NOT NULL CHECK (w BETWEEN 40 AND 400),
+            h          INTEGER NOT NULL CHECK (h BETWEEN 40 AND 400),
+            capacity   INTEGER NOT NULL CHECK (capacity BETWEEN 1 AND 20),
+            sort_order INTEGER NOT NULL,
+            archived   INTEGER NOT NULL DEFAULT 0 CHECK (archived IN (0, 1))
+        );
+        CREATE UNIQUE INDEX ux_floor_tables_number ON floor_tables (number) WHERE archived = 0;
+
+        -- Every saved plan, for idempotent replays and the audit trail.
+        CREATE TABLE floor_revisions (
+            revision      INTEGER NOT NULL PRIMARY KEY CHECK (revision >= 1),
+            operation_id  TEXT    NOT NULL UNIQUE,
+            terminal_id   TEXT    NULL,
+            operator_id   TEXT    NULL,
+            operator_name TEXT    NULL,
+            layout_json   TEXT    NOT NULL,
+            at            TEXT    NOT NULL
+        );
+        CREATE TRIGGER floor_revisions_immutable_update BEFORE UPDATE ON floor_revisions BEGIN SELECT RAISE(ABORT, 'floor_revision_immutable'); END;
+        CREATE TRIGGER floor_revisions_immutable_delete BEFORE DELETE ON floor_revisions BEGIN SELECT RAISE(ABORT, 'floor_revision_immutable'); END;
+
+        ALTER TABLE shared_orders ADD COLUMN mode TEXT NOT NULL DEFAULT 'counter' CHECK (mode IN ('dine_in', 'takeaway', 'counter'));
+        ALTER TABLE shared_orders ADD COLUMN table_id TEXT NULL; -- a floor_tables id (checked by the order service)
+        ALTER TABLE shared_orders ADD COLUMN table_number INTEGER NULL;
+        ALTER TABLE shared_orders ADD COLUMN space_name TEXT NULL;
+        ALTER TABLE shared_orders ADD COLUMN covers INTEGER NULL CHECK (covers IS NULL OR covers BETWEEN 1 AND 99);
+        ALTER TABLE shared_orders ADD COLUMN customer_name TEXT NULL;
+        ALTER TABLE shared_orders ADD COLUMN bill_requested_at TEXT NULL;
+        ALTER TABLE shared_orders ADD COLUMN merged_into_id TEXT NULL; -- a shared_orders id (set by the merge)
+        ALTER TABLE shared_orders ADD COLUMN merged_at TEXT NULL;
+        ALTER TABLE shared_orders ADD COLUMN discarded_at TEXT NULL;
+        ALTER TABLE shared_orders ADD COLUMN rounds INTEGER NOT NULL DEFAULT 0 CHECK (rounds >= 0);
+        UPDATE shared_orders SET rounds = 1 WHERE submitted_at IS NOT NULL;
+
+        -- At most one active order per table (a paid, cancelled, merged or released order frees it).
+        CREATE UNIQUE INDEX ux_shared_orders_table ON shared_orders (table_id)
+        WHERE table_id IS NOT NULL AND cancelled_at IS NULL AND paid_at IS NULL AND merged_at IS NULL AND discarded_at IS NULL;
+        CREATE INDEX ix_shared_orders_created ON shared_orders (created_at);
+
+        -- Merged and released orders are final.
+        CREATE TRIGGER shared_orders_closed_final BEFORE UPDATE ON shared_orders
+        WHEN OLD.merged_at IS NOT NULL OR OLD.discarded_at IS NOT NULL
+        BEGIN SELECT RAISE(ABORT, 'order_final'); END;
+
+        ALTER TABLE shared_order_lines ADD COLUMN sent_quantity INTEGER NOT NULL DEFAULT 0 CHECK (sent_quantity >= 0);
+        ALTER TABLE shared_order_lines ADD COLUMN sent_at TEXT NULL;
+        UPDATE shared_order_lines SET sent_quantity = quantity,
+            sent_at = (SELECT submitted_at FROM shared_orders o WHERE o.id = shared_order_lines.order_id)
+        WHERE order_id IN (SELECT id FROM shared_orders WHERE submitted_at IS NOT NULL);
+
+        -- What was sent to preparation is never taken back silently.
+        CREATE TRIGGER shared_order_lines_sent_update BEFORE UPDATE ON shared_order_lines
+        WHEN NEW.quantity < NEW.sent_quantity OR NEW.sent_quantity < OLD.sent_quantity
+        BEGIN SELECT RAISE(ABORT, 'line_sent'); END;
+        CREATE TRIGGER shared_order_lines_sent_delete BEFORE DELETE ON shared_order_lines
+        WHEN OLD.sent_quantity > 0
+        BEGIN SELECT RAISE(ABORT, 'line_sent'); END;
+
+        -- After the first payment only the preparation progress of a line may change (never its product, price or quantity).
+        DROP TRIGGER order_lines_frozen_update;
+        CREATE TRIGGER order_lines_frozen_update BEFORE UPDATE ON shared_order_lines
+        WHEN EXISTS (SELECT 1 FROM order_payments WHERE order_id = OLD.order_id)
+            AND (NEW.quantity IS NOT OLD.quantity OR NEW.unit_price_minor IS NOT OLD.unit_price_minor OR NEW.product_id IS NOT OLD.product_id
+                OR NEW.product_name IS NOT OLD.product_name OR NEW.order_id IS NOT OLD.order_id)
+        BEGIN SELECT RAISE(ABORT, 'order_lines_frozen'); END;
+
+        -- One preparation ticket per order, round and station.
+        CREATE TABLE print_intents_v10 (
+            order_id     TEXT    NOT NULL REFERENCES shared_orders (id),
+            round        INTEGER NOT NULL CHECK (round >= 1),
+            station_id   TEXT    NOT NULL REFERENCES print_destinations (id),
+            print_job_id TEXT    NOT NULL UNIQUE REFERENCES print_jobs (id),
+            operation_id TEXT    NOT NULL REFERENCES operations (operation_id),
+            created_at   TEXT    NOT NULL,
+            PRIMARY KEY (order_id, round, station_id)
+        );
+        INSERT INTO print_intents_v10 (order_id, round, station_id, print_job_id, operation_id, created_at)
+            SELECT order_id, 1, station_id, print_job_id, operation_id, created_at FROM print_intents;
+        DROP TABLE print_intents;
+        ALTER TABLE print_intents_v10 RENAME TO print_intents;
+
+        -- Closing-report prints, counted for the whole branch (copy 1 = original, 2+ = DUPLICATA).
+        CREATE TABLE cash_report_prints (
+            session_id    TEXT    NOT NULL REFERENCES cash_sessions (id),
+            copy          INTEGER NOT NULL CHECK (copy >= 1),
+            operation_id  TEXT    NOT NULL UNIQUE,
+            terminal_id   TEXT    NOT NULL REFERENCES terminals (id),
+            operator_name TEXT    NULL,
+            at            TEXT    NOT NULL,
+            PRIMARY KEY (session_id, copy)
+        );
+        CREATE TRIGGER cash_report_prints_immutable_update BEFORE UPDATE ON cash_report_prints BEGIN SELECT RAISE(ABORT, 'financial_record_immutable'); END;
+        CREATE TRIGGER cash_report_prints_immutable_delete BEFORE DELETE ON cash_report_prints BEGIN SELECT RAISE(ABORT, 'financial_record_immutable'); END;
+        """,
     ];
 
     private const string CodeAlphabet = "ABCDEFGHJKMNPQRSTVWXYZ23456789"; // no I/L/O/U/0/1 look-alikes

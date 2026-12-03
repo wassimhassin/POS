@@ -132,7 +132,9 @@ public sealed class PrintService(
     /// Phase 2.4B (doc 23): the closing report (Z) of a closed cash session, printed from the gateway's session (never from
     /// UI data) on the receipt printer. A second print is a numbered duplicate and needs confirmation, as receipts do.
     /// </summary>
-    public EnqueueResult EnqueueCashReport(CashSession session, bool confirmDuplicate)
+    /// <param name="branchCopy">Phase 2.4C: the copy number recorded by the gateway for the whole branch (1 = original); when set,
+    /// it decides the DUPLICATA marking instead of this till's own print history.</param>
+    public EnqueueResult EnqueueCashReport(CashSession session, bool confirmDuplicate, int? branchCopy = null)
     {
         ArgumentNullException.ThrowIfNull(session);
         // A cashier receives the session masked (blind count): the report then prints without the expected amount and the
@@ -213,7 +215,8 @@ public sealed class PrintService(
         return InTransaction((connection, tx) =>
         {
             var destination = PrintSettingsRepository.GetDestination(connection, tx, PrintSettingsRepository.ReceiptDestinationId);
-            var copy = CheckDuplicate(connection, tx, session.Id, TicketLayout.ReceiptKind, destination, confirmDuplicate);
+            var copy = branchCopy is { } c ? Math.Max(0, c - 1)
+                : CheckDuplicate(connection, tx, session.Id, TicketLayout.ReceiptKind, destination, confirmDuplicate);
             var id = queue.Enqueue(connection, tx, new NewPrintJob(
                 TicketLayout.ReceiptKind, destination.Id, session.Id, session.Code, source, destination.PaperWidthMm, copy, null));
             return ([id], []);

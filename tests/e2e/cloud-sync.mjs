@@ -26,6 +26,8 @@ import {
   gatewayExe,
   httpsGetJson,
   log,
+  posCounterSale,
+  posSend,
   randomPort,
   runTest,
   sleep,
@@ -157,13 +159,8 @@ await runTest('cloud-sync', async (session) => {
     await waitUntil(async () => (await state(pos.cdp)) === 'connected', 'POS connected to the gateway');
 
     // --- 1. Online: an order taken in the UI reaches the cloud ---
-    await click(pos.cdp, '[data-testid="mode-shared"]');
-    await click(pos.cdp, '[data-testid="shared-new"]');
-    const first = await waitUntil(() => $(pos.cdp, `document.querySelector('[data-testid="shared-order"]')?.dataset.orderId`), 'UI: order created');
-    await click(pos.cdp, '[data-product-id="p-espresso"]');
-    await waitUntil(() => $(pos.cdp, `!!document.querySelector('[data-testid="shared-line"][data-product-id="p-espresso"]')`), 'UI: espresso added');
-    await click(pos.cdp, '[data-testid="shared-submit"]');
-    await waitUntil(() => $(pos.cdp, `document.querySelector('[data-testid="shared-order"]')?.dataset.status === 'submitted'`), 'UI: submitted');
+    const first = await posCounterSale(pos.cdp, ['p-espresso']);
+    await posSend(pos.cdp);
     await waitUntil(synced, 'online order synchronized', 30_000);
     assertEqual(pg.psql(`SELECT status FROM orders WHERE id = '${first}'`), 'submitted', 'cloud has the submitted order');
 

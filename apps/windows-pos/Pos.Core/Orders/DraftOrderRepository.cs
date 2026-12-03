@@ -28,6 +28,44 @@ public sealed class DraftOrderRepository(PosDatabase database, TimeProvider? tim
 
     private readonly TimeProvider _time = timeProvider ?? TimeProvider.System;
 
+    public const int MaxTillStateLength = 256 * 1024;
+
+    /// <summary>
+    /// Phase 2.4C (doc 24): the order being edited on this till (the approved design's order view: service, table and lines,
+    /// with the version it was based on), as opaque JSON written by the UI. Survives a restart and a gateway outage (the
+    /// design's "brouillon sur ce poste"); the gateway stays authoritative once the order is saved there.
+    /// </summary>
+    public string? GetTillState()
+    {
+        using var connection = database.OpenConnection();
+        return PosDatabase.Scalar(connection, null, "SELECT value FROM app_settings WHERE key = 'till.state';") as string;
+    }
+
+    public void SaveTillState(string? json)
+    {
+        if (json is { Length: > MaxTillStateLength })
+        {
+            throw new PosValidationException("invalid_state", "État de commande trop volumineux.");
+        }
+
+        if (json is not null)
+        {
+            using var _ = System.Text.Json.JsonDocument.Parse(json); // must be JSON
+        }
+
+        using var connection = database.OpenConnection();
+        using var command = connection.CreateCommand();
+        command.CommandText = json is null
+            ? "DELETE FROM app_settings WHERE key = 'till.state';"
+            : """
+              INSERT INTO app_settings (key, value, updated_at) VALUES ('till.state', $value, $now)
+              ON CONFLICT (key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at;
+              """;
+        command.Parameters.AddWithValue("$value", (object?)json ?? DBNull.Value);
+        command.Parameters.AddWithValue("$now", _time.GetUtcNow().ToString("O", System.Globalization.CultureInfo.InvariantCulture));
+        command.ExecuteNonQuery();
+    }
+
     /// <summary>Returns the most recently updated draft, or null when none exists.</summary>
     public DraftOrder? GetCurrent()
     {

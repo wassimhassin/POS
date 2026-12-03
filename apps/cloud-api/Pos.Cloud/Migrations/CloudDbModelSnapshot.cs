@@ -436,6 +436,53 @@ namespace Pos.Cloud.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Pos.Cloud.BranchFloor", b =>
+                {
+                    b.Property<Guid>("BranchId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("branch_id");
+
+                    b.Property<Guid>("BusinessId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("business_id");
+
+                    b.Property<long>("LastSequence")
+                        .HasColumnType("bigint")
+                        .HasColumnName("last_sequence");
+
+                    b.Property<string>("Layout")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("layout");
+
+                    b.Property<Guid>("OrganizationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("organization_id");
+
+                    b.Property<long>("Revision")
+                        .HasColumnType("bigint")
+                        .HasColumnName("revision");
+
+                    b.Property<int>("TableCount")
+                        .HasColumnType("integer")
+                        .HasColumnName("table_count");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.HasKey("BranchId")
+                        .HasName("pk_branch_floors");
+
+                    b.HasIndex("OrganizationId", "BusinessId", "BranchId")
+                        .HasDatabaseName("ix_branch_floors_organization_id_business_id_branch_id");
+
+                    b.ToTable("branch_floors", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_branch_floors_revision", "revision >= 1 AND table_count >= 0");
+                        });
+                });
+
             modelBuilder.Entity("Pos.Cloud.BranchOrder", b =>
                 {
                     b.Property<Guid>("BranchId")
@@ -445,6 +492,10 @@ namespace Pos.Cloud.Migrations
                     b.Property<Guid>("Id")
                         .HasColumnType("uuid")
                         .HasColumnName("id");
+
+                    b.Property<DateTimeOffset?>("BillRequestedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("bill_requested_at");
 
                     b.Property<Guid>("BusinessId")
                         .HasColumnType("uuid")
@@ -479,6 +530,10 @@ namespace Pos.Cloud.Migrations
                         .HasColumnType("character varying(80)")
                         .HasColumnName("cancelled_by_operator_name");
 
+                    b.Property<int?>("Covers")
+                        .HasColumnType("integer")
+                        .HasColumnName("covers");
+
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
@@ -504,6 +559,15 @@ namespace Pos.Cloud.Migrations
                         .HasColumnType("character(3)")
                         .HasColumnName("currency")
                         .IsFixedLength();
+
+                    b.Property<string>("CustomerName")
+                        .HasMaxLength(60)
+                        .HasColumnType("character varying(60)")
+                        .HasColumnName("customer_name");
+
+                    b.Property<DateTimeOffset?>("DiscardedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("discarded_at");
 
                     b.Property<string>("DiscountApprovedById")
                         .HasMaxLength(36)
@@ -560,6 +624,22 @@ namespace Pos.Cloud.Migrations
                         .HasColumnType("bigint")
                         .HasColumnName("last_sequence");
 
+                    b.Property<DateTimeOffset?>("MergedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("merged_at");
+
+                    b.Property<Guid?>("MergedIntoId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("merged_into_id");
+
+                    b.Property<string>("Mode")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)")
+                        .HasDefaultValue("counter")
+                        .HasColumnName("mode");
+
                     b.Property<long>("NetMinor")
                         .HasColumnType("bigint")
                         .HasColumnName("net_minor");
@@ -583,6 +663,15 @@ namespace Pos.Cloud.Migrations
                     b.Property<long>("RefundedMinor")
                         .HasColumnType("bigint")
                         .HasColumnName("refunded_minor");
+
+                    b.Property<int>("Rounds")
+                        .HasColumnType("integer")
+                        .HasColumnName("rounds");
+
+                    b.Property<string>("SpaceName")
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)")
+                        .HasColumnName("space_name");
 
                     b.Property<long?>("SplitBaseMinor")
                         .HasColumnType("bigint")
@@ -611,6 +700,15 @@ namespace Pos.Cloud.Migrations
                         .HasMaxLength(80)
                         .HasColumnType("character varying(80)")
                         .HasColumnName("submitted_by_operator_name");
+
+                    b.Property<string>("TableId")
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("table_id");
+
+                    b.Property<int?>("TableNumber")
+                        .HasColumnType("integer")
+                        .HasColumnName("table_number");
 
                     b.Property<long>("TotalMinor")
                         .HasColumnType("bigint")
@@ -643,13 +741,19 @@ namespace Pos.Cloud.Migrations
                         {
                             t.HasCheckConstraint("ck_orders_cancelled", "(status = 'cancelled') = (cancelled_at IS NOT NULL)");
 
+                            t.HasCheckConstraint("ck_orders_discarded", "(status = 'discarded') = (discarded_at IS NOT NULL)");
+
                             t.HasCheckConstraint("ck_orders_discount", "(discount_kind IS NULL) = (discount_value IS NULL) AND discount_minor >= 0 AND discount_minor <= total_minor AND (discount_kind IS NULL OR discount_kind IN ('pct', 'amount'))");
+
+                            t.HasCheckConstraint("ck_orders_merged", "(status = 'merged') = (merged_at IS NOT NULL AND merged_into_id IS NOT NULL)");
 
                             t.HasCheckConstraint("ck_orders_paid", "(status = 'paid') = (paid_at IS NOT NULL AND cancelled_at IS NULL)");
 
+                            t.HasCheckConstraint("ck_orders_service", "mode IN ('dine_in', 'takeaway', 'counter') AND rounds >= 0 AND (covers IS NULL OR covers BETWEEN 1 AND 99) AND (table_id IS NULL OR mode = 'dine_in')");
+
                             t.HasCheckConstraint("ck_orders_settlement", "net_minor = total_minor - discount_minor AND paid_minor >= 0 AND refunded_minor >= 0 AND refunded_minor <= paid_minor");
 
-                            t.HasCheckConstraint("ck_orders_status", "status IN ('open', 'submitted', 'cancelled', 'paid')");
+                            t.HasCheckConstraint("ck_orders_status", "status IN ('open', 'submitted', 'cancelled', 'paid', 'merged', 'discarded')");
 
                             t.HasCheckConstraint("ck_orders_total", "total_minor >= 0");
 
@@ -689,6 +793,10 @@ namespace Pos.Cloud.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("quantity");
 
+                    b.Property<int>("SentQuantity")
+                        .HasColumnType("integer")
+                        .HasColumnName("sent_quantity");
+
                     b.Property<string>("StationId")
                         .HasColumnType("text")
                         .HasColumnName("station_id");
@@ -703,6 +811,8 @@ namespace Pos.Cloud.Migrations
                     b.ToTable("order_lines", null, t =>
                         {
                             t.HasCheckConstraint("ck_order_lines_quantity", "quantity BETWEEN 1 AND 999");
+
+                            t.HasCheckConstraint("ck_order_lines_sent", "sent_quantity BETWEEN 0 AND quantity");
                         });
                 });
 
@@ -2171,6 +2281,17 @@ namespace Pos.Cloud.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_cash_sessions_branches_organization_id_business_id_branch_id");
+                });
+
+            modelBuilder.Entity("Pos.Cloud.BranchFloor", b =>
+                {
+                    b.HasOne("Pos.Cloud.Branch", null)
+                        .WithMany()
+                        .HasForeignKey("OrganizationId", "BusinessId", "BranchId")
+                        .HasPrincipalKey("OrganizationId", "BusinessId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_branch_floors_branches_organization_id_business_id_branch_id");
                 });
 
             modelBuilder.Entity("Pos.Cloud.BranchOrder", b =>

@@ -267,6 +267,13 @@ public sealed class CloudSyncTests : IAsyncLifetime
             "DROP TABLE sync_outbox; DROP TABLE cloud_link; DROP TABLE sync_state; " +
             "DROP TRIGGER products_cloud_managed_insert; DROP TRIGGER products_cloud_managed_update; DROP TRIGGER products_cloud_managed_delete; " +
             "DROP TABLE catalog_state; DROP TABLE catalog_categories; DROP TABLE catalog_history; DROP TABLE catalog_write_guard; " +
+            // Phase 2.4C (migration 10): tables & orders.
+            "DROP TRIGGER shared_orders_closed_final; DROP TRIGGER shared_order_lines_sent_update; DROP TRIGGER shared_order_lines_sent_delete; " +
+            "DROP INDEX ux_shared_orders_table; DROP INDEX ix_shared_orders_created; DROP TABLE floor_revisions; DROP TABLE floor_tables; " +
+            "DROP TABLE floor_spaces; DROP TABLE floor_state; DROP TABLE cash_report_prints; " +
+            string.Concat(new[] { "mode", "table_id", "table_number", "space_name", "covers", "customer_name", "bill_requested_at", "merged_into_id",
+                "merged_at", "discarded_at", "rounds" }.Select(c => $"ALTER TABLE shared_orders DROP COLUMN {c}; ")) +
+            "ALTER TABLE shared_order_lines DROP COLUMN sent_quantity; ALTER TABLE shared_order_lines DROP COLUMN sent_at; " +
             "DROP TABLE order_payments; DROP TABLE order_refunds; DROP TABLE cash_movements; DROP TABLE cash_counts; DROP TABLE cash_sessions; DROP TRIGGER order_lines_frozen_insert; DROP TRIGGER order_lines_frozen_update; " +
             "DROP TRIGGER order_lines_frozen_delete; DROP TRIGGER order_discount_frozen; DROP TRIGGER order_paid_final; " +
             string.Concat(new[] { "discount_kind", "discount_value", "discount_reason", "discount_by_operator_id", "discount_by_operator_name",

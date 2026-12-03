@@ -231,6 +231,17 @@ public sealed partial class SyncService(CloudDb db, TimeProvider time, ILogger<S
             return e.Order is null && e.PrintStations is null && e.Catalog is not null && e.CashSession is null ? ValidateCatalog(e.Catalog) : "Catalogue manquant.";
         }
 
+        if (e.Type == SyncEventTypes.FloorPublished)
+        {
+            return e.Order is null && e.Catalog is null && e.CashSession is null && e.PrintStations is null && e.Floor is not null && ValidOperator(e.Operator)
+                ? ValidateFloor(e.Floor) : "Plan de salle manquant.";
+        }
+
+        if (e.Floor is not null)
+        {
+            return "Plan de salle inattendu.";
+        }
+
         if (SyncEventTypes.CashEvents.Contains(e.Type))
         {
             return e.Order is null && e.Catalog is null && e.PrintStations is null && e.CashSession is not null && ValidOperator(e.Operator)
@@ -248,7 +259,8 @@ public sealed partial class SyncService(CloudDb db, TimeProvider time, ILogger<S
         }
 
         var o = e.Order;
-        if (!SyncProtocol.IsId(o.Id) || o.Number < 1 || o.Version < 1 || o.Status is not (SyncOrderStatus.Open or SyncOrderStatus.Submitted or SyncOrderStatus.Cancelled or SyncOrderStatus.Paid)
+        if (!SyncProtocol.IsId(o.Id) || o.Number < 1 || o.Version < 1 || o.Status is not (SyncOrderStatus.Open or SyncOrderStatus.Submitted or SyncOrderStatus.Cancelled or SyncOrderStatus.Paid
+                or SyncOrderStatus.Merged or SyncOrderStatus.Discarded)
             || o.Currency.Length != 3 || !o.Currency.All(char.IsAsciiLetterUpper)
             || o.Label is { Length: > 60 } || !ValidText(o.CreatedByName, 80) || !ValidText(o.UpdatedByName, 80)
             || o.SubmittedByName is not null && !ValidText(o.SubmittedByName, 80)
@@ -279,6 +291,11 @@ public sealed partial class SyncService(CloudDb db, TimeProvider time, ILogger<S
             return "Une annulation doit produire une commande annulée.";
         }
 
+        if (ValidateService(e, o) is { } serviceError)
+        {
+            return serviceError;
+        }
+
         if (o.Lines.Count > SyncProtocol.MaxOrderLines || o.Lines.Select(l => l.ProductId).Distinct(StringComparer.Ordinal).Count() != o.Lines.Count)
         {
             return "Lignes de commande invalides.";
@@ -287,7 +304,8 @@ public sealed partial class SyncService(CloudDb db, TimeProvider time, ILogger<S
         foreach (var l in o.Lines)
         {
             if (!ValidText(l.ProductId, 64) || !ValidText(l.Name, 200) || l.Quantity is < 1 or > 999 || l.UnitPriceMinor is < 0 or > 1_000_000_000
-                || l.LineTotalMinor != l.UnitPriceMinor * l.Quantity || l.StationId is not null && !ValidText(l.StationId, 40))
+                || l.LineTotalMinor != l.UnitPriceMinor * l.Quantity || l.StationId is not null && !ValidText(l.StationId, 40)
+                || l.SentQuantity is < 0 || l.SentQuantity > l.Quantity)
             {
                 return $"Ligne invalide ({Truncate(l.ProductId)}).";
             }
@@ -297,6 +315,67 @@ public sealed partial class SyncService(CloudDb db, TimeProvider time, ILogger<S
             ? ValidateFinancials(e, o)
             : "Totaux de commande incohérents.";
     }
+
+    /// <summary>
+    /// Phase 2.4C (doc 24): service fields consistent with the status (merged / discarded exactly when their timestamp is set,
+    /// a table only for dine-in), and each new event type producing the state it names.
+    /// </summary>
+    internal static string? ValidateService(SyncEvent e, SyncOrder o)
+    {
+        var s = o.Service;
+        if (s is null)
+        {
+            return o.Status is SyncOrderStatus.Merged or SyncOrderStatus.Discarded || e.Type is SyncEventTypes.TransferOrder or SyncEventTypes.MergeOrder
+                or SyncEventTypes.OrderMerged or SyncEventTypes.RequestBill or SyncEventTypes.DiscardOrder
+                ? "Service de la commande manquant." : null;
+        }
+
+        if (s.Mode is not ("dine_in" or "takeaway" or "counter") || s.Rounds is < 0 or > 1000
+            || s.TableId is not null && (s.Mode != "dine_in" || !ValidFloorId(s.TableId) || s.TableNumber is not (>= 1 and <= 999))
+            || s.TableId is null && s.TableNumber is not null || s.SpaceName is not null && !ValidText(s.SpaceName, 30)
+            || s.Covers is not null && (s.Covers is < 1 or > 99 || s.Mode != "dine_in")
+            || s.CustomerName is not null && !ValidText(s.CustomerName, 60)
+            || s.BillRequestedAt is not null && Timestamp(s.BillRequestedAt) is null
+            || (o.Status == SyncOrderStatus.Merged) != (s.MergedAt is not null && s.MergedIntoId is not null && o.CancelledAt is null && o.PaidAt is null)
+            || s.MergedIntoId is not null && (!SyncProtocol.IsId(s.MergedIntoId) || s.MergedIntoId == o.Id || Timestamp(s.MergedAt) is null)
+            || (o.Status == SyncOrderStatus.Discarded) != (s.DiscardedAt is not null && o.CancelledAt is null && o.PaidAt is null)
+            || s.DiscardedAt is not null && (Timestamp(s.DiscardedAt) is null || o.Lines.Any(l => l.SentQuantity > 0) || o.Payments is not null)
+            || s.MergedAt is not null && (o.Payments is not null || o.Refunds is not null || o.Discount is not null)
+            || o.Lines.Any(l => l.SentQuantity > 0) && s.Rounds == 0)
+        {
+            return "Service de la commande invalide.";
+        }
+
+        return e.Type switch
+        {
+            SyncEventTypes.OrderMerged when o.Status != SyncOrderStatus.Merged => "Une fusion doit produire une commande regroupée.",
+            SyncEventTypes.DiscardOrder when o.Status != SyncOrderStatus.Discarded => "Une libération doit produire une commande libérée.",
+            SyncEventTypes.TransferOrder when s.TableId is null => "Un transfert doit produire une commande à une table.",
+            _ => null,
+        };
+    }
+
+    /// <summary>Phase 2.4C: a floor plan — rooms and tables inside the design's 920 × 550 plan, unique ids and numbers.</summary>
+    internal static string? ValidateFloor(SyncFloor f)
+    {
+        if (f.Revision < 1 || f.Spaces is null || f.Spaces.Count is < 1 or > 12 || f.Tables is null || f.Tables.Count > 200
+            || f.Spaces.Any(s => !ValidFloorId(s.Id) || !ValidText(s.Name, 30))
+            || f.Spaces.Select(s => s.Id).Distinct(StringComparer.Ordinal).Count() != f.Spaces.Count)
+        {
+            return "Plan de salle invalide.";
+        }
+
+        var spaces = f.Spaces.Select(s => s.Id).ToHashSet(StringComparer.Ordinal);
+        return f.Tables.Any(t => !ValidFloorId(t.Id) || !spaces.Contains(t.SpaceId) || t.Shape is not ("round" or "square" or "rect")
+                || t.Number is < 1 or > 999 || t.Capacity is < 1 or > 20 || t.W is < 40 or > 400 || t.H is < 40 or > 400
+                || t.X < 0 || t.Y < 0 || t.X + t.W > 920 || t.Y + t.H > 550)
+            || f.Tables.Select(t => t.Id).Distinct(StringComparer.Ordinal).Count() != f.Tables.Count
+            || f.Tables.Select(t => t.Number).Distinct().Count() != f.Tables.Count
+            ? "Tables du plan invalides."
+            : null;
+    }
+
+    private static bool ValidFloorId(string? id) => id is { Length: >= 1 and <= 40 } && id.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_');
 
     /// <summary>Phase 2.4A (doc 22): discount, payments, refunds and settlement must be internally consistent, to the minor unit.</summary>
     internal static string? ValidateFinancials(SyncEvent e, SyncOrder o)
@@ -504,6 +583,24 @@ public sealed partial class SyncService(CloudDb db, TimeProvider time, ILogger<S
             return await ApplyCashAsync(gateway, e, cash, ct);
         }
 
+        if (e.Floor is { } floor)
+        {
+            var row = await db.BranchFloors.SingleOrDefaultAsync(x => x.BranchId == gateway.BranchId, ct);
+            if (row is null)
+            {
+                row = new BranchFloor { OrganizationId = gateway.OrganizationId, BusinessId = gateway.BusinessId, BranchId = gateway.BranchId };
+                db.BranchFloors.Add(row);
+            }
+            else if (floor.Revision <= row.Revision)
+            {
+                return $"Le plan de salle reviendrait à une révision antérieure ({floor.Revision} ≤ {row.Revision}).";
+            }
+
+            (row.Revision, row.Layout, row.TableCount, row.UpdatedAt, row.LastSequence) =
+                (floor.Revision, JsonSerializer.Serialize(floor, SyncProtocol.Json), floor.Tables.Count, Timestamp(e.OccurredAt)!.Value, e.Sequence);
+            return null;
+        }
+
         var o = e.Order!;
         var orderId = Guid.Parse(o.Id);
         if (await db.Orders.AnyAsync(x => x.BranchId == gateway.BranchId && x.Number == o.Number && x.Id != orderId, ct))
@@ -520,7 +617,10 @@ public sealed partial class SyncService(CloudDb db, TimeProvider time, ILogger<S
         }
         else if (o.Version < order.Version || order.Status == SyncOrderStatus.Submitted && o.Status == SyncOrderStatus.Open
             || order.Status == SyncOrderStatus.Cancelled && o.Status != SyncOrderStatus.Cancelled
-            || order.Status == SyncOrderStatus.Paid && o.Status is SyncOrderStatus.Open or SyncOrderStatus.Submitted)
+            || order.Status == SyncOrderStatus.Paid && o.Status is SyncOrderStatus.Open or SyncOrderStatus.Submitted
+            || order.Status is SyncOrderStatus.Merged or SyncOrderStatus.Discarded
+            || o.Lines.Any(l => (l.SentQuantity ?? 0) < (order.Lines.FirstOrDefault(x => x.ProductId == l.ProductId)?.SentQuantity ?? 0))
+            || order.Lines.Any(x => x.SentQuantity > 0 && o.Lines.All(l => l.ProductId != x.ProductId)))
         {
             // Events arrive in branch order, so this means the branch history is inconsistent: never regress.
             return $"La commande n°{o.Number} reviendrait à un état antérieur (version {o.Version} < {order.Version}).";
@@ -556,6 +656,13 @@ public sealed partial class SyncService(CloudDb db, TimeProvider time, ILogger<S
         (order.CancelledByOperatorId, order.CancelledByOperatorName) = (o.CancelledByOperator?.Id, o.CancelledByOperator?.Name);
         (order.CancelApprovedById, order.CancelApprovedByName) = (o.CancelApprovedBy?.Id, o.CancelApprovedBy?.Name);
         order.LastSequence = e.Sequence;
+        var service = o.Service;
+        order.Mode = service?.Mode ?? "counter";
+        (order.TableId, order.TableNumber, order.SpaceName, order.Covers, order.CustomerName) =
+            (service?.TableId, service?.TableNumber, service?.SpaceName, service?.Covers, service?.CustomerName);
+        (order.BillRequestedAt, order.MergedAt, order.DiscardedAt) = (Timestamp(service?.BillRequestedAt), Timestamp(service?.MergedAt), Timestamp(service?.DiscardedAt));
+        order.MergedIntoId = service?.MergedIntoId is { } into ? Guid.Parse(into) : null;
+        order.Rounds = service?.Rounds ?? (o.SubmittedAt is null ? 0 : 1);
 
         var lines = order.Lines.ToDictionary(l => l.ProductId, StringComparer.Ordinal);
         for (var i = 0; i < o.Lines.Count; i++)
@@ -569,6 +676,8 @@ public sealed partial class SyncService(CloudDb db, TimeProvider time, ILogger<S
 
             (line.LineNo, line.Name, line.UnitPriceMinor, line.Quantity, line.LineTotalMinor, line.StationId) =
                 (i + 1, l.Name, l.UnitPriceMinor, l.Quantity, l.LineTotalMinor, l.StationId);
+            // Pre-2.4C events omit it: a submitted order had sent everything.
+            line.SentQuantity = l.SentQuantity > 0 || service is not null ? l.SentQuantity ?? 0 : o.SubmittedAt is not null ? l.Quantity : 0;
         }
 
         foreach (var removed in lines.Values)

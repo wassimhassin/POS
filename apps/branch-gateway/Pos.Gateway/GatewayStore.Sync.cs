@@ -61,10 +61,11 @@ public sealed partial class GatewayStore
         IReadOnlyList<SyncProduct>? catalog,
         string now,
         SyncOperator? actor = null,
-        SyncCashSession? cashSession = null)
+        SyncCashSession? cashSession = null,
+        SyncFloor? floor = null)
     {
         var sequence = Convert.ToInt64(Scalar(connection, tx, "SELECT COALESCE(MAX(sequence), 0) + 1 FROM sync_outbox;"), CultureInfo.InvariantCulture);
-        var e = new SyncEvent(sequence, eventId, type, SyncProtocol.SchemaVersion, now, terminalId, order, printStations, catalog, actor, cashSession);
+        var e = new SyncEvent(sequence, eventId, type, SyncProtocol.SchemaVersion, now, terminalId, order, printStations, catalog, actor, cashSession, floor);
         using var insert = Command(connection, tx, """
             INSERT INTO sync_outbox (sequence, event_id, type, operation_position, payload, created_at)
             VALUES ($seq, $id, $type, $position, $payload, $now);
@@ -82,11 +83,23 @@ public sealed partial class GatewayStore
     /// <summary>Financial members are omitted when empty, so events of orders without payments hash exactly as before 2.4A.</summary>
     internal static SyncOrder ToSyncOrder(SharedOrder o, OrderOperatorIds ids, OrderService.SyncFinancials financials) => new(
         o.Id, o.Number, o.Label, o.Status, o.Version, o.Currency,
-        [.. o.Lines.Select(l => new SyncOrderLine(l.ProductId, l.Name, l.UnitPriceMinor, l.Quantity, l.LineTotalMinor, l.StationId))],
+        [.. o.Lines.Select(l => new SyncOrderLine(l.ProductId, l.Name, l.UnitPriceMinor, l.Quantity, l.LineTotalMinor, l.StationId, l.SentQuantity > 0 ? l.SentQuantity : null))],
         o.ItemCount, o.TotalMinor, o.CreatedByName, o.UpdatedByName, o.SubmittedByName, o.CreatedAt, o.UpdatedAt, o.SubmittedAt,
         Operator(ids.CreatedBy, o.CreatedByOperatorName), Operator(ids.SubmittedBy, o.SubmittedByOperatorName), o.CancelledAt,
         Operator(ids.CancelledBy, o.CancelledByOperatorName), o.CancelReason, Operator(ids.ApprovedBy, o.CancelApprovedByName),
-        financials.Discount, financials.Payments.Count > 0 ? financials.Payments : null, financials.Refunds.Count > 0 ? financials.Refunds : null, o.PaidAt, o.SplitBaseMinor);
+        financials.Discount, financials.Payments.Count > 0 ? financials.Payments : null, financials.Refunds.Count > 0 ? financials.Refunds : null, o.PaidAt, o.SplitBaseMinor,
+        ToSyncService(o));
+
+    /// <summary>
+    /// Phase 2.4C: omitted for an order with nothing table-related (a counter order never sent in rounds, the pre-2.4C
+    /// shape), so such events hash exactly as before.
+    /// </summary>
+    internal static SyncOrderService? ToSyncService(SharedOrder o) =>
+        o.Mode == OrderModes.Counter && o.TableId is null && o.Covers is null && o.CustomerName is null && o.BillRequestedAt is null
+            && o.MergedIntoId is null && o.DiscardedAt is null && o.Rounds <= 1
+            ? null
+            : new SyncOrderService(o.Mode, o.TableId, o.TableNumber, o.SpaceName, o.Covers, o.CustomerName, o.BillRequestedAt,
+                o.MergedIntoId, o.MergedAt, o.DiscardedAt, o.Rounds);
 
     private static SyncOperator? Operator(string? id, string? name) => id is not null && name is not null ? new SyncOperator(id, name) : null;
 

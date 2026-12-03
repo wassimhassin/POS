@@ -29,6 +29,10 @@ import {
   gatewayCli,
   gatewayExe,
   log,
+  posCounterSale,
+  posModule,
+  posSend,
+  posTileText,
   randomPort,
   runTest,
   startPostgres,
@@ -173,17 +177,13 @@ await runTest('catalog-sync', async (session) => {
     await session.stop(pos, { force: false });
     pos = await session.launch(posExe, posPort, 3); // the cloud catalog, from the POS database, before reconnecting
     await waitUntil(async () => (await state(pos.cdp)) === 'connected', 'POS reconnected');
-    await waitUntil(() => $(pos.cdp, `!!document.querySelector('[data-product-id="${espresso}"]')`), 'UI: cloud product displayed');
-    assert(!(await $(pos.cdp, `!!document.querySelector('[data-product-id="p-espresso"]')`)), 'UI: former local product no longer offered');
+    await posModule(pos.cdp, 'caisse');
+    await waitUntil(async () => (await posTileText(pos.cdp, espresso)) !== null, 'UI: cloud product displayed');
+    assert((await posTileText(pos.cdp, 'p-espresso')) === null, 'UI: former local product no longer offered');
 
-    // --- Sales priced from the cloud catalog: shared order in the UI, direct sale (draft) ---
-    await click(pos.cdp, '[data-testid="mode-shared"]');
-    await click(pos.cdp, '[data-testid="shared-new"]');
-    const uiOrder = await waitUntil(() => $(pos.cdp, `document.querySelector('[data-testid="shared-order"]')?.dataset.orderId`), 'UI: order created');
-    await click(pos.cdp, `[data-product-id="${espresso}"]`);
-    await waitUntil(() => $(pos.cdp, `!!document.querySelector('[data-testid="shared-line"][data-product-id="${espresso}"]')`), 'UI: cloud product added');
-    await click(pos.cdp, '[data-testid="shared-submit"]');
-    await waitUntil(() => $(pos.cdp, `document.querySelector('[data-testid="shared-order"]')?.dataset.status === 'submitted'`), 'UI: submitted');
+    // --- Sales priced from the cloud catalog: an order in the approved order view, direct sale (draft) ---
+    const uiOrder = await posCounterSale(pos.cdp, [espresso]);
+    await posSend(pos.cdp);
     const draft = await ok(pos.cdp, 'draft.save', { orderId: null, lines: [{ productId: couscous, quantity: 2 }] });
     assertEqual([draft.lines[0].unitPriceMinor, draft.lines[0].lineTotalMinor], [28000, 56000], 'direct sale priced from the cloud catalog');
     await ok(pos.cdp, 'draft.clear', { orderId: draft.id });

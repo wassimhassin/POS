@@ -866,6 +866,68 @@ public sealed partial class CashSessionService(GatewayStore store, ILogger<CashS
 
     private static GatewayException NotFound() => new(404, "cash_session_not_found", "Session de caisse introuvable.");
 
+    /// <summary>
+    /// Phase 2.4C: counts the prints of a closing report for the whole branch (every till), so a reprint from another till
+    /// is a numbered DUPLICATA too. Copy 1 is the original; a later copy needs <see cref="CashReportPrintRequest.ConfirmDuplicate"/>.
+    /// Idempotent by operation id (a retry returns the same copy number). Recorded before printing: a failed print leaves the
+    /// next copy marked as a duplicate (the safe direction).
+    /// </summary>
+    public CashReportPrintResponse RecordReportPrint(Caller caller, string sessionId, CashReportPrintRequest request)
+    {
+        ArgumentNullException.ThrowIfNull(caller);
+        ArgumentNullException.ThrowIfNull(request);
+        RequireSessionId(sessionId);
+        if (!GatewayProtocol.IsId(request.OperationId))
+        {
+            throw new GatewayException(400, "invalid_operation_id", "Identifiant invalide.");
+        }
+
+        lock (store.WriteLock)
+        {
+            using var connection = store.Database.OpenConnection();
+            using var tx = connection.BeginTransaction();
+            using (var replay = GatewayStore.Command(connection, tx, "SELECT session_id, copy, terminal_id FROM cash_report_prints WHERE operation_id = $op;"))
+            {
+                replay.Parameters.AddWithValue("$op", request.OperationId);
+                using var reader = replay.ExecuteReader();
+                if (reader.Read())
+                {
+                    return reader.GetString(0) == sessionId && reader.GetString(2) == caller.Terminal.TerminalId
+                        ? new CashReportPrintResponse(reader.GetInt32(1))
+                        : throw new GatewayException(409, "idempotency_key_reused", "Cet identifiant d'opération a déjà été utilisé pour une autre requête.");
+                }
+            }
+
+            var row = Load(connection, tx, sessionId) ?? throw NotFound();
+            if (row.Status != CashSessionStatus.Closed)
+            {
+                throw new GatewayException(409, "cash_session_open", "Le rapport de clôture s'imprime une fois la caisse clôturée.");
+            }
+
+            using var next = GatewayStore.Command(connection, tx, "SELECT COALESCE(MAX(copy), 0) + 1 FROM cash_report_prints WHERE session_id = $id;");
+            next.Parameters.AddWithValue("$id", sessionId);
+            var copy = Convert.ToInt32(next.ExecuteScalar(), System.Globalization.CultureInfo.InvariantCulture);
+            if (copy > 1 && !request.ConfirmDuplicate)
+            {
+                throw new GatewayException(409, "duplicate_confirmation_required",
+                    "Ce rapport a déjà été imprimé. Une nouvelle impression produira un DOUBLON marqué comme tel.");
+            }
+
+            using var insert = GatewayStore.Command(connection, tx, """
+                INSERT INTO cash_report_prints (session_id, copy, operation_id, terminal_id, operator_name, at) VALUES ($id, $copy, $op, $terminal, $name, $now);
+                """);
+            insert.Parameters.AddWithValue("$id", sessionId);
+            insert.Parameters.AddWithValue("$copy", copy);
+            insert.Parameters.AddWithValue("$op", request.OperationId);
+            insert.Parameters.AddWithValue("$terminal", caller.Terminal.TerminalId);
+            insert.Parameters.AddWithValue("$name", (object?)caller.Actor?.Name ?? DBNull.Value);
+            insert.Parameters.AddWithValue("$now", store.Now());
+            insert.ExecuteNonQuery();
+            tx.Commit();
+            return new CashReportPrintResponse(copy);
+        }
+    }
+
     [LoggerMessage(EventId = 2401, Level = LogLevel.Information, Message = "Cash operation {OperationType} {OperationId} applied on terminal {TerminalId} (session {SessionNumber} v{Version}, outbox {Sequence})")]
     private static partial void LogApplied(ILogger logger, string operationType, string operationId, string terminalId, int sessionNumber, long version, long sequence);
 

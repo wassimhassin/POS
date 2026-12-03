@@ -195,6 +195,25 @@ public sealed partial class GatewayProcess : IAsyncDisposable
         return (process.ExitCode, stdout.Result + stderr.Result);
     }
 
+    /// <summary>Direct write to the gateway's SQLite file (test setup only: simulates data the API cannot produce).</summary>
+    public void Execute(string sql, params (string Name, object Value)[] parameters)
+    {
+        using var connection = new SqliteConnection(new SqliteConnectionStringBuilder
+        {
+            DataSource = Path.Combine(DataDir, "gateway.db"),
+            Pooling = false,
+        }.ToString());
+        connection.Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = sql;
+        foreach (var (name, value) in parameters)
+        {
+            command.Parameters.AddWithValue(name, value);
+        }
+
+        command.ExecuteNonQuery();
+    }
+
     /// <summary>Direct read access to the gateway's SQLite file: ground truth for assertions.</summary>
     public long Count(string sql, params (string Name, object Value)[] parameters)
     {

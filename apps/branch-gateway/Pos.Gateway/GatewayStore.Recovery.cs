@@ -257,6 +257,19 @@ public sealed partial class GatewayStore
 
             CashSessionService.RecordImportedResult(connection, tx, position.Value, e.EventId, cash.Id);
         }
+        else if (e.Type == SyncEventTypes.FloorPublished)
+        {
+            // Phase 2.4C: a floor plan revision (not an operation: a till retrying the save gets the stored revision).
+            if (e.Floor is not { } floor)
+            {
+                return "événement de plan de salle sans plan";
+            }
+
+            if (FloorService.Import(connection, tx, floor, e.EventId, e.TerminalId, e.OccurredAt) is { } error)
+            {
+                return error;
+            }
+        }
         else if (e.Type != SyncEventTypes.CatalogPublished)
         {
             if (e.Order is not { } order)
@@ -265,7 +278,7 @@ public sealed partial class GatewayStore
             }
 
             var terminal = EnsureTerminal(connection, tx, e.TerminalId, now, notes);
-            if (SyncEventTypes.OrderEvents.Contains(e.Type) && e.Type != SyncEventTypes.OrderImported)
+            if (SyncEventTypes.OrderEvents.Contains(e.Type) && e.Type is not (SyncEventTypes.OrderImported or SyncEventTypes.OrderMerged))
             {
                 // request_hash NULL marks an imported operation: a terminal retrying the same id gets the stored result.
                 using var insert = Command(connection, tx, """
@@ -284,7 +297,7 @@ public sealed partial class GatewayStore
                 return error;
             }
 
-            if (e.Type == SyncEventTypes.Submit)
+            if (e.PrintStations is { Count: > 0 })
             {
                 foreach (var station in e.PrintStations ?? [])
                 {
@@ -376,13 +389,16 @@ public sealed partial class GatewayStore
 
         // A cancelled order keeps its stored status (open or submitted) with cancelled_at set (doc 20).
         var submitted = order.SubmittedAt is not null;
+        var service = order.Service;
         using (var upsert = Command(connection, tx, existingVersion is null
             ? """
               INSERT INTO shared_orders (id, branch_id, number, label, status, version, currency, created_by, created_at, updated_by, updated_at, submitted_by, submitted_at,
                   created_by_operator_id, created_by_operator_name, submitted_by_operator_id, submitted_by_operator_name, cancelled_at,
-                  cancelled_by_operator_id, cancelled_by_operator_name, cancel_reason, cancel_approved_by_id, cancel_approved_by_name)
+                  cancelled_by_operator_id, cancelled_by_operator_name, cancel_reason, cancel_approved_by_id, cancel_approved_by_name,
+                  mode, table_id, table_number, space_name, covers, customer_name, bill_requested_at, merged_into_id, merged_at, discarded_at, rounds)
               VALUES ($id, (SELECT branch_id FROM gateway_identity WHERE id = 1), $number, $label, $status, $version, $currency, $terminal, $created, $terminal, $updated, $submittedBy, $submittedAt,
-                  $coId, $coName, $soId, $soName, $cancelledAt, $caId, $caName, $reason, $apId, $apName);
+                  $coId, $coName, $soId, $soName, $cancelledAt, $caId, $caName, $reason, $apId, $apName,
+                  $mode, $table, $tableNumber, $space, $covers, $customer, $bill, $mergedInto, $mergedAt, $discardedAt, $rounds);
               """
             : """
               UPDATE shared_orders SET label = $label, status = $status, version = $version, updated_by = $terminal, updated_at = $updated,
@@ -391,7 +407,9 @@ public sealed partial class GatewayStore
                   submitted_by_operator_id = COALESCE(submitted_by_operator_id, $soId), submitted_by_operator_name = COALESCE(submitted_by_operator_name, $soName),
                   cancelled_at = COALESCE(cancelled_at, $cancelledAt), cancelled_by_operator_id = COALESCE(cancelled_by_operator_id, $caId),
                   cancelled_by_operator_name = COALESCE(cancelled_by_operator_name, $caName), cancel_reason = COALESCE(cancel_reason, $reason),
-                  cancel_approved_by_id = COALESCE(cancel_approved_by_id, $apId), cancel_approved_by_name = COALESCE(cancel_approved_by_name, $apName)
+                  cancel_approved_by_id = COALESCE(cancel_approved_by_id, $apId), cancel_approved_by_name = COALESCE(cancel_approved_by_name, $apName),
+                  mode = $mode, table_id = $table, table_number = $tableNumber, space_name = $space, covers = $covers, customer_name = $customer,
+                  bill_requested_at = $bill, rounds = $rounds
               WHERE id = $id;
               """))
         {
@@ -416,37 +434,93 @@ public sealed partial class GatewayStore
             upsert.Parameters.AddWithValue("$updated", order.UpdatedAt);
             upsert.Parameters.AddWithValue("$submittedBy", submitted ? terminal : DBNull.Value);
             upsert.Parameters.AddWithValue("$submittedAt", (object?)order.SubmittedAt ?? DBNull.Value);
-            upsert.ExecuteNonQuery();
+            upsert.Parameters.AddWithValue("$mode", service?.Mode ?? OrderModes.Counter);
+            upsert.Parameters.AddWithValue("$table", (object?)service?.TableId ?? DBNull.Value);
+            upsert.Parameters.AddWithValue("$tableNumber", (object?)service?.TableNumber ?? DBNull.Value);
+            upsert.Parameters.AddWithValue("$space", (object?)service?.SpaceName ?? DBNull.Value);
+            upsert.Parameters.AddWithValue("$covers", (object?)service?.Covers ?? DBNull.Value);
+            upsert.Parameters.AddWithValue("$customer", (object?)service?.CustomerName ?? DBNull.Value);
+            upsert.Parameters.AddWithValue("$bill", (object?)service?.BillRequestedAt ?? DBNull.Value);
+            upsert.Parameters.AddWithValue("$mergedInto", (object?)service?.MergedIntoId ?? DBNull.Value);
+            upsert.Parameters.AddWithValue("$mergedAt", (object?)service?.MergedAt ?? DBNull.Value);
+            upsert.Parameters.AddWithValue("$discardedAt", (object?)service?.DiscardedAt ?? DBNull.Value);
+            upsert.Parameters.AddWithValue("$rounds", service?.Rounds ?? (submitted ? 1 : 0));
+            try
+            {
+                upsert.ExecuteNonQuery();
+            }
+            catch (SqliteException ex) when (ex.SqliteErrorCode == 19)
+            {
+                return $"commande n°{order.Number} : table absente du plan local ou déjà occupée";
+            }
+        }
+
+        // Phase 2.4C: the final states are set last (once set, the row is final).
+        if (existingVersion is not null && (service?.MergedAt is not null || service?.DiscardedAt is not null))
+        {
+            using var close = Command(connection, tx, "UPDATE shared_orders SET merged_into_id = $into, merged_at = $merged, discarded_at = $discarded WHERE id = $id;");
+            close.Parameters.AddWithValue("$id", order.Id);
+            close.Parameters.AddWithValue("$into", (object?)service.MergedIntoId ?? DBNull.Value);
+            close.Parameters.AddWithValue("$merged", (object?)service.MergedAt ?? DBNull.Value);
+            close.Parameters.AddWithValue("$discarded", (object?)service.DiscardedAt ?? DBNull.Value);
+            close.ExecuteNonQuery();
         }
 
         // Phase 2.4A: once a payment exists the lines are frozen (and identical in every later snapshot): never rewritten.
+        // Phase 2.4C: lines are reconciled in place (units sent to preparation can never be deleted or reduced).
         var localPayments = CountPayments(connection, tx, order.Id);
         if (localPayments == 0)
         {
-            using var delete = Command(connection, tx, "DELETE FROM shared_order_lines WHERE order_id = $id;");
-            delete.Parameters.AddWithValue("$id", order.Id);
-            delete.ExecuteNonQuery();
-        }
+            var keep = order.Lines.Select(l => l.ProductId).ToList();
+            using (var stale = Command(connection, tx, "SELECT product_id FROM shared_order_lines WHERE order_id = $id;"))
+            {
+                stale.Parameters.AddWithValue("$id", order.Id);
+                using var reader = stale.ExecuteReader();
+                var remove = new List<string>();
+                while (reader.Read())
+                {
+                    if (!keep.Contains(reader.GetString(0), StringComparer.Ordinal))
+                    {
+                        remove.Add(reader.GetString(0));
+                    }
+                }
 
-        var lineNo = 0;
-        foreach (var line in localPayments == 0 ? order.Lines : [])
-        {
-            using var insert = Command(connection, tx, """
-                INSERT INTO shared_order_lines (order_id, product_id, line_no, product_name, unit_price_minor, quantity) VALUES ($o, $p, $n, $name, $price, $q);
-                """);
-            insert.Parameters.AddWithValue("$o", order.Id);
-            insert.Parameters.AddWithValue("$p", line.ProductId);
-            insert.Parameters.AddWithValue("$n", ++lineNo);
-            insert.Parameters.AddWithValue("$name", line.Name);
-            insert.Parameters.AddWithValue("$price", line.UnitPriceMinor);
-            insert.Parameters.AddWithValue("$q", line.Quantity);
-            try
-            {
-                insert.ExecuteNonQuery();
+                reader.Close();
+                foreach (var productId in remove)
+                {
+                    using var delete = Command(connection, tx, "DELETE FROM shared_order_lines WHERE order_id = $id AND product_id = $p;");
+                    delete.Parameters.AddWithValue("$id", order.Id);
+                    delete.Parameters.AddWithValue("$p", productId);
+                    delete.ExecuteNonQuery();
+                }
             }
-            catch (SqliteException ex) when (ex.SqliteErrorCode == 19) // constraint: product absent from the restored catalog
+
+            var lineNo = 0;
+            foreach (var line in order.Lines)
             {
-                return $"commande n°{order.Number} : produit {line.ProductId} absent du catalogue local";
+                using var upsert = Command(connection, tx, """
+                    INSERT INTO shared_order_lines (order_id, product_id, line_no, product_name, unit_price_minor, quantity, sent_quantity, sent_at)
+                    VALUES ($o, $p, $n, $name, $price, $q, $sent, CASE WHEN $sent > 0 THEN $at END)
+                    ON CONFLICT (order_id, product_id) DO UPDATE SET line_no = excluded.line_no, product_name = excluded.product_name,
+                        unit_price_minor = excluded.unit_price_minor, quantity = excluded.quantity, sent_quantity = excluded.sent_quantity,
+                        sent_at = CASE WHEN excluded.sent_quantity > shared_order_lines.sent_quantity THEN $at ELSE shared_order_lines.sent_at END;
+                    """);
+                upsert.Parameters.AddWithValue("$o", order.Id);
+                upsert.Parameters.AddWithValue("$p", line.ProductId);
+                upsert.Parameters.AddWithValue("$n", ++lineNo);
+                upsert.Parameters.AddWithValue("$name", line.Name);
+                upsert.Parameters.AddWithValue("$price", line.UnitPriceMinor);
+                upsert.Parameters.AddWithValue("$q", line.Quantity);
+                upsert.Parameters.AddWithValue("$sent", line.SentQuantity > 0 ? line.SentQuantity : order.SubmittedAt is not null && order.Service is null ? line.Quantity : 0);
+                upsert.Parameters.AddWithValue("$at", order.UpdatedAt);
+                try
+                {
+                    upsert.ExecuteNonQuery();
+                }
+                catch (SqliteException ex) when (ex.SqliteErrorCode == 19) // constraint: product absent from the restored catalog, or sent units reduced
+                {
+                    return $"commande n°{order.Number} : ligne {line.ProductId} incompatible (catalogue local ou articles déjà envoyés)";
+                }
             }
         }
 
@@ -568,8 +642,10 @@ public sealed partial class GatewayStore
             (name, width) = (reader.GetString(0), reader.GetInt32(1));
         }
 
-        using (var exists = Command(connection, tx, "SELECT print_job_id FROM print_intents WHERE order_id = $o AND station_id = $s;"))
+        var round = Math.Max(1, order.Service?.Rounds ?? 1);
+        using (var exists = Command(connection, tx, "SELECT print_job_id FROM print_intents WHERE order_id = $o AND round = $r AND station_id = $s;"))
         {
+            exists.Parameters.AddWithValue("$r", round);
             exists.Parameters.AddWithValue("$o", order.Id);
             exists.Parameters.AddWithValue("$s", stationId);
             if (exists.ExecuteScalar() is string existingJob)
@@ -600,8 +676,9 @@ public sealed partial class GatewayStore
             log.ExecuteNonQuery();
         }
 
-        using (var intent = Command(connection, tx, "INSERT INTO print_intents (order_id, station_id, print_job_id, operation_id, created_at) VALUES ($o, $s, $j, $op, $now);"))
+        using (var intent = Command(connection, tx, "INSERT INTO print_intents (order_id, round, station_id, print_job_id, operation_id, created_at) VALUES ($o, $r, $s, $j, $op, $now);"))
         {
+            intent.Parameters.AddWithValue("$r", round);
             intent.Parameters.AddWithValue("$o", order.Id);
             intent.Parameters.AddWithValue("$s", stationId);
             intent.Parameters.AddWithValue("$j", jobId);

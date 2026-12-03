@@ -1,0 +1,118 @@
+[
+ [
+  "position:absolute;left:50%;top:50%;width:1366px;height:768px;flex:none;transform:translate(-50%, -50%) scale({{scale}});transform-origin:center center;background:var(--canvas);overflow:hidden;display:flex;border-radius:{{stageRadius}};box-shadow:{{stageShadow}};",
+  "position:absolute;inset:0;background:var(--canvas);overflow:hidden;display:flex;"
+ ],
+ [
+  ">Dar Yasmine<",
+  ">{{bizName}}<"
+ ],
+ [
+  ">Caisse 02 · Service du midi<",
+  ">{{termLabel}}<"
+ ],
+ [
+  ">y</span>",
+  ">{{bizMark}}</span>"
+ ],
+ [
+  "Menu principal · Caisse 02",
+  "Menu principal · {{termName}}"
+ ],
+ [
+  "left:{{toastLeft}}px",
+  "left:{{toastLeft}}"
+ ],
+ [
+  "width:380px;flex:none;margin:10px 10px 10px 0;",
+  "width:var(--ov-aside, 380px);flex:none;margin:10px 10px 10px 0;"
+ ],
+ [
+  "grid-template-columns:104px minmax(0, 1fr) 170px 214px 124px 16px",
+  "grid-template-columns:var(--od-cols, 104px minmax(0, 1fr) 170px 214px 124px 16px)"
+ ],
+ [
+  "width:330px;height:52px;border-radius:18px;background:var(--sunken);flex:none;",
+  "width:var(--od-search, 330px);height:52px;border-radius:18px;background:var(--sunken);flex:none;"
+ ],
+ [
+  "width:350px;flex:none;display:flex;flex-direction:column;min-height:0;",
+  "width:var(--m-left, 350px);flex:none;display:flex;flex-direction:column;min-height:0;"
+ ],
+ [
+  "<div ref=\"{{floorRef}}\" style=\"position:relative;flex:1;min-height:0;border-radius:28px;background:var(--sunken);overflow:hidden;\">",
+  "<div ref=\"{{floorRef}}\" style=\"position:relative;flex:1;min-height:0;border-radius:28px;background:var(--sunken);overflow:hidden;\"><div data-tdplan=\"1\" style=\"position:absolute;left:0;top:0;width:920px;height:550px;transform-origin:0 0;transform:scale({{tdK}});\">"
+ ],
+ [
+  "      </sc-for>\n    </div>\n  </section>\n</main>",
+  "      </sc-for>\n    </div></div>\n  </section>\n</main>"
+ ],
+ [
+  "data-nwind=\"1\" onClick=\"{{nwTap}}\"",
+  "data-nwind=\"1\" data-testid=\"gateway-status\" data-state=\"{{nwState}}\" onClick=\"{{nwTap}}\""
+ ],
+ [
+  "<button onClick=\"{{send}}\" aria-label=\"Envoyer en préparation\"",
+  "<button data-pos-send=\"1\" onClick=\"{{send}}\" aria-label=\"Envoyer en préparation\""
+ ],
+ [
+  "<button ref=\"{{payBtnRef}}\" onClick=\"{{openCo}}\"",
+  "<button data-pos-pay=\"1\" ref=\"{{payBtnRef}}\" onClick=\"{{openCo}}\""
+ ],
+ [
+  "<button onClick=\"{{clearOrder}}\"",
+  "<button data-pos-clear=\"1\" onClick=\"{{clearOrder}}\""
+ ],
+ [
+  "<button onClick=\"{{m.tap}}\" aria-pressed=\"{{m.on}}\"",
+  "<button data-pos-mode=\"{{m.id}}\" onClick=\"{{m.tap}}\" aria-pressed=\"{{m.on}}\""
+ ],
+ [
+  "<button onClick=\"{{flConfirmYes}}\"",
+  "<button data-flok=\"1\" onClick=\"{{flConfirmYes}}\""
+ ],
+ [
+  "<button onClick=\"{{flStartTransfer}}\"",
+  "<button data-fltransfer=\"1\" onClick=\"{{flStartTransfer}}\""
+ ],
+ [
+  "<button onClick=\"{{flStartMerge}}\"",
+  "<button data-flmerge=\"1\" onClick=\"{{flStartMerge}}\""
+ ],
+ [
+  "<button onClick=\"{{flToEdit}}\"",
+  "<button data-fledit=\"1\" onClick=\"{{flToEdit}}\""
+ ],
+ [
+  "<button onClick=\"{{odAskCancel}}\"",
+  "<button data-odcancel=\"1\" onClick=\"{{odAskCancel}}\""
+ ],
+ [
+  "<button onClick=\"{{r.tap}}\" aria-pressed=\"{{r.on}}\"",
+  "<button data-reason=\"{{r.label}}\" onClick=\"{{r.tap}}\" aria-pressed=\"{{r.on}}\""
+ ],
+ [
+  "<button onClick=\"{{odPreview}}\"",
+  "<button data-odpreview=\"1\" onClick=\"{{odPreview}}\""
+ ],
+ [
+  "<button onClick=\"{{odRcptPrint}}\"",
+  "<button data-odprint=\"1\" onClick=\"{{odRcptPrint}}\""
+ ],
+ [
+  "<button onClick=\"{{odReprint}}\"",
+  "<sc-if value=\"{{od.canRefund}}\" hint-placeholder-val=\"{{false}}\"><button data-odrefund=\"1\" onClick=\"{{odRefund}}\" aria-label=\"Rembourser\" style=\"width:60px;height:60px;border-radius:19px;background:var(--sunken);color:var(--ink);display:grid;place-items:center;flex:none;\" style-active=\"transform:scale(.95)\"><svg width=\"20\" height=\"20\" viewBox=\"0 0 24 24\" style=\"fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round;\"><path d=\"M9 14L4 9l5-5\"></path><path d=\"M4 9h10.5a5.5 5.5 0 0 1 0 11H11\"></path></svg></button></sc-if>\n          <button data-odreprint=\"1\" onClick=\"{{odReprint}}\""
+ ],
+ [
+  "<button onClick=\"{{p.add}}\"",
+  "<button data-fladd=\"{{p.name}}\" onClick=\"{{p.add}}\""
+ ],
+ [
+  "<button onClick=\"{{flToService}}\"",
+  "<button data-flsvc=\"1\" onClick=\"{{flToService}}\""
+ ],
+ [
+  "<button onClick=\"{{lockPos}}\"",
+  "<button data-testid=\"operator-lock\" onClick=\"{{lockPos}}\""
+ ]
+]

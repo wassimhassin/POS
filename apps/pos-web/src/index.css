@@ -69,6 +69,12 @@ body {
   --dock: #25211d;
   --dockInk: #f3ede5;
   --dockKey: rgba(255, 255, 255, 0.09);
+  --dockInk2: #b5ab9f;
+  --seat: #d9d0c3;
+  --shRaised: 0 1px 2px rgba(70, 45, 20, 0.06), 0 12px 26px -12px rgba(70, 45, 20, 0.22);
+  --shTicket: 0 1px 2px rgba(70, 45, 20, 0.05), 0 24px 50px -30px rgba(70, 45, 20, 0.35);
+  --tL: 0.962;
+  --tC: 0.03;
   --serif: "Newsreader", "Georgia", "Times New Roman", serif;
   font-family: "Geist", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
   color: var(--ink);
@@ -89,6 +95,12 @@ body {
   --dock: #2b2723;
   --dockInk: #f3ede5;
   --dockKey: rgba(255, 255, 255, 0.07);
+  --dockInk2: #a69c91;
+  --seat: #2e2a26;
+  --shRaised: 0 1px 0 rgba(255, 255, 255, 0.05) inset, 0 14px 30px -12px rgba(0, 0, 0, 0.75);
+  --shTicket: 0 0 0 1px rgba(255, 255, 255, 0.035), 0 24px 50px -30px rgba(0, 0, 0, 0.8);
+  --tL: 0.255;
+  --tC: 0.026;
   --shTile: 0 1px 0 rgba(255, 255, 255, 0.035) inset, 0 8px 18px -10px rgba(0, 0, 0, 0.6);
   --shSheet: 0 0 0 1px rgba(255, 255, 255, 0.05), 0 40px 100px -30px rgba(0, 0, 0, 0.85);
   --ok: oklch(0.78 0.09 135);

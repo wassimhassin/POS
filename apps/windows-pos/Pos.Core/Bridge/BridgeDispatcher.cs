@@ -49,6 +49,7 @@ public sealed partial class BridgeDispatcher
         "print.destinations.update", "gateway.unpair", "shared.create", "shared.addItem", "shared.setQuantity", "shared.submit",
         "shared.cancel", "terminal.enrollCode", "checkout.pay", "checkout.discount", "checkout.refund", "checkout.receipt",
         "cash.open", "cash.movement", "cash.count", "cash.close", "cash.print",
+        "order.save", "order.transfer", "order.merge", "order.bill", "order.discard", "floor.save", "till.state.save",
     };
 
     private readonly SetupService? _setup;
@@ -82,6 +83,16 @@ public sealed partial class BridgeDispatcher
             {
                 var req = Read<DraftSavePayload>(p);
                 return drafts.Save(req.OrderId, req.Lines.Select(l => new DraftLineInput(l.ProductId, l.Quantity)).ToList());
+            },
+            ["till.state.load"] = p =>
+            {
+                Read<EmptyPayload>(p);
+                return new { json = drafts.GetTillState() };
+            },
+            ["till.state.save"] = p =>
+            {
+                drafts.SaveTillState(Read<TillStatePayload>(p).Json);
+                return new { };
             },
             ["draft.clear"] = p =>
             {
@@ -284,9 +295,58 @@ public sealed partial class BridgeDispatcher
             ["cash.print"] = async p =>
             {
                 // Printed from the gateway's closed session (never from UI data); a printer failure leaves the session untouched.
+                // Phase 2.4C: the copy number is counted by the gateway for every till (a reprint elsewhere is a DUPLICATA too).
                 var req = Read<CashPrintPayload>(p);
                 var session = await Gateway().CashSessionAsync(req.SessionId).ConfigureAwait(false);
-                return printing.EnqueueCashReport(session, req.ConfirmDuplicate);
+                var copy = await Gateway().RecordCashReportPrintAsync(req.OperationId ?? Guid.NewGuid().ToString("D"), req.SessionId, req.ConfirmDuplicate)
+                    .ConfigureAwait(false);
+                return printing.EnqueueCashReport(session, req.ConfirmDuplicate, copy);
+            },
+
+            // --- Phase 2.4C: tables, service and history (doc 24). The gateway enforces every rule and permission. ---
+            ["order.save"] = async p =>
+            {
+                var req = Read<OrderSavePayload>(p);
+                return await Gateway().SaveOrderAsync(req.OperationId, new SaveOrderRequest(req.OperationId, req.OrderId, req.ExpectedVersion, req.Mode,
+                    req.TableId, req.Covers, req.CustomerName, [.. (req.Lines ?? []).Select(l => new OrderLineQuantity(l.ProductId, l.Quantity))], req.Send))
+                    .ConfigureAwait(false);
+            },
+            ["order.transfer"] = async p =>
+            {
+                var req = Read<OrderTransferPayload>(p);
+                return await Gateway().TransferOrderAsync(req.OperationId, req.OrderId, req.ExpectedVersion, req.TableId).ConfigureAwait(false);
+            },
+            ["order.merge"] = async p =>
+            {
+                var req = Read<OrderMergePayload>(p);
+                return await Gateway().MergeOrderAsync(req.OperationId, req.OrderId, req.ExpectedVersion, req.TargetOrderId, req.TargetExpectedVersion)
+                    .ConfigureAwait(false);
+            },
+            ["order.bill"] = async p =>
+            {
+                var req = Read<OrderBillPayload>(p);
+                return await Gateway().RequestBillAsync(req.OperationId, req.OrderId, req.ExpectedVersion, req.Requested).ConfigureAwait(false);
+            },
+            ["order.discard"] = async p =>
+            {
+                var req = Read<OrderVersionPayload>(p);
+                return await Gateway().DiscardOrderAsync(req.OperationId, req.OrderId, req.ExpectedVersion).ConfigureAwait(false);
+            },
+            ["order.history"] = async p =>
+            {
+                var req = Read<OrderHistoryPayload>(p);
+                return await Gateway().OrderHistoryAsync(req.Q, req.Status, req.Mode, req.From, req.To, req.Limit, req.Before).ConfigureAwait(false);
+            },
+            ["floor.get"] = async p =>
+            {
+                Read<EmptyPayload>(p);
+                return await Gateway().FloorAsync().ConfigureAwait(false);
+            },
+            ["floor.save"] = async p =>
+            {
+                var req = Read<FloorSavePayload>(p);
+                return await Gateway().SaveFloorAsync(req.OperationId,
+                    new SaveFloorRequest(req.OperationId, req.ExpectedRevision, req.Spaces, req.Tables, req.ApprovalToken)).ConfigureAwait(false);
             },
 
             // --- Phase 2.2C: staff PIN on the gateway. PINs pass through and are never logged (payloads are not logged). ---
@@ -536,7 +596,27 @@ public sealed partial class BridgeDispatcher
 
     private sealed record CashClosePayload(string OperationId, string SessionId, long ExpectedVersion, string? Reason, string? ApprovalToken);
 
-    private sealed record CashPrintPayload(string SessionId, bool ConfirmDuplicate);
+    private sealed record CashPrintPayload(string SessionId, bool ConfirmDuplicate, string? OperationId = null);
+
+    private sealed record TillStatePayload(string? Json);
+
+    private sealed record OrderLinePayload(string ProductId, int Quantity);
+
+    private sealed record OrderSavePayload(string OperationId, string? OrderId, long? ExpectedVersion, string Mode, string? TableId, int? Covers,
+        string? CustomerName, IReadOnlyList<OrderLinePayload>? Lines, bool Send);
+
+    private sealed record OrderTransferPayload(string OperationId, string OrderId, long ExpectedVersion, string TableId);
+
+    private sealed record OrderMergePayload(string OperationId, string OrderId, long ExpectedVersion, string TargetOrderId, long TargetExpectedVersion);
+
+    private sealed record OrderBillPayload(string OperationId, string OrderId, long ExpectedVersion, bool Requested);
+
+    private sealed record OrderVersionPayload(string OperationId, string OrderId, long ExpectedVersion);
+
+    private sealed record OrderHistoryPayload(string? Q, string? Status, string? Mode, string? From, string? To, int? Limit, int? Before);
+
+    private sealed record FloorSavePayload(string OperationId, long ExpectedRevision, IReadOnlyList<FloorSpace> Spaces, IReadOnlyList<FloorTable> Tables,
+        string? ApprovalToken);
 
     private sealed record JobPayload(string JobId);
 

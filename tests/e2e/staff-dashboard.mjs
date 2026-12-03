@@ -29,6 +29,12 @@ import {
   gatewayCli,
   gatewayExe,
   log,
+  posCounterSale,
+  posModule,
+  posOpenOrder,
+  posSend,
+  posState,
+  posTileText,
   randomPort,
   runTest,
   sleep,
@@ -253,14 +259,14 @@ await runTest('staff-dashboard', async (session) => {
     await fill(pos.cdp, 'gw-code', /Code d'appairage : (\S+)/.exec(pairing)[1]);
     await click(pos.cdp, '[data-testid="gw-enroll"]');
     await waitUntil(async () => (await state(pos.cdp)) === 'connected', 'POS connected to the gateway');
-    await waitUntil(() => $(pos.cdp, `document.querySelectorAll('[data-testid="product-card"]').length === 2`), 'POS grid shows the cloud catalog');
+    await waitUntil(() => $(pos.cdp, `document.querySelector('[data-testid="pos"]').dataset.products === '2'`), 'POS grid shows the cloud catalog');
     await waitUntil(() => exists(pos.cdp, '[data-testid="pin-dialog"]'), 'till locked: PIN dialog shown');
 
     await typePin(pos.cdp, '1111');
     await waitUntil(() => $(pos.cdp, `document.querySelector('[data-testid="pin-message"]')?.dataset.tone === 'danger'`), 'wrong PIN refused on the keypad');
     await typePin(pos.cdp, lina.pin);
-    await waitUntil(() => $(pos.cdp, `document.querySelector('[data-testid="operator-chip"]')?.dataset.operator`), 'operator signed in');
-    assertEqual(await $(pos.cdp, `document.querySelector('[data-testid="operator-chip"]').dataset.operator`), 'Lina Ben Salah', 'operator chip');
+    await waitUntil(async () => (await posState(pos.cdp)).operator, 'operator signed in');
+    assertEqual((await posState(pos.cdp)).operator, 'Lina Ben Salah', 'operator chip');
     await waitUntil(async () => !(await exists(pos.cdp, '[data-testid="pin-dialog"]')), 'PIN dialog closed');
 
     // --- Owner Dashboard in a real browser: sign-in with MFA, price change ---
@@ -295,20 +301,17 @@ await runTest('staff-dashboard', async (session) => {
     assertEqual(Number(pg.psql(`SELECT price_minor FROM catalog_products WHERE id = '${espresso}'`)), 3200, 'cloud: price changed from the dashboard');
 
     // --- Live grid refresh on the POS ---
+    await posModule(pos.cdp, 'caisse');
     await waitUntil(
-      () => $(pos.cdp, `document.querySelector('[data-testid="product-card"][data-product-id="${espresso}"]')?.textContent.includes('3,200')`),
+      async () => ((await posTileText(pos.cdp, espresso)) ?? '').includes('3,200'),
       'POS grid shows the new price live',
       45_000,
     );
 
     // --- Shared order attributed to the operator; cancellation needs the manager ---
-    await click(pos.cdp, '[data-testid="mode-shared"]');
-    await click(pos.cdp, '[data-testid="shared-new"]');
-    const orderId = await waitUntil(() => $(pos.cdp, `document.querySelector('[data-testid="shared-order"]')?.dataset.orderId`), 'UI: order created');
-    await click(pos.cdp, `[data-testid="product-card"][data-product-id="${espresso}"]`);
-    await waitUntil(() => exists(pos.cdp, `[data-testid="shared-line"][data-product-id="${espresso}"]`), 'UI: product added');
-    await click(pos.cdp, '[data-testid="shared-submit"]');
-    await waitUntil(() => $(pos.cdp, `document.querySelector('[data-testid="shared-order"]')?.dataset.status === 'submitted'`), 'UI: submitted');
+    // Phase 2.4C: a counter sale on the approved order view, sent to preparation.
+    const orderId = await posCounterSale(pos.cdp, [espresso]);
+    await posSend(pos.cdp);
     assertEqual(
       gw('SELECT created_by_operator_id AS c, submitted_by_operator_id AS s FROM shared_orders WHERE id = ?', orderId)[0],
       { c: lina.member.id, s: lina.member.id },
@@ -320,15 +323,22 @@ await runTest('staff-dashboard', async (session) => {
       'order priced with the price set in the dashboard',
     );
 
-    await click(pos.cdp, '[data-testid="shared-cancel"]');
-    await waitUntil(() => exists(pos.cdp, '[data-testid="cancel-dialog"]'), 'UI: cancel dialog');
-    await $(pos.cdp, `[...document.querySelectorAll('[data-testid="cancel-dialog"] button')].find((b) => b.textContent.trim() === 'Client parti').click()`);
-    await click(pos.cdp, '[data-testid="cancel-confirm"]');
-    await waitUntil(() => $(pos.cdp, `document.querySelector('[data-testid="pin-dialog"]')?.dataset.pinTitle?.startsWith('Annulation')`), 'UI: manager authorization requested');
+    // "Commandes & Historique": the order's drawer → cancel with a reason → manager PIN (items were sent).
+    await posOpenOrder(pos.cdp, orderId, 'En préparation');
+    await waitUntil(() => exists(pos.cdp, '[data-odcancel]'), 'UI: cancel action offered');
+    await click(pos.cdp, '[data-odcancel]');
+    await waitUntil(() => exists(pos.cdp, '[data-reason="Client parti"]'), 'UI: cancel dialog');
+    await click(pos.cdp, '[data-reason="Client parti"]');
+    await click(pos.cdp, '[data-cxok]');
+    await waitUntil(() => $(pos.cdp, `document.querySelector('[data-testid="pin-dialog"]')?.dataset.pinTitle?.startsWith('Annuler la commande')`), 'UI: manager authorization requested');
     await typePin(pos.cdp, lina.pin);
     await waitUntil(() => $(pos.cdp, `document.querySelector('[data-testid="pin-message"]')?.dataset.tone === 'danger'`), 'the waiter cannot authorize her own cancellation');
     await typePin(pos.cdp, sami.pin);
-    await waitUntil(() => exists(pos.cdp, '[data-testid="shared-cancelled"]'), 'UI: order cancelled', 20_000);
+    await waitUntil(() => gwValue('SELECT cancelled_at IS NOT NULL FROM shared_orders WHERE id = ?', orderId) === 1, 'UI: order cancelled', 20_000).catch(async (e) => {
+      log(`toast: ${await $(pos.cdp, `document.querySelector('[data-testid="pos"] [role="status"]')?.textContent`)} · pin: ${await $(pos.cdp, `document.querySelector('[data-testid="pin-message"]')?.textContent`)}`);
+      throw e;
+    });
+    await posOpenOrder(pos.cdp, orderId, 'Annulées');
     assertEqual(
       gw('SELECT cancelled_by_operator_id AS by, cancel_approved_by_id AS approver, cancel_reason AS reason FROM shared_orders WHERE id = ?', orderId)[0],
       { by: lina.member.id, approver: sami.member.id, reason: 'Client parti' },
@@ -342,6 +352,8 @@ await runTest('staff-dashboard', async (session) => {
 
     // --- Lock, unlock, revocation ---
     await waitUntil(async () => !(await exists(pos.cdp, '[data-testid="pin-dialog"]')), 'approval dialog closed');
+    await $(pos.cdp, `(() => { const r = document.querySelector('[data-testid="pos"]'); if (r.dataset.view !== 'menu') r.querySelector('button[aria-label$="menu principal"]').click(); })()`);
+    await waitUntil(async () => (await posState(pos.cdp)).view === 'menu', 'main menu');
     await click(pos.cdp, '[data-testid="operator-lock"]');
     await waitUntil(() => exists(pos.cdp, '[data-testid="pin-dialog"]'), 'till locked by the operator');
     await typePin(pos.cdp, lina.pin);

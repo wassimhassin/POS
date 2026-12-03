@@ -21,6 +21,44 @@ public sealed class PaymentSyncTests : IAsyncLifetime
     public Task DisposeAsync() => _cloud.DisposeAsync().AsTask();
 
     [Fact]
+    public async Task Floor_plan_rounds_transfer_and_merge_sync_and_merged_orders_are_final()
+    {
+        await using var branch = await BranchUnderTest.CreateAsync(_cloud, _organization, _business, "Centre");
+        var a = await branch.TerminalAsync("Caisse A");
+        var floor = await a.Client.FloorAsync();
+        floor = await a.Client.SaveFloorAsync(Wait.NewId(), new SaveFloorRequest("", floor.Revision, [new("salle", "Salle"), new("terrasse", "Terrasse")],
+            [new("t1", 1, "salle", TableShapes.Round, 40, 40, 84, 84, 2), new("t2", 2, "salle", TableShapes.Square, 160, 40, 100, 100, 4),
+             new("t5", 5, "terrasse", TableShapes.Rect, 300, 40, 184, 96, 6)]));
+        var target = (await a.Client.SaveOrderAsync(Wait.NewId(), new SaveOrderRequest("", null, null, OrderModes.DineIn, "t1", 2, null,
+            [new("p-espresso", 2)], true))).Order;
+        target = (await a.Client.SaveOrderAsync(Wait.NewId(), new SaveOrderRequest("", target.Id, target.Version, OrderModes.DineIn, "t1", 2, null,
+            [new("p-espresso", 2), new("p-pizza", 1)], true))).Order; // round 2
+        target = (await a.Client.TransferOrderAsync(Wait.NewId(), target.Id, target.Version, "t5")).Order;
+        var source = (await a.Client.SaveOrderAsync(Wait.NewId(), new SaveOrderRequest("", null, null, OrderModes.DineIn, "t2", 3, null,
+            [new("p-crepe", 1)], false))).Order;
+        var merged = await a.Client.MergeOrderAsync(Wait.NewId(), source.Id, source.Version, target.Id, target.Version);
+        var take = (await a.Client.SaveOrderAsync(Wait.NewId(), new SaveOrderRequest("", null, null, OrderModes.Takeaway, null, null, "Yasmine",
+            [new("p-eau", 1)], false))).Order;
+
+        await branch.WaitSyncedAsync(_cloud);
+        Assert.Equal(1, _cloud.Count("SELECT COUNT(*) FROM branch_floors WHERE branch_id = @p0 AND revision = @p1 AND table_count = 3 AND layout -> 'tables' -> 2 ->> 'spaceId' = 'terrasse'",
+            branch.BranchId, floor.Revision));
+        Assert.Equal(1, _cloud.Count("SELECT COUNT(*) FROM orders WHERE id = @p0 AND status = 'submitted' AND mode = 'dine_in' AND table_id = 't5' AND table_number = 5 AND space_name = 'Terrasse' AND covers = 5 AND rounds = 2",
+            Guid.Parse(target.Id)));
+        Assert.Equal(1, _cloud.Count("SELECT COUNT(*) FROM order_lines WHERE order_id = @p0 AND product_id = 'p-crepe' AND quantity = 1 AND sent_quantity = 0", Guid.Parse(target.Id)));
+        Assert.Equal(1, _cloud.Count("SELECT COUNT(*) FROM order_lines WHERE order_id = @p0 AND product_id = 'p-pizza' AND sent_quantity = 1", Guid.Parse(target.Id)));
+        Assert.Equal(1, _cloud.Count("SELECT COUNT(*) FROM orders WHERE id = @p0 AND status = 'merged' AND merged_into_id = @p1 AND merged_at IS NOT NULL",
+            Guid.Parse(source.Id), Guid.Parse(target.Id)));
+        Assert.Equal(1, _cloud.Count("SELECT COUNT(*) FROM orders WHERE id = @p0 AND mode = 'takeaway' AND customer_name = 'Yasmine' AND table_id IS NULL", Guid.Parse(take.Id)));
+        Assert.Equal(1, _cloud.Count("SELECT COUNT(*) FROM sync_events WHERE branch_id = @p0 AND type = 'order_merged' AND event_id = @p1",
+            branch.BranchId, Guid.Parse(SyncProtocol.DerivedEventId(merged.OperationId, SyncEventTypes.OrderMerged))));
+
+        // A merged order is final in the cloud database too.
+        var ex = Assert.ThrowsAny<Exception>(() => PostgresCluster.Instance.Execute(_cloud.Database, $"UPDATE orders SET covers = 1 WHERE id = '{source.Id}'"));
+        Assert.Contains("final", ex.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task Cash_sessions_sync_with_movements_counts_and_the_frozen_report()
     {
         await using var branch = await BranchUnderTest.CreateAsync(_cloud, _organization, _business, "Centre");

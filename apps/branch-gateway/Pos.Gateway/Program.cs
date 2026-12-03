@@ -422,6 +422,7 @@ static async Task<int> RunAsync(GatewayStore store, Cli options, string dataDir,
 #endif
     builder.Services.AddSingleton(orders);
     builder.Services.AddSingleton(new CashSessionService(store, loggerFactory.CreateLogger<CashSessionService>()) { OutboxAppended = syncWorker.Signal });
+    builder.Services.AddSingleton(new FloorService(store) { OutboxAppended = syncWorker.Signal }); // Phase 2.4C
     builder.Services.AddHostedService(_ => new PrintWorkerService(printWorker));
     builder.Services.AddHostedService(_ => new BackupWorker(store, loggerFactory.CreateLogger<BackupWorker>(), TimeProvider.System));
     if (!options.Has("no-discovery"))

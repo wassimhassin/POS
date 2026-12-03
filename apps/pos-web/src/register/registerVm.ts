@@ -162,7 +162,7 @@ const sinceLabel = (iso: string, now: Date) => {
 /** Orders still open on the branch (they stay open across sessions). */
 export const openOrdersOf = (orders: SharedOrder[]) => orders.filter((o) => o.status === 'open' || o.status === 'submitted');
 
-const NW_ICONS = {
+export const NW_ICONS = {
   cloud: 'M7 18.5h10a4 4 0 0 0 .6-7.95A5.5 5.5 0 0 0 7.1 9.6 4.5 4.5 0 0 0 7 18.5z',
   gw: 'M4 13.5h16v6H4zM8 16.5h.01M12 9.5v4M8.5 7a5 5 0 0 1 7 0M6 4.5a8.5 8.5 0 0 1 12 0',
   sync: 'M4.5 12a7.5 7.5 0 0 1 12.9-5.2L20 9.5M20 4.5v5h-5M19.5 12a7.5 7.5 0 0 1-12.9 5.2L4 14.5M4 19.5v-5h5',

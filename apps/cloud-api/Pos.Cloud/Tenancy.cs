@@ -17,7 +17,7 @@ public static class Tenancy
         "organizations", "businesses", "branches", "gateway_credentials", "provisioning_codes", "branch_sync_states", "sync_events",
         "orders", "order_lines", "branch_products", "report_keys", "organization_memberships", "membership_invitations",
         "catalog_categories", "catalog_products", "staff_members", "staff_branch_assignments", "order_payments", "order_refunds",
-        "cash_sessions", "cash_movements", "cash_counts",
+        "cash_sessions", "cash_movements", "cash_counts", "branch_floors",
     ];
 
     /// <summary>The security log: account rows (no organization) and organization rows inside their tenant.</summary>

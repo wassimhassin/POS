@@ -10008,6 +10008,16 @@
                 "$ref": "#/components/schemas/SyncCashSession"
               }
             ]
+          },
+          "floor": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/SyncFloor"
+              }
+            ]
           }
         },
         "additionalProperties": false
@@ -10049,6 +10059,99 @@
             "items": {
               "$ref": "#/components/schemas/SyncEvent"
             }
+          }
+        },
+        "additionalProperties": false
+      },
+      "SyncFloor": {
+        "required": [
+          "revision",
+          "spaces",
+          "tables"
+        ],
+        "type": "object",
+        "properties": {
+          "revision": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "spaces": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SyncFloorSpace"
+            }
+          },
+          "tables": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SyncFloorTable"
+            }
+          }
+        },
+        "additionalProperties": false
+      },
+      "SyncFloorSpace": {
+        "required": [
+          "id",
+          "name"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "SyncFloorTable": {
+        "required": [
+          "id",
+          "number",
+          "spaceId",
+          "shape",
+          "x",
+          "y",
+          "w",
+          "h",
+          "capacity"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "number": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "spaceId": {
+            "type": "string"
+          },
+          "shape": {
+            "type": "string"
+          },
+          "x": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "y": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "w": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "h": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "capacity": {
+            "type": "integer",
+            "format": "int32"
           }
         },
         "additionalProperties": false
@@ -10242,6 +10345,16 @@
               "integer"
             ],
             "format": "int64"
+          },
+          "service": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/SyncOrderService"
+              }
+            ]
           }
         },
         "additionalProperties": false
@@ -10280,6 +10393,95 @@
               "null",
               "string"
             ]
+          },
+          "sentQuantity": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int32"
+          }
+        },
+        "additionalProperties": false
+      },
+      "SyncOrderService": {
+        "required": [
+          "mode",
+          "tableId",
+          "tableNumber",
+          "spaceName",
+          "covers",
+          "customerName",
+          "billRequestedAt",
+          "mergedIntoId",
+          "mergedAt",
+          "discardedAt",
+          "rounds"
+        ],
+        "type": "object",
+        "properties": {
+          "mode": {
+            "type": "string"
+          },
+          "tableId": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "tableNumber": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int32"
+          },
+          "spaceName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "covers": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int32"
+          },
+          "customerName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "billRequestedAt": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "mergedIntoId": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "mergedAt": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "discardedAt": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "rounds": {
+            "type": "integer",
+            "format": "int32"
           }
         },
         "additionalProperties": false

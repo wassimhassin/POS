@@ -31,6 +31,9 @@ import {
   gatewayCli,
   gatewayExe,
   log,
+  posCounterSale,
+  posOpenOrder,
+  posSend,
   randomPort,
   runTest,
   sleep,
@@ -243,7 +246,7 @@ await runTest('checkout', async (session) => {
     await fill(pos.cdp, 'gw-code', /Code d'appairage : (\S+)/.exec(pairing)[1]);
     await click(pos.cdp, '[data-testid="gw-enroll"]');
     await waitUntil(async () => (await state(pos.cdp)) === 'connected', 'POS connected to the gateway');
-    await waitUntil(() => $(pos.cdp, `document.querySelectorAll('[data-testid="product-card"]').length === 2`), 'POS grid shows the cloud catalog');
+    await waitUntil(() => $(pos.cdp, `document.querySelector('[data-testid="pos"]').dataset.products === '2'`), 'POS grid shows the cloud catalog');
     await waitUntil(() => exists(pos.cdp, '[data-testid="pin-dialog"]'), 'till locked');
     await typePin(pos.cdp, nour.pin);
     await waitUntil(async () => !(await exists(pos.cdp, '[data-testid="pin-dialog"]')), 'cashier signed in');
@@ -253,20 +256,13 @@ await runTest('checkout', async (session) => {
     assert(opened.ok, `cash session opened: ${JSON.stringify(opened.error ?? null)}`);
 
     // --- Order: 2 espresso + 1 tea = 8,000, sent to preparation ---
-    await click(pos.cdp, '[data-testid="mode-shared"]');
-    await click(pos.cdp, '[data-testid="shared-new"]');
-    const orderId = await waitUntil(() => $(pos.cdp, `document.querySelector('[data-testid="shared-order"]')?.dataset.orderId`), 'order created');
-    for (const p of [espresso, espresso, tea]) {
-      const before = await $(pos.cdp, `document.querySelector('[data-testid="shared-order"]').dataset.version`);
-      await click(pos.cdp, `[data-testid="product-card"][data-product-id="${p}"]`);
-      await waitUntil(async () => (await $(pos.cdp, `document.querySelector('[data-testid="shared-order"]').dataset.version`)) !== before, 'item added');
-    }
-    await click(pos.cdp, '[data-testid="shared-submit"]');
-    await waitUntil(() => $(pos.cdp, `document.querySelector('[data-testid="shared-order"]')?.dataset.status === 'submitted'`), 'sent to preparation');
-    assert((await text(pos.cdp, '[data-testid="shared-pay"]')).includes('8,000'), 'sent order still payable: Encaisser 8,000 DT');
+    // Phase 2.4C: the approved order view (counter sale), saved on the gateway and sent to preparation.
+    const orderId = await posCounterSale(pos.cdp, [espresso, espresso, tea]);
+    await posSend(pos.cdp);
+    assert((await text(pos.cdp, '[data-pos-pay]')).includes('8,000'), 'sent order still payable: Encaisser 8,000 DT');
 
     // --- Checkout ---
-    await click(pos.cdp, '[data-testid="shared-pay"]');
+    await click(pos.cdp, '[data-pos-pay]');
     await waitUntil(() => exists(pos.cdp, '[data-testid="checkout"]'), 'checkout opened');
     await sleep(500); // FLIP opening (420 ms)
     assertEqual(await text(pos.cdp, '[data-testid="co-due"]'), '8,000', 'amount due');
@@ -345,12 +341,14 @@ await runTest('checkout', async (session) => {
     // Back to the order panel: payment history and refund.
     await key(pos.cdp, 'Escape');
     await waitUntil(async () => !(await exists(pos.cdp, '[data-testid="checkout"]')), 'checkout closed');
-    await $(pos.cdp, `document.querySelector('[data-testid="shared-submitted-row"][data-order-id="${orderId}"]').click()`);
-    await waitUntil(() => $(pos.cdp, `document.querySelectorAll('[data-testid="shared-payment"]').length === 2`), 'payment history in the order panel');
-    assert((await text(pos.cdp, '[data-testid="shared-discount"]')).includes('Sami Trabelsi'), 'discount approver shown');
-    assert((await text(pos.cdp, '[data-testid="shared-payment"]')).includes('Nour Haddad'), 'payments attributed to the cashier');
+    // Phase 2.4C: "Commandes & Historique" → Terminées → the order's drawer (timeline with payments and discount).
+    await posOpenOrder(pos.cdp, orderId, 'Terminées');
+    const drawer = () => $(pos.cdp, `document.querySelector('[data-odrefund]')?.closest('aside')?.textContent ?? ''`);
+    await waitUntil(async () => ((await drawer()).match(/Encaissée/g) ?? []).length === 2, 'payment history in the order drawer');
+    assert((await drawer()).includes('validée par Sami'), 'discount approver shown');
+    assert((await drawer()).includes('Nour'), 'payments attributed to the cashier');
 
-    await click(pos.cdp, '[data-testid="shared-refund-open"]');
+    await click(pos.cdp, '[data-odrefund]');
     await waitUntil(() => exists(pos.cdp, '[data-testid="refund-dialog"]'), 'refund dialog');
     await click(pos.cdp, '[data-testid="refund-method-cash"]');
     await $(pos.cdp, `document.querySelector('[data-testid="refund-dialog"] button[aria-label="1"]').click()`);
@@ -360,7 +358,7 @@ await runTest('checkout', async (session) => {
     await click(pos.cdp, '[data-testid="refund-confirm"]');
     await waitUntil(() => $(pos.cdp, `document.querySelector('[data-testid="pin-dialog"]')?.dataset.pinTitle?.startsWith('Remboursement')`), 'refund asks for a PIN');
     await typePin(pos.cdp, sami.pin);
-    await waitUntil(() => exists(pos.cdp, '[data-testid="shared-refund"]'), 'refund recorded and shown', 20_000);
+    await waitUntil(async () => (await $(pos.cdp, `document.querySelector('[data-odreprint]')?.closest('aside')?.textContent ?? ''`)).includes('Remboursement'), 'refund recorded and shown', 20_000);
     assertEqual(
       gw('SELECT method AS m, amount_minor AS a, reason AS r, approved_by_id AS by FROM order_refunds WHERE order_id = ?', orderId),
       [{ m: 'cash', a: 1000, r: 'Réclamation client', by: sami.member.id }],

@@ -371,7 +371,7 @@ public static class CloudApi
 
     private static ReportOrder ToReport(BranchOrder o) => new(o.BranchId.ToString("D"), o.LastSequence, new SyncOrder(
         o.Id.ToString("D"), o.Number, o.Label, o.Status, o.Version, o.Currency,
-        [.. o.Lines.OrderBy(l => l.LineNo).Select(l => new SyncOrderLine(l.ProductId, l.Name, l.UnitPriceMinor, l.Quantity, l.LineTotalMinor, l.StationId))],
+        [.. o.Lines.OrderBy(l => l.LineNo).Select(l => new SyncOrderLine(l.ProductId, l.Name, l.UnitPriceMinor, l.Quantity, l.LineTotalMinor, l.StationId, l.SentQuantity > 0 ? l.SentQuantity : null))],
         o.ItemCount, o.TotalMinor, o.CreatedByName, o.UpdatedByName, o.SubmittedByName,
         Iso(o.CreatedAt), Iso(o.UpdatedAt), o.SubmittedAt is { } s ? Iso(s) : null,
         Operator(o.CreatedByOperatorId, o.CreatedByOperatorName), Operator(o.SubmittedByOperatorId, o.SubmittedByOperatorName),

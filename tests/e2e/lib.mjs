@@ -266,7 +266,7 @@ export class TestSession {
         app.cdp.evaluate(
           typeof expectedProducts === 'string'
             ? `!!document.querySelector(${JSON.stringify(expectedProducts)})`
-            : `document.querySelectorAll('[data-testid="product-card"]').length === ${expectedProducts}`,
+            : `document.querySelector('[data-testid="pos"]')?.dataset.products === '${expectedProducts}'`,
         ),
       typeof expectedProducts === 'string' ? expectedProducts : 'product grid',
     );
@@ -342,4 +342,69 @@ export async function runTest(name, body) {
     await session.cleanup();
   }
   process.exitCode = exitCode;
+}
+
+// --- Phase 2.4C (doc 24): the approved POS screens (main menu, order view, Tables & Salle, Commandes). ---
+const POS_VIEW = { caisse: 'order', tables: 'floor', commandes: 'orders' };
+
+/** The till's state as exposed on the POS root (view, order being edited, its gateway status and version). */
+export function posState(cdp) {
+  return cdp.evaluate(`(() => { const d = document.querySelector('[data-testid="pos"]')?.dataset ?? {}; return { view: d.view, order: d.order, no: d.orderNo, dirty: d.dirty, status: d.orderStatus, version: d.orderVersion, products: Number(d.products), operator: d.operator }; })()`);
+}
+
+/** Opens a module from the approved main menu (caisse, tables, commandes, cloture, params…). */
+export async function posModule(cdp, id) {
+  await cdp.evaluate(`(() => { const r = document.querySelector('[data-testid="pos"]'); if (r.dataset.view !== 'menu') r.querySelector('button[aria-label$="menu principal"]').click(); })()`);
+  await waitUntil(async () => (await posState(cdp)).view === 'menu', 'main menu open');
+  await cdp.evaluate(`document.querySelector('[data-mod="${id}"]').click()`);
+  if (POS_VIEW[id]) await waitUntil(async () => (await posState(cdp)).view === POS_VIEW[id], `module ${id} open`);
+}
+
+/** The text of a product tile (switching category in the dock to find it), or null when the product is not offered. */
+export function posTileText(cdp, productId) {
+  return cdp.evaluate(`(async () => {
+    const find = () => document.querySelector('[data-tile="${productId}"]');
+    if (!find()) for (const b of document.querySelectorAll('[data-testid="pos"] [data-dock]')) { b.click(); await new Promise((r) => setTimeout(r, 80)); if (find()) break; }
+    return find()?.textContent ?? null;
+  })()`);
+}
+
+/** Taps a product tile, switching category in the dock when the product is in another one. */
+export async function posTap(cdp, productId) {
+  const ok = await cdp.evaluate(`(async () => {
+    const find = () => document.querySelector('[data-tile="${productId}"]');
+    if (!find()) for (const b of document.querySelectorAll('[data-testid="pos"] [data-dock]')) { b.click(); await new Promise((r) => setTimeout(r, 80)); if (find()) break; }
+    const t = find(); if (!t) return false; t.click(); return true;
+  })()`);
+  assert(ok, `product tile ${productId} found`);
+}
+
+/** The quantity of a product on the ticket (null when absent). */
+export function posQty(cdp, productId) {
+  return cdp.evaluate(`(() => { const q = document.querySelector('[data-qty="${productId}"]'); return q ? Number(q.textContent.trim()) : null; })()`);
+}
+
+/** A counter sale on the order view: products added, then saved on the gateway; returns the order id. */
+export async function posCounterSale(cdp, products) {
+  await posModule(cdp, 'caisse');
+  await cdp.evaluate(`document.querySelector('[data-pos-mode="counter"]').click()`);
+  for (const p of products) await posTap(cdp, p);
+  return waitUntil(async () => {
+    const s = await posState(cdp);
+    return s.order && s.dirty === '0' && s.status ? s.order : null;
+  }, 'order saved on the gateway');
+}
+
+/** Sends the ticket to preparation ("Envoyer") and waits for the gateway to record it. */
+export async function posSend(cdp) {
+  await cdp.evaluate(`document.querySelector('[data-pos-send]').click()`);
+  await waitUntil(async () => (await posState(cdp)).status === 'submitted' && (await posState(cdp)).dirty === '0', 'sent to preparation');
+}
+
+/** Opens an order of the "Commandes" screen in its drawer. */
+export async function posOpenOrder(cdp, orderId, tab = null) {
+  await posModule(cdp, 'commandes');
+  if (tab) await cdp.evaluate(`[...document.querySelectorAll('[data-testid="pos"] [role="tab"]')].find((b) => b.textContent.includes(${JSON.stringify(tab)}))?.click()`);
+  await waitUntil(() => cdp.evaluate(`!!document.querySelector('[data-odrow="${orderId}"]')`), `order ${orderId} listed`);
+  await cdp.evaluate(`document.querySelector('[data-odrow="${orderId}"]').click()`);
 }
