@@ -69,21 +69,45 @@ public sealed partial class PrintWorker(
         return processed;
     }
 
+    /// <summary>
+    /// Phase 2.4D: resolves a job's registry printer (gateway). Null: the printer was removed or disabled, nothing is sent.
+    /// The returned value is a <see cref="PrinterTarget"/> string (address and options).
+    /// </summary>
+    public Func<string, string?>? ResolvePrinter { get; init; }
+
+    /// <summary>Phase 2.4D: every attempt on a registry printer (printer id, outcome), for its health status.</summary>
+    public Action<string, PrintAttemptResult>? PrinterAttempted { get; init; }
+
     private void Attempt(ClaimedJob job)
     {
         string? printerName = null;
         PrintAttemptResult result;
         try
         {
-            var destination = settings.GetDestination(job.DestinationId);
-            printerName = destination.PrinterName;
-            if (printerName is null)
+            string? configured;
+            string missing;
+            if (job.PrinterId is { } printerId)
             {
-                result = PrintAttemptResult.NotSent($"Aucune imprimante configurée pour « {destination.Name} ».");
+                configured = ResolvePrinter?.Invoke(printerId);
+                missing = "Imprimante supprimée ou désactivée : réimprimez le bon sur une autre imprimante.";
             }
             else
             {
-                var bytes = TicketRenderer.ToEscPos(TicketLayout.Build(job.Source, job.PaperWidthMm, job.CopyNumber, _timeZone));
+                var destination = settings.GetDestination(job.DestinationId);
+                configured = destination.PrinterName;
+                missing = $"Aucune imprimante configurée pour « {destination.Name} ».";
+            }
+
+            if (configured is null)
+            {
+                result = PrintAttemptResult.NotSent(missing);
+            }
+            else
+            {
+                var target = PrinterTarget.Parse(configured);
+                printerName = target.Address;
+                var one = TicketRenderer.ToEscPos(TicketLayout.Build(job.Source, job.PaperWidthMm, job.CopyNumber, _timeZone), target.Cut);
+                var bytes = target.Copies == 1 ? one : Enumerable.Repeat(one, target.Copies).SelectMany(x => x).ToArray();
                 result = SafePrint(printerName, DocumentName(job), bytes);
             }
         }
@@ -96,6 +120,10 @@ public sealed partial class PrintWorker(
         }
 
         queue.RecordResult(job, printerName, result);
+        if (job.PrinterId is { } id)
+        {
+            PrinterAttempted?.Invoke(id, result);
+        }
     }
 
     private PrintAttemptResult SafePrint(string printerName, string documentName, byte[] bytes)

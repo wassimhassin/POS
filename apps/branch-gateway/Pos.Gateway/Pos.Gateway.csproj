@@ -7,7 +7,17 @@
     <OutputType>Exe</OutputType>
     <AssemblyName>Pos.Gateway</AssemblyName>
     <InvariantGlobalization>false</InvariantGlobalization>
+    <!-- Phase 2.4D: the kitchen display app (apps/pos-web, `npm run build`), served under /kds/. -->
+    <KdsUiDist>$(MSBuildThisFileDirectory)..\..\pos-web\dist-kds\</KdsUiDist>
   </PropertyGroup>
+
+  <ItemGroup>
+    <None Include="$(KdsUiDist)**\*" Link="kds\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" Visible="false" />
+  </ItemGroup>
+
+  <Target Name="WarnMissingKdsUi" BeforeTargets="Build" Condition="!Exists('$(KdsUiDist)index.html')">
+    <Warning Text="Kitchen display build not found at $(KdsUiDist). Run 'npm run build' in apps/pos-web (or scripts/build.ps1) first." />
+  </Target>
 
   <ItemGroup>
     <PackageReference Include="Microsoft.Extensions.Hosting.WindowsServices" Version="10.0.15" />

@@ -8,6 +8,7 @@ TestResults/
 # Node / Vite
 node_modules/
 apps/pos-web/dist/
+apps/pos-web/dist-kds/
 apps/owner-dashboard/dist/
 *.tsbuildinfo
 

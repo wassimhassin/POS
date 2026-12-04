@@ -26,6 +26,8 @@ using Pos.Gateway;
 //   Pos.Gateway replace-terminal --terminal <old id> --name <new name>   revoke + one-time code for the replacement
 //   Pos.Gateway cloud-relink --url https://<cloud> --code <one-time code> [--pin <sha256>]   new gateway credential
 //   Pos.Gateway status
+//   Pos.Gateway kds-pair --name <écran> [--stations kitchen,bar,counter]   single-use code (10 min) for a kitchen display
+//   Pos.Gateway kds-list | kds-revoke --device <id>
 //   Pos.Gateway cloud-link --url https://<cloud> --code <one-time code> [--pin <cloud certificate SHA-256>]
 //   Pos.Gateway catalog-adopt                        switch to the business catalog received from the cloud (doc 19)
 //
@@ -112,6 +114,33 @@ try
             var revoked = store.RevokeTerminal(options.Required("terminal"));
             Console.WriteLine(revoked ? "Terminal révoqué." : "Terminal introuvable ou déjà révoqué.");
             return revoked ? 0 : 1;
+
+        // Phase 2.4D (doc 25): kitchen displays.
+        case "kds-pair":
+        {
+            var kds = new KdsService(store, TimeProvider.System);
+            var (device, pairing, expires) = kds.Create(options.Required("name"), (options.One("stations") ?? "kitchen").Split(',', StringSplitOptions.TrimEntries));
+            Console.WriteLine($"Écran          : {device.Name} ({string.Join(", ", device.Stations)})");
+            Console.WriteLine($"Code d'appairage : {pairing}");
+            Console.WriteLine($"Expire         : {expires.ToLocalTime():HH:mm} (usage unique)");
+            Console.WriteLine("Ouvrez https://<adresse de la passerelle>/kds/ sur l'écran puis saisissez ce code.");
+            return 0;
+        }
+
+        case "kds-list":
+            foreach (var d in new KdsService(store, TimeProvider.System).List())
+            {
+                Console.WriteLine($"{d.Id}  {(d.RevokedAt is not null ? "révoqué" : d.PairedAt is null ? "en attente" : "actif"),-10} {d.Name,-20} {string.Join(",", d.Stations),-22} vu {d.LastSeenAt ?? "-"}");
+            }
+
+            return 0;
+
+        case "kds-revoke":
+        {
+            var done = new KdsService(store, TimeProvider.System).Revoke(options.Required("device"));
+            Console.WriteLine(done ? "Écran révoqué." : "Écran introuvable ou déjà révoqué.");
+            return done ? 0 : 1;
+        }
 
         case "printer":
             var printer = options.Has("none") ? null : options.Required("printer");
@@ -388,7 +417,16 @@ static async Task<int> RunAsync(GatewayStore store, Cli options, string dataDir,
         log.LogWarning("{JobCount} print jobs were interrupted by the previous shutdown and need operator review", interrupted);
     }
 
-    var printWorker = new PrintWorker(printQueue, new PrintSettingsRepository(store.Database), new WindowsSpoolerPrinter(), loggerFactory.CreateLogger<PrintWorker>());
+    // Phase 2.4D: network printers are driven directly (raw TCP); USB ones through the spooler of this PC.
+    var compositePrinter = new CompositePrinter(new WindowsSpoolerPrinter());
+    var printers = new PrinterService(store, printQueue, compositePrinter, loggerFactory.CreateLogger<PrinterService>());
+    var printWorker = new PrintWorker(printQueue, new PrintSettingsRepository(store.Database), compositePrinter, loggerFactory.CreateLogger<PrintWorker>())
+    {
+        ResolvePrinter = printers.ResolveTarget,
+        PrinterAttempted = (printerId, attempt) => printers.RecordHealth(printerId,
+            attempt.Outcome == PrintOutcome.Sent ? null : attempt.Error ?? "Échec d'impression."),
+    };
+    printers.JobsQueued = printWorker.Signal;
     // Phase 1.4: cloud synchronization from the durable outbox (outbound HTTPS only; no listener added).
     var syncOptions = SyncOptions.Default with
     {
@@ -423,6 +461,14 @@ static async Task<int> RunAsync(GatewayStore store, Cli options, string dataDir,
     builder.Services.AddSingleton(orders);
     builder.Services.AddSingleton(new CashSessionService(store, loggerFactory.CreateLogger<CashSessionService>()) { OutboxAppended = syncWorker.Signal });
     builder.Services.AddSingleton(new FloorService(store) { OutboxAppended = syncWorker.Signal }); // Phase 2.4C
+    // Phase 2.4D (doc 25): preparation workflow, printer registry and kitchen displays.
+    var prep = new PrepService(store);
+    var kdsEvents = new KdsEvents();
+    builder.Services.AddSingleton(prep);
+    builder.Services.AddSingleton(printers);
+    builder.Services.AddSingleton(kdsEvents);
+    builder.Services.AddSingleton<KdsService>();
+    builder.Services.AddHostedService(sp => new PrinterProbeWorker(printers, loggerFactory.CreateLogger<PrinterProbeWorker>()));
     builder.Services.AddHostedService(_ => new PrintWorkerService(printWorker));
     builder.Services.AddHostedService(_ => new BackupWorker(store, loggerFactory.CreateLogger<BackupWorker>(), TimeProvider.System));
     if (!options.Has("no-discovery"))
@@ -457,6 +503,11 @@ static async Task<int> RunAsync(GatewayStore store, Cli options, string dataDir,
         // PIN entry (doc 20): on top of the persisted lockout, a per-address ceiling.
         o.AddPolicy(GatewayApi.PinRateLimit, http => RateLimitPartition.GetFixedWindowLimiter(
             http.Connection.RemoteIpAddress?.ToString() ?? "?", _ => new FixedWindowRateLimiterOptions { PermitLimit = 30, Window = TimeSpan.FromMinutes(1) }));
+        // Phase 2.4D: kitchen display pairing (guessing a code) and its API.
+        o.AddPolicy(KdsApi.PairRateLimit, http => RateLimitPartition.GetFixedWindowLimiter(
+            http.Connection.RemoteIpAddress?.ToString() ?? "?", _ => new FixedWindowRateLimiterOptions { PermitLimit = 10, Window = TimeSpan.FromMinutes(1) }));
+        o.AddPolicy(KdsApi.ApiRateLimit, http => RateLimitPartition.GetFixedWindowLimiter(
+            http.Connection.RemoteIpAddress?.ToString() ?? "?", _ => new FixedWindowRateLimiterOptions { PermitLimit = 600, Window = TimeSpan.FromMinutes(1) }));
     });
 
     var app = builder.Build();
@@ -465,6 +516,15 @@ static async Task<int> RunAsync(GatewayStore store, Cli options, string dataDir,
     var operators = app.Services.GetRequiredService<OperatorAuth>();
     operators.StaffChanged = broadcaster.StaffChanged;
     syncWorker.StaffApplied = operators.Reload;
+    void PrepMoved(IReadOnlyList<string> orderIds)
+    {
+        broadcaster.PrepChanged(orderIds.Select(prep.OrderState).ToList());
+        kdsEvents.Publish(prep.Revision());
+    }
+
+    prep.Changed = PrepMoved;
+    orders.PrepChanged = PrepMoved;
+    printers.Changed = () => broadcaster.PrintersChanged(printers.Snapshot().Revision);
     app.Use(async (http, next) =>
     {
         if (!GatewayApi.IsLocalNetwork(http.Connection.RemoteIpAddress))
@@ -477,10 +537,12 @@ static async Task<int> RunAsync(GatewayStore store, Cli options, string dataDir,
         await next();
     });
     app.Use(GatewayApi.HandleErrors);
+    KdsApi.UseStatic(app); // Phase 2.4D: the kitchen display app (static, no data)
     app.UseRateLimiter();
     app.UseAuthentication();
     app.UseAuthorization();
     GatewayApi.Map(app);
+    KdsApi.Map(app);
 
     app.Lifetime.ApplicationStarted.Register(() => log.LogInformation(
         "Gateway listening on https://{ListenEndpoint} for branch {BranchName} ({BranchId}); certificate SHA-256 {Fingerprint}",

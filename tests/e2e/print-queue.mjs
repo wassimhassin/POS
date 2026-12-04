@@ -6,7 +6,7 @@
 //
 // Usage: node tests/e2e/print-queue.mjs [path\to\Debug\Pos.Desktop.exe]
 
-import { assert, assertEqual, desktopExe, log, posModule, randomPort, runTest, waitUntil } from './lib.mjs';
+import { assert, assertEqual, desktopExe, log, randomPort, runTest, waitUntil } from './lib.mjs';
 
 const exe = desktopExe('Debug', process.argv[2]);
 const port = randomPort();
@@ -67,8 +67,11 @@ await runTest('print-queue', async (session) => {
   await waitUntil(async () => (await jobs(app.cdp)).length === 4, 'confirmed duplicates enqueued');
   assertEqual((await jobs(app.cdp)).map((j) => j.copyNumber).sort(), [0, 0, 1, 1], 'copies are numbered');
 
-  // The print panel (main menu → Paramètres) lists the jobs with the error.
-  await posModule(app.cdp, 'params');
+  // The print panel (main menu → Paramètres on a till without a gateway; with one, the header's "Impression" chip)
+  // lists the jobs with the error.
+  await app.cdp.evaluate(`(() => { const r = document.querySelector('[data-testid="pos"]'); if (r.dataset.view !== 'menu') r.querySelector('button[aria-label$="menu principal"]').click(); })()`);
+  await waitUntil(() => app.cdp.evaluate(`document.querySelector('[data-testid="pos"]').dataset.view === 'menu'`), 'main menu open');
+  await app.cdp.evaluate(`document.querySelector('[data-mod="params"]').click()`);
   await waitUntil(() => app.cdp.evaluate(`document.querySelectorAll('[data-testid="print-job"]').length === 4`), 'panel lists 4 jobs');
   const before = await jobs(app.cdp);
   await session.stop(app, { force: false });

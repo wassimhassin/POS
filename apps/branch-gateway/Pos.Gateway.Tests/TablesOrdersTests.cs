@@ -107,7 +107,7 @@ public sealed class TablesOrdersTests : IAsyncLifetime
         Assert.Equal(2, second.Order.Rounds);
         Assert.Equal(["bar", "kitchen"], second.PrintIntents.Select(i => i.StationId).Order());
         Assert.Equal(1, _gateway.Count("SELECT COUNT(*) FROM print_intents WHERE order_id = $o AND round = 2 AND station_id = 'bar';", ("$o", order.Id)));
-        Assert.Equal(1, _gateway.Count("SELECT COUNT(*) FROM print_jobs j JOIN print_intents i ON i.print_job_id = j.id WHERE i.order_id = $o AND i.round = 2 AND i.station_id = 'bar' AND j.source_json LIKE '%Table 2%suite 2%';", ("$o", order.Id)));
+        Assert.Equal(1, _gateway.Count("SELECT COUNT(*) FROM print_jobs j JOIN print_intents i ON i.print_job_id = j.id WHERE i.order_id = $o AND i.round = 2 AND i.station_id = 'bar' AND json_extract(j.source_json, '$.prep.place') LIKE 'Table 2%' AND json_extract(j.source_json, '$.prep.round') = 2;", ("$o", order.Id)));
 
         // Stale version from till A → conflict with the current order; the same operation replayed → same result, nothing re-applied.
         await AssertCode("version_conflict", () => SaveAsync(_a, sent.Order, OrderModes.DineIn, "t2", 3, false, ("p-espresso", 4), ("p-pizza", 1), ("p-crepe", 1)));

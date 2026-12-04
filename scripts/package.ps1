@@ -88,7 +88,7 @@ Invoke-Step 'Publish POS (self-contained)' {
 Invoke-Step 'Publish gateway (self-contained)' {
     dotnet publish (Join-Path $RepoRoot 'apps\branch-gateway\Pos.Gateway\Pos.Gateway.csproj') @publishArgs -o $passerelle
 }
-foreach ($required in (Join-Path $caisse 'Pos.Desktop.exe'), (Join-Path $caisse 'wwwroot\index.html'), (Join-Path $passerelle 'Pos.Gateway.exe')) {
+foreach ($required in (Join-Path $caisse 'Pos.Desktop.exe'), (Join-Path $caisse 'wwwroot\index.html'), (Join-Path $passerelle 'Pos.Gateway.exe'), (Join-Path $passerelle 'kds\index.html')) {
     if (-not (Test-Path $required)) { throw "Fichier attendu absent de la publication : $required" }
 }
 # Nothing secret may ship: no settings files, keys or databases in the published folders.

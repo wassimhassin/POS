@@ -1,7 +1,8 @@
 // Responsive and visual check of the approved POS screens (Phase 2.4C, doc 24; CLAUDE.md "Responsive requirements").
 //
 // One POS + one gateway with a seeded floor plan and orders. For each required resolution and both themes, each screen
-// (main menu, order view, quick plan, Tables & Salle with a table drawer, floor edit mode, Commandes with an order drawer)
+// (main menu, order view, quick plan, Tables & Salle with a table drawer, floor edit mode, Commandes with an order drawer;
+// Phase 2.4D: Paramètres › Imprimantes, the printer sheet and the customize sheet)
 // is checked for horizontal scrolling, controls outside the window and clipped button text. With E2E_SHOTS=<dir>, page
 // screenshots (CDP, the application page only) are written for comparison with `scripts/design-preview.mjs shoot`.
 //
@@ -109,6 +110,12 @@ await runTest('pos-visual', async (session) => {
   await ok(pos.cdp, 'order.bill', { operationId: crypto.randomUUID(), orderId: o3.order.id, expectedVersion: o3.order.version, requested: true });
   await save('t5', [{ productId: 'p-pizza', quantity: 2 }], false);
   await save(null, [{ productId: 'p-croissant', quantity: 1 }], false, 'takeaway', 'Leila');
+  // Phase 2.4D: a printer registry (a LAN printer nobody listens on: "Injoignable" after a test; a USB one).
+  const printer = (name, connection, address, port, destinations) =>
+    ok(pos.cdp, 'printers.save', { operationId: crypto.randomUUID(), printerId: null, expectedVersion: null, name, model: 'Epson TM-T20III', connection, address, port, destinations, enabled: true, paperWidthMm: 80, copies: 1, cut: true, approvalToken: null });
+  const lan = await printer('Cuisine', 'lan', '127.0.0.1', 9, ['kitchen']);
+  await printer('Bar & comptoir', 'usb', 'USB001', null, ['bar', 'counter', 'ticket']);
+  await ok(pos.cdp, 'printers.test', { printerId: lan.id }).catch(() => undefined);
 
   // The till's own ticket: resume table 1 from the floor.
   await posModule(pos.cdp, 'tables');
@@ -124,6 +131,14 @@ await runTest('pos-visual', async (session) => {
     ['search', async () => (await posModule(pos.cdp, 'caisse'), click(pos.cdp, 'button[aria-label="Rechercher un produit"]'))],
     ['floor', async () => (await posModule(pos.cdp, 'tables'), click(pos.cdp, '[data-ft="t3"]'))],
     ['floor-edit', async () => (await posModule(pos.cdp, 'tables'), click(pos.cdp, '[data-fledit]'), sleep(300), click(pos.cdp, '[data-ft="t5"]'))],
+    ['settings', async () => posModule(pos.cdp, 'params')],
+    ['printer-sheet', async () => (await posModule(pos.cdp, 'params'), waitUntil(() => $(pos.cdp, `!!document.querySelector('[data-prrow]')`), 'printer rows'), click(pos.cdp, '[data-prrow]'))],
+    ['customize-sheet', async () => {
+      await posModule(pos.cdp, 'caisse');
+      await click(pos.cdp, '[data-card="p-pizza"]');
+      await sleep(250);
+      await click(pos.cdp, '[data-ledit="p-pizza"]');
+    }],
     ['orders', async () => {
       await posModule(pos.cdp, 'commandes');
       await $(pos.cdp, `[...document.querySelectorAll('[role="tab"]')].find((t) => t.textContent.startsWith('En préparation')).click()`);

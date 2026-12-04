@@ -505,3 +505,20 @@ See [docs/23-CASH-SESSIONS.md](docs/23-CASH-SESSIONS.md).
 - **E2E:** `node tests/e2e/tables-orders.mjs`.
 
 See [docs/24-TABLES-ORDERS.md](docs/24-TABLES-ORDERS.md).
+
+## Kitchen, Bar, Counter & KDS (Phase 2.4D)
+
+- **Routing:** each round is split into preparation tickets for Cuisine, Bar and Comptoir from the products'
+  destinations; only new items are sent; notes per line from the design's "Instructions spéciales"; CORRECTION and
+  ANNULATION tickets for sent items.
+- **Statuses:** À préparer → En préparation → Prêt → Servi, versioned on the gateway, live on every till and display,
+  with attributed history.
+- **Printers:** Paramètres → Imprimantes (approved design): network, USB or Bluetooth printers assigned to stations,
+  test page and health; durable gateway print queue with retries, alerts, confirmed reprints and provisional bills.
+  Printer-only, KDS-only and combined stations.
+- **KDS:** `https://<gateway>:<port>/kds/` on the LAN. Pair a screen with
+  `Pos.Gateway kds-pair --name <écran> [--stations kitchen,bar,counter]` (single-use code); `kds-list`, `kds-revoke`.
+  Live updates, elapsed time and delay indicators, light and dark themes, touch-sized controls.
+- **E2E:** `node tests/e2e/kds.mjs`, `node tests/e2e/prep-corrections.mjs`.
+
+See [docs/25-KITCHEN-BAR-KDS.md](docs/25-KITCHEN-BAR-KDS.md).

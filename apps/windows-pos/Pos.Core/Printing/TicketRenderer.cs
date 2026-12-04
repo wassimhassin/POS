@@ -39,7 +39,8 @@ public static class TicketRenderer
         return sb.ToString();
     }
 
-    public static byte[] ToEscPos(IReadOnlyList<TicketLine> lines)
+    /// <param name="cut">Phase 2.4D: false for printers configured without cutter (the paper is only fed).</param>
+    public static byte[] ToEscPos(IReadOnlyList<TicketLine> lines, bool cut = true)
     {
         ArgumentNullException.ThrowIfNull(lines);
         using var ms = new MemoryStream();
@@ -57,7 +58,11 @@ public static class TicketRenderer
 
         ms.Write([Esc, (byte)'a', 0, Esc, (byte)'E', 0, Gs, (byte)'!', 0]); // reset styles
         ms.Write([Esc, (byte)'d', 4]);                    // feed 4 lines past the cutter
-        ms.Write([Gs, (byte)'V', 66, 0]);                 // partial cut (ignored by printers without cutter)
+        if (cut)
+        {
+            ms.Write([Gs, (byte)'V', 66, 0]);             // partial cut (ignored by printers without cutter)
+        }
+
         return ms.ToArray();
     }
 

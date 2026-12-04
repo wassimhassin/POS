@@ -58,6 +58,9 @@ public sealed partial class OrderService(GatewayStore store, PrintQueue printQue
     /// <summary>Called after a commit appended a cloud outbox event (wakes the sync worker).</summary>
     public Action? OutboxAppended { get; set; }
 
+    /// <summary>Phase 2.4D: an operation created, cancelled or corrected preparation tickets of these orders.</summary>
+    public Action<IReadOnlyList<string>>? PrepChanged { get; set; }
+
 #if DEBUG
     /// <summary>Test-only fault injection (Debug builds): kill the process right after a commit of this operation type.</summary>
     public string? CrashAfterCommitOf { get; set; }
@@ -237,9 +240,10 @@ public sealed partial class OrderService(GatewayStore store, PrintQueue printQue
             return new Applied(orderId, request.ExpectedVersion, intents, unrouted);
         });
 
-        if (!result.Replayed && result.PrintIntents.Count > 0)
+        if (!result.Replayed)
         {
             PrintJobsCreated?.Invoke();
+            PrepChanged?.Invoke([orderId]);
         }
 
         return result;
@@ -264,7 +268,7 @@ public sealed partial class OrderService(GatewayStore store, PrintQueue printQue
         }
 
         // The approval token is single-use and not part of the request identity: a retry with the same operation id replays.
-        return Execute(session, actor, SyncEventTypes.CancelOrder, orderId, request.OperationId, request with { ApprovalToken = null }, (connection, tx, now) =>
+        var result = Execute(session, actor, SyncEventTypes.CancelOrder, orderId, request.OperationId, request with { ApprovalToken = null }, (connection, tx, now) =>
         {
             var order = LoadOrder(connection, tx, orderId) ?? throw NotFound();
             if (order.Status == SharedOrderStatus.Cancelled)
@@ -301,9 +305,19 @@ public sealed partial class OrderService(GatewayStore store, PrintQueue printQue
                 update.ExecuteNonQuery();
             }
 
+            // Phase 2.4D: stations still preparing it are told to stop ("ANNULATION" ticket, display card).
+            PrepTickets.CancelOrder(connection, tx, printQueue, order, session, actor, request.OperationId, now);
             BumpVersion(connection, tx, orderId, session.TerminalId, actor, now);
             return new Applied(orderId, request.ExpectedVersion, [], []);
         });
+
+        if (!result.Replayed)
+        {
+            PrintJobsCreated?.Invoke();
+            PrepChanged?.Invoke([orderId]);
+        }
+
+        return result;
     }
 
     /// <summary>
@@ -483,13 +497,16 @@ public sealed partial class OrderService(GatewayStore store, PrintQueue printQue
     /// <summary>
     /// Phase 2.4C: sends what is not sent yet as the next preparation round (marks the lines sent, numbers the round, and
     /// creates one ticket per station with only those quantities). The first round also makes the order "submitted".
+    /// Phase 2.4D: the same round carries the corrections (<paramref name="voids"/>, sent units taken back) as
+    /// "CORRECTION" tickets; tickets go to the station's printers and displays (doc 25).
     /// </summary>
     private (IReadOnlyList<PrintIntent>, IReadOnlyList<string>) SendRound(
-        SqliteConnection connection, SqliteTransaction tx, TerminalSession session, OperatorRef? actor, SharedOrder order, string operationId, string now)
+        SqliteConnection connection, SqliteTransaction tx, TerminalSession session, OperatorRef? actor, SharedOrder order, string operationId, string now,
+        List<PrepLine>? voids = null)
     {
         var pending = order.Lines.Where(l => l.Quantity > l.SentQuantity)
-            .Select(l => l with { Quantity = l.Quantity - l.SentQuantity, LineTotalMinor = l.UnitPriceMinor * (l.Quantity - l.SentQuantity) }).ToList();
-        if (pending.Count == 0)
+            .Select(l => new PrepLine(l.Name, l.Quantity - l.SentQuantity, l.Note, l.StationId, l.UnitPriceMinor)).ToList();
+        if (pending.Count == 0 && (voids is null || voids.Count == 0))
         {
             throw new GatewayException(409, "nothing_to_send", "Tous les articles ont déjà été envoyés en préparation.", order);
         }
@@ -522,63 +539,14 @@ public sealed partial class OrderService(GatewayStore store, PrintQueue printQue
             update.ExecuteNonQuery();
         }
 
-        return CreatePrintIntents(connection, tx, order with { Lines = pending }, order.Rounds + 1, operationId, now);
-    }
-
-    private (IReadOnlyList<PrintIntent>, IReadOnlyList<string>) CreatePrintIntents(
-        SqliteConnection connection, SqliteTransaction tx, SharedOrder order, int round, string operationId, string now)
-    {
-        var routing = new Dictionary<string, string?>(StringComparer.Ordinal);
-        foreach (var line in order.Lines)
+        var round = order.Rounds + 1;
+        var intents = PrepTickets.Create(connection, tx, printQueue, order, PrepKinds.Order, round, pending, session, actor, operationId, now);
+        if (voids is { Count: > 0 })
         {
-            using var query = GatewayStore.Command(connection, tx, "SELECT station_id FROM products WHERE id = $id;");
-            query.Parameters.AddWithValue("$id", line.ProductId);
-            routing[line.ProductId] = query.ExecuteScalar() as string;
+            PrepTickets.Create(connection, tx, printQueue, order, PrepKinds.Void, round, voids, session, actor, operationId, now);
         }
 
-        var stations = new List<(string Id, string Name, int Width)>();
-        using (var query = GatewayStore.Command(connection, tx, "SELECT id, name, paper_width_mm FROM print_destinations WHERE kind = 'station' ORDER BY sort_order;"))
-        using (var reader = query.ExecuteReader())
-        {
-            while (reader.Read())
-            {
-                stations.Add((reader.GetString(0), reader.GetString(1), reader.GetInt32(2)));
-            }
-        }
-
-        var number = order.Number.ToString("D3", CultureInfo.InvariantCulture);
-        var orderedAt = DateTimeOffset.Parse(now, CultureInfo.InvariantCulture);
-        var intents = new List<PrintIntent>();
-        foreach (var station in stations)
-        {
-            var lines = order.Lines.Where(l => routing[l.ProductId] == station.Id).ToList();
-            if (lines.Count == 0)
-            {
-                continue;
-            }
-
-            var heading = station.Name + (order.TableNumber is { } table ? $" · Table {table}" : "") + (round > 1 ? $" · suite {round}" : "");
-            var source = new TicketSource(TicketLayout.StationKind, number, orderedAt, heading,
-                lines.Select(l => new TicketItem(l.Name, l.Quantity, l.UnitPriceMinor, l.LineTotalMinor)).ToList(),
-                lines.Sum(l => l.Quantity), lines.Sum(l => l.LineTotalMinor), order.Currency);
-            var jobId = printQueue.Enqueue(connection, tx, new NewPrintJob(
-                TicketLayout.StationKind, station.Id, order.Id, number, source, station.Width, 0, null));
-
-            // The primary key (order_id, round, station_id) makes a second ticket for the same round and station impossible.
-            using var insert = GatewayStore.Command(connection, tx, """
-                INSERT INTO print_intents (order_id, round, station_id, print_job_id, operation_id, created_at) VALUES ($order, $round, $station, $job, $op, $now);
-                """);
-            insert.Parameters.AddWithValue("$round", round);
-            insert.Parameters.AddWithValue("$order", order.Id);
-            insert.Parameters.AddWithValue("$station", station.Id);
-            insert.Parameters.AddWithValue("$job", jobId);
-            insert.Parameters.AddWithValue("$op", operationId);
-            insert.Parameters.AddWithValue("$now", now);
-            insert.ExecuteNonQuery();
-            intents.Add(new PrintIntent(station.Id, jobId));
-        }
-
-        var unrouted = order.Lines.Where(l => routing[l.ProductId] is null).Select(l => l.Name).ToList();
+        var unrouted = pending.Where(l => l.StationId is null).Select(l => l.Name).ToList();
         return (intents, unrouted);
     }
 
@@ -684,7 +652,7 @@ public sealed partial class OrderService(GatewayStore store, PrintQueue printQue
 
         var lines = new List<SharedOrderLine>();
         using var linesQuery = GatewayStore.Command(connection, tx, """
-            SELECT l.product_id, l.product_name, l.unit_price_minor, l.quantity, p.station_id, l.sent_quantity, l.sent_at
+            SELECT l.product_id, l.product_name, l.unit_price_minor, l.quantity, p.station_id, l.sent_quantity, l.sent_at, l.note, l.voided_quantity
             FROM shared_order_lines l LEFT JOIN products p ON p.id = l.product_id
             WHERE l.order_id = $id ORDER BY l.line_no;
             """);
@@ -696,12 +664,14 @@ public sealed partial class OrderService(GatewayStore store, PrintQueue printQue
                 var price = lineReader.GetInt64(2);
                 var quantity = lineReader.GetInt32(3);
                 lines.Add(new SharedOrderLine(lineReader.GetString(0), lineReader.GetString(1), price, quantity, price * quantity,
-                    lineReader.IsDBNull(4) ? null : lineReader.GetString(4), lineReader.GetInt32(5), lineReader.IsDBNull(6) ? null : lineReader.GetString(6)));
+                    lineReader.IsDBNull(4) ? null : lineReader.GetString(4), lineReader.GetInt32(5), lineReader.IsDBNull(6) ? null : lineReader.GetString(6),
+                    lineReader.IsDBNull(7) ? null : lineReader.GetString(7), lineReader.GetInt32(8)));
             }
         }
 
         var payments = LoadPayments(connection, tx, orderId);
         var refunds = LoadRefunds(connection, tx, orderId);
+        var (prep, prepRevision) = PrepTickets.Summary(connection, tx, orderId); // Phase 2.4D
         var gross = lines.Sum(l => l.LineTotalMinor);
         OrderDiscount? discount = null;
         if (discountKind is not null && discountValue is { } value)
@@ -720,7 +690,7 @@ public sealed partial class OrderService(GatewayStore store, PrintQueue printQue
             createdOp, updatedOp, submittedOp, cancelledAt, cancelledOp, cancelReason, approvedBy,
             discount?.AmountMinor ?? 0, net, paid, refunded, due, discount, payments, refunds, paidAt, splitParts, splitBase,
             mode, tableId, tableNumber, spaceName, covers, customer, billAt, mergedInto, mergedNumber, mergedAt, discardedAt, rounds,
-            lines.Select(l => l.SentAt).Where(a => a is not null).Max());
+            lines.Select(l => l.SentAt).Where(a => a is not null).Max(), prep.Count > 0 ? prep : null, prepRevision);
     }
 
     /// <summary>Operator ids for the cloud event (the terminal-facing <see cref="SharedOrder"/> carries names only).</summary>

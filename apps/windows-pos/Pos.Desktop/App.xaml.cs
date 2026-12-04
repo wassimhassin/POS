@@ -59,7 +59,8 @@ public partial class App : Application
                 _log.LogWarning("{JobCount} print jobs were interrupted by the previous shutdown and need operator review", recovered);
             }
 
-            var printerGateway = new WindowsSpoolerPrinter();
+            // Phase 2.4D: network printers are driven directly (raw TCP), USB ones through this PC's spooler.
+            var printerGateway = new CompositePrinter(new WindowsSpoolerPrinter());
             _printWorker = new PrintWorker(printQueue, printSettings, printerGateway, _loggerFactory.CreateLogger<PrintWorker>());
             var printing = new PrintService(database, drafts, printSettings, printQueue, printerGateway, _printWorker.Signal);
             _printWorkerTask = Task.Run(() => _printWorker.RunAsync(_shutdown.Token));
@@ -68,6 +69,23 @@ public partial class App : Application
             var terminal = new TerminalStore(database);
             _gateway = new GatewayClient(terminal, _loggerFactory.CreateLogger<GatewayClient>());
             _log.LogInformation("Terminal identity {TerminalId}", terminal.TerminalId);
+            _gateway.PrintersLoaded += snapshot =>
+            {
+                try
+                {
+                    if (ReceiptPrinterSync.Apply(printSettings, snapshot, terminal.TerminalId) is not null)
+                    {
+                        _log.LogInformation("Ticket printer mapped from the branch registry");
+                        _printWorker.Signal();
+                    }
+                }
+#pragma warning disable CA1031 // a registry notification must never break the gateway connection
+                catch (Exception ex)
+#pragma warning restore CA1031
+                {
+                    _log.LogWarning(ex, "Ticket printer mapping failed");
+                }
+            };
             _gatewayTask = Task.Run(() => _gateway.RunAsync(_shutdown.Token));
 
             // Phase 2.3: installation mode (business = Setup.exe) and the setup wizard's host side.

@@ -1,0 +1,63 @@
+/*
+ * Phase 2.4D — kitchen display layout (doc 25). Tokens, fonts and press feedback come from the POS design system
+ * (index.css, fonts.css). Cards flow in a grid sized for touch monitors (1024–1920 px) and tablets in either orientation.
+ */
+html,
+body,
+#root {
+  height: 100%;
+  background: var(--canvas, #f1ece4);
+}
+.kds-root {
+  position: fixed;
+  inset: 0;
+  background: var(--canvas);
+}
+.kds-root button:disabled {
+  cursor: default;
+}
+.kds-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+  gap: 14px;
+  align-items: start;
+}
+@media (min-width: 1600px) {
+  .kds-grid {
+    grid-template-columns: repeat(auto-fill, minmax(330px, 1fr));
+  }
+}
+/* Tablets and narrow monitors: the station switch moves under the header, the long date goes. */
+@media (max-width: 1099px) {
+  .kds-header {
+    flex-wrap: wrap;
+    padding: 10px 14px 0 18px !important;
+    row-gap: 10px;
+  }
+  .kds-stations {
+    order: 10;
+    flex-basis: 100% !important;
+    justify-content: flex-start !important;
+  }
+  .kds-clock > span:last-child {
+    display: none;
+  }
+  .kds-title {
+    padding: 10px 14px 12px 18px !important;
+  }
+  .kds-scroll {
+    padding: 2px 14px 18px !important;
+  }
+}
+@media (max-width: 640px) {
+  .kds-live-label,
+  .kds-mark-text {
+    display: none !important;
+  }
+  .kds-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .kds-title h1 {
+    font-size: 34px !important;
+  }
+}

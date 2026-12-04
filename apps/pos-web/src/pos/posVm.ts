@@ -1,6 +1,7 @@
 import type { ChangeEvent, MouseEvent, RefObject } from 'react';
-import type { OperatorInfo, OrderMode, Product, SharedOrder, StaffPermission } from '../bridge/contracts';
+import type { OperatorInfo, OrderMode, PrepStatus, Product, SharedOrder, StaffPermission } from '../bridge/contracts';
 import { fmt, METHOD_NAMES } from '../checkout/checkoutMath';
+import type { settingsVals } from './settingsVm';
 import { NW_ICONS } from '../register/registerVm';
 import { initials, roleLabel } from '../staff/operator';
 import {
@@ -36,7 +37,7 @@ import {
  * renderVals / floorVals / ordersVals / navVals; every action is a real gateway operation (see PosScreen).
  */
 
-export type View = 'order' | 'floor' | 'orders' | 'ph';
+export type View = 'order' | 'floor' | 'orders' | 'ph' | 'settings';
 export type OdTab = 'open' | 'prep' | 'done' | 'cancel';
 export type OdDate = 'today' | 'yesterday' | 'week' | 'all';
 export type Toast = { msg: string; tone: 'ok' | 'info'; action?: { label: string; fn: () => void }; id: number; show: boolean };
@@ -165,6 +166,8 @@ export interface PosActions {
   revokeGrant: (perm: StaffPermission) => void;
   // order view
   tileTap: (p: Product, el: HTMLElement) => void;
+  tileDown: (p: Product, el: HTMLElement) => void;
+  tileUp: () => void;
   bump: (productId: string, d: number) => void;
   removeLine: (productId: string) => void;
   editLine: (productId: string) => void;
@@ -210,6 +213,7 @@ export interface PosActions {
   odClose: () => void;
   odResume: (pay: boolean) => void;
   odSend: () => void;
+  odStep: () => void;
   odPrint: (fromModal: boolean) => void;
   odCancelYes: Tap;
   odRefund: () => void;
@@ -322,7 +326,7 @@ export interface Occ {
   cur: boolean;
   order: SharedOrder | null;
   orderNo: number | null;
-  lines: { productId: string; name: string; qty: number; unit: number; sent: number; sentAt: string | null; stationId: string | null }[];
+  lines: { productId: string; name: string; qty: number; unit: number; sent: number; sentAt: string | null; note?: string; stationId: string | null }[];
   covers: number;
   ts: string;
   server: string;
@@ -337,11 +341,12 @@ export function tillLines(t: Till, catalog: ReadonlyMap<string, Product>, order:
     unit: unitOf(l, catalog),
     sent: l.sent,
     sentAt: l.sentAt,
+    note: l.note ?? '',
     stationId: order?.lines.find((x) => x.productId === l.productId)?.stationId ?? catalog.get(l.productId)?.stationId ?? null,
   }));
 }
 export const orderLines = (o: SharedOrder): Occ['lines'] =>
-  o.lines.map((l) => ({ productId: l.productId, name: l.name, qty: l.quantity, unit: l.unitPriceMinor, sent: l.sentQuantity ?? 0, sentAt: l.sentAt ?? null, stationId: l.stationId }));
+  o.lines.map((l) => ({ productId: l.productId, name: l.name, qty: l.quantity, unit: l.unitPriceMinor, sent: l.sentQuantity ?? 0, sentAt: l.sentAt ?? null, note: l.note ?? '', stationId: l.stationId }));
 const linesTotal = (ls: Occ['lines']) => ls.reduce((a, l) => a + l.unit * l.qty, 0);
 
 /** The current ticket's situation, for the design's parking rules (flCurState). */
@@ -376,7 +381,7 @@ export function occupancy(d: Pick<PosData, 'orders' | 'till' | 'catalog' | 'oper
 
 // ------------------------------------------------------------------ the view model
 
-export function buildPosVm(d: PosData, u: PosUi, a: PosActions, refs: PosRefs) {
+export function buildPosVm(d: PosData, u: PosUi, a: PosActions, refs: PosRefs, st: SettingsVals) {
   const now = d.now;
   const t = d.till;
   const T = totals(t, d.catalog, 0);
@@ -465,8 +470,8 @@ export function buildPosVm(d: PosData, u: PosUi, a: PosActions, refs: PosRefs) {
       count: n,
       aria: `${p.name}, ${fmt(p.priceMinor)} dinars`,
       tap: (e: MouseEvent<HTMLElement>) => a.tileTap(p, e.currentTarget),
-      down: undefined,
-      up: undefined,
+      down: (e: React.PointerEvent<HTMLElement>) => a.tileDown(p, e.currentTarget),
+      up: a.tileUp,
     };
   });
   const ac = d.cats;
@@ -506,8 +511,8 @@ export function buildPosVm(d: PosData, u: PosUi, a: PosActions, refs: PosRefs) {
       name: l.name,
       mods: l.sent && !allSent ? `${l.sent} envoyé${l.sent > 1 ? 's' : ''} · ${l.qty - l.sent} nouveau${l.qty - l.sent > 1 ? 'x' : ''}` : '',
       hasMods: !!l.sent && !allSent,
-      note: '',
-      hasNote: false,
+      note: l.note ? `« ${l.note} »` : '',
+      hasNote: !!l.note,
       total: fmt(l.unit * l.qty),
       status: allSent ? `Envoyé ${l.sentAt ? hhmm(new Date(l.sentAt)) : ''}`.trim() : l.sent ? 'Modifié' : 'Nouveau',
       statusColor: allSent ? 'var(--ok)' : 'var(--accentInk)',
@@ -688,6 +693,7 @@ export function buildPosVm(d: PosData, u: PosUi, a: PosActions, refs: PosRefs) {
     ...floorVals(d, u, a, occ, refs),
     ...ordersVals(d, u, a, occ),
     ...menuVals(d, u, a, T.items, T.total),
+    ...st,
     toastY: u.toast?.show ? '0px' : '-14px',
     toastOp: u.toast?.show ? 1 : 0,
     toastPE: u.toast?.show ? 'auto' : 'none',
@@ -1337,10 +1343,25 @@ export function odAll(d: PosData): OdOrder[] {
   return out;
 }
 
+/** Phase 2.4D: the order's preparation step, the least advanced of its stations (cancelled tickets aside). */
+export function prepOf(o: SharedOrder | null): PrepStatus | null {
+  const st = (o?.prep ?? []).filter((p) => p.status !== 'cancelled');
+  if (!st.length) return null;
+  return st.reduce((a, p) => (PREP_RANK[p.status] < PREP_RANK[a] ? p.status : a), 'served' as PrepStatus);
+}
+const PREP_RANK: Record<PrepStatus, number> = { todo: 0, preparing: 1, ready: 2, served: 3, cancelled: 4 };
+const PREP_ST: Record<PrepStatus, [string, string, string]> = {
+  todo: ['À préparer', 'var(--sunken)', 'var(--ink)'],
+  preparing: ['En préparation', 'var(--accentSoft)', 'var(--accentInk)'],
+  ready: ['Prête', 'var(--okSoft)', 'var(--ok)'],
+  served: ['Servie', 'var(--sunken)', 'var(--ink2)'],
+  cancelled: ['Annulée', 'var(--dangerSoft)', 'var(--dangerInk)'],
+};
+
 function odStatus(o: OdOrder): [string, string, string] {
   if (o.status === 'cancel') return ['Annulée', 'var(--dangerSoft)', 'var(--dangerInk)'];
   if (o.status === 'done') return ['Terminée', 'var(--okSoft)', 'var(--ok)'];
-  if (o.status === 'prep') return ['En préparation', 'var(--sunken)', 'var(--ink)'];
+  if (o.status === 'prep') return prepOf(o.o) === 'ready' ? ['Prête à servir', 'var(--okSoft)', 'var(--ok)'] : ['En préparation', 'var(--sunken)', 'var(--ink)'];
   return ['En cours', 'var(--accentSoft)', 'var(--accentInk)'];
 }
 function odPay(o: OdOrder): [string, string] {
@@ -1539,6 +1560,11 @@ function ordersVals(d: PosData, u: PosUi, a: PosActions, _occ: Map<string, Occ>)
       if (x.submittedAt) evs.push({ t: x.submittedAt, l: 'Envoyée en préparation', sub: x.rounds && x.rounds > 1 ? `${x.rounds} envois` : '' });
       if (x.lastSentAt && x.lastSentAt !== x.submittedAt && (x.rounds ?? 0) > 1) evs.push({ t: x.lastSentAt, l: `Suite n° ${x.rounds} envoyée`, sub: '' });
       if (x.billRequestedAt) evs.push({ t: x.billRequestedAt, l: 'Addition demandée', sub: '' });
+      const allReady = (x.prep ?? []).filter((p) => p.status !== 'cancelled');
+      const readyAt = allReady.length && allReady.every((p) => p.readyAt) ? allReady.map((p) => p.readyAt!).sort().pop()! : null;
+      const servedAt = allReady.length && allReady.every((p) => p.servedAt) ? allReady.map((p) => p.servedAt!).sort().pop()! : null;
+      if (readyAt) evs.push({ t: readyAt, l: 'Préparation prête', sub: '' });
+      if (servedAt) evs.push({ t: servedAt, l: 'Commande servie', sub: '' });
       if (x.discount)
         evs.push({ t: x.discount.at, l: `Remise · ${x.discount.reason}`, sub: `${fmt(x.discount.amountMinor)} DT${x.discount.approvedByName ? ` · validée par ${first(x.discount.approvedByName)}` : ''}` });
       for (const r of x.refunds ?? [])
@@ -1600,17 +1626,20 @@ function ordersVals(d: PosData, u: PosUi, a: PosActions, _occ: Map<string, Occ>)
         if (l.sentAt && (!v.at || l.sentAt < v.at)) v.at = l.sentAt;
         dests.set(k, v);
       }
+      const stp = new Map((x?.prep ?? []).map((p) => [p.stationId, p]));
       const prep = [...dests.entries()].map(([k, v], i) => {
         const name = k ? (d.stations.get(k) ?? 'Préparation') : 'Sans bon';
         const ic = destIcon(name);
+        const ps = stp.get(k);
+        const [st, bg, color] = ps ? PREP_ST[ps.status] : ['Envoyé', 'var(--accentSoft)', 'var(--accentInk)'];
         return {
           name,
           d1: ic.d1,
           d2: ic.d2,
-          sub: `${v.n} article${v.n > 1 ? 's' : ''} · envoyé à ${v.at ? hhmm(new Date(v.at)) : '—'}`,
-          st: 'Envoyé',
-          bg: 'var(--accentSoft)',
-          color: 'var(--accentInk)',
+          sub: `${v.n} article${v.n > 1 ? 's' : ''} · envoyé à ${v.at ? hhmm(new Date(v.at)) : '—'}${ps?.readyAt && ps.status !== 'todo' && ps.status !== 'preparing' ? ` · prête à ${hhmm(new Date(ps.readyAt))}` : ''}`,
+          st,
+          bg,
+          color,
           sep: i ? '0 -1px 0 var(--line)' : 'none',
         };
       });
@@ -1631,7 +1660,8 @@ function ordersVals(d: PosData, u: PosUi, a: PosActions, _occ: Map<string, Occ>)
         prep,
         canSend: o.cur && o.unsent > 0,
         sendLabel: `Envoyer ${o.unsent} article${o.unsent > 1 ? 's' : ''}`,
-        canStep: false,
+        canStep: !!x && prepOf(x) !== null && prepOf(x) !== 'served',
+        stepLabel: prepOf(x) === 'ready' ? 'Marquer servie' : 'Marquer prête',
         resLabel: o.cur ? 'Ouvrir à la caisse' : 'Reprendre',
         resOp: why ? 0.45 : 1,
         payOp: why ? 0.45 : 1,
@@ -1708,7 +1738,7 @@ function ordersVals(d: PosData, u: PosUi, a: PosActions, _occ: Map<string, Occ>)
       kicker: ro.open ? 'Addition' : ro.status === 'cancel' ? 'Justificatif' : 'Reçu client',
       title: ro.open ? `Addition n° ${pad(ro.no)}` : dup ? 'Réimprimer le reçu' : `Commande n° ${pad(ro.no)}`,
       body: ro.open
-        ? 'Note provisoire présentée au client avant l’encaissement. La valider marque l’addition comme demandée sur le plan de salle.'
+        ? 'Note provisoire imprimée sur le ticket client, sans valeur de ticket de caisse. L’addition est marquée comme demandée sur le plan de salle.'
         : dup
           ? 'La réimpression porte la mention DUPLICATA. Le ticket d’origine et ses montants restent inchangés.'
           : 'Justificatif interne : aucun montant n’a été facturé.',
@@ -1716,7 +1746,7 @@ function ordersVals(d: PosData, u: PosUi, a: PosActions, _occ: Map<string, Occ>)
         { k: 'Imprimante', v: 'Ticket client' },
         { k: 'Montant', v: `${fmt(ro.total)} DT` },
       ],
-      printLabel: u.odPrint ? 'Impression…' : ro.open ? 'Marquer l’addition demandée' : dup ? 'Imprimer le duplicata' : 'Fermer',
+      printLabel: u.odPrint ? 'Impression…' : ro.open ? 'Imprimer l’addition' : dup ? 'Imprimer le duplicata' : 'Fermer',
     });
   }
   const cxo = u.odCx ? (all.find((x) => x.key === u.odCx!.id) ?? null) : null;
@@ -1802,7 +1832,7 @@ function ordersVals(d: PosData, u: PosUi, a: PosActions, _occ: Map<string, Occ>)
     odClose: a.odClose,
     od,
     odSend: a.odSend,
-    odStep: () => {},
+    odStep: a.odStep,
     odAskCancel: () => {
       if (o?.open && o.o) a.set({ odCx: { id: o.key, reason: null, note: '' } });
       else if (o?.cur) a.toast('Ce ticket n’est pas encore enregistré · videz-le depuis la caisse');
@@ -1837,7 +1867,7 @@ function menuVals(d: PosData, u: PosUi, a: PosActions, items: number, total: num
   const opName = d.operator?.name ?? d.termName;
   const t = d.till;
   const ctxShort = t.mode === 'dine_in' ? (t.tableId ? `Table ${d.plan.tables.find((x) => x.id === t.tableId)?.n ?? ''}` : 'Sur place') : MODE_LABEL[t.mode];
-  const vm = u.view === 'floor' ? 'tables' : u.view === 'orders' ? 'commandes' : u.view === 'ph' ? u.phMod : 'caisse';
+  const vm = u.view === 'floor' ? 'tables' : u.view === 'orders' ? 'commandes' : u.view === 'ph' ? u.phMod : u.view === 'settings' ? 'params' : 'caisse';
   const mods = MODS.map((m, i) => {
     const hero = m.id === 'caisse';
     const has = !m.perm || !d.staffRequired || (d.operator?.permissions.includes(m.perm) ?? false);
@@ -1937,3 +1967,4 @@ function menuVals(d: PosData, u: PosUi, a: PosActions, items: number, total: num
 }
 
 export type PosVM = ReturnType<typeof buildPosVm>;
+export type SettingsVals = ReturnType<typeof settingsVals>;

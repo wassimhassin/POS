@@ -166,7 +166,23 @@ public static class GatewayApi
             return orders.History(q, status, mode, from, to, limit, before);
         });
         branch.MapPost("/orders/save", (SaveOrderRequest request, HttpContext http, OperatorAuth ops, OrderService orders, Broadcaster hub) =>
-            hub.Publish(orders.SaveOrder(Session(http), Actor(http, ops), request)));
+        {
+            // Phase 2.4D: taking back sent units (a correction) is sensitive like a cancellation: the permission or a manager's approval.
+            var session = Session(http);
+            var actor = Actor(http, ops);
+            var may = ops.Current(http, session)?.Permissions.Contains(StaffPermissions.OrdersCancel, StringComparer.Ordinal) ?? false;
+            OperatorRef? approver = null;
+            Func<OperatorRef>? approve = ops.Required && actor is not null
+                ? () => approver = ops.ConsumeApproval(request.ApprovalToken, session.TerminalId, StaffPermissions.OrdersCancel, request.OrderId)
+                : null;
+            var result = orders.SaveOrder(session, actor, request, may, approve);
+            if (approver is not null && !result.Replayed)
+            {
+                ops.RecordApprovalUsed(session.TerminalId, approver, StaffPermissions.OrdersCancel, request.OrderId); // after commit
+            }
+
+            return hub.Publish(result);
+        });
         branch.MapPost("/orders/{orderId}/transfer", (string orderId, TransferOrderRequest request, HttpContext http, OperatorAuth ops, OrderService orders, Broadcaster hub) =>
             hub.Publish(orders.Transfer(Session(http), Actor(http, ops), orderId, request)));
         branch.MapPost("/orders/{orderId}/merge", (string orderId, MergeOrderRequest request, HttpContext http, OperatorAuth ops, OrderService orders, Broadcaster hub) =>
@@ -204,6 +220,47 @@ public static class GatewayApi
         });
         branch.MapPost("/operations/{operationId}/resolve", (string operationId, HttpContext http, OrderService orders) =>
             orders.Resolve(Session(http), operationId));
+
+        // --- Phase 2.4D (doc 25): preparation, printers, print alerts ---
+        branch.MapPost("/orders/{orderId}/prep", (string orderId, OrderPrepRequest request, HttpContext http, OperatorAuth ops, PrepService prep) =>
+        {
+            var session = Session(http);
+            var actor = Actor(http, ops);
+            prep.SetOrderStatus(new PrepActor(PrepActor.Terminal, actor?.Id ?? session.TerminalId, actor?.Name ?? session.TerminalName), orderId, request);
+            return prep.OrderState(orderId);
+        });
+        branch.MapGet("/prep/tickets", (string? station, PrepService prep) =>
+            prep.List(station is null ? KdsService.Stations : KdsService.Stations.Where(s => s == station).ToList()));
+        branch.MapPost("/prep/tickets/{ticketId}/status", (string ticketId, PrepStatusRequest request, HttpContext http, OperatorAuth ops, PrepService prep) =>
+        {
+            var session = Session(http);
+            var actor = Actor(http, ops);
+            return prep.SetStatus(new PrepActor(PrepActor.Terminal, actor?.Id ?? session.TerminalId, actor?.Name ?? session.TerminalName), ticketId, request);
+        });
+        branch.MapGet("/printers", (PrinterService printers) => printers.Snapshot());
+        branch.MapPost("/printers", (SavePrinterRequest request, HttpContext http, OperatorAuth ops, PrinterService printers) =>
+            ManagePrinters(http, ops, request.ApprovalToken, () => PrinterService.Validate(request),
+                (session, actor) => printers.Save(session, actor, request with { ApprovalToken = null })));
+        branch.MapPost("/printers/{printerId}/delete", (string printerId, DeletePrinterRequest request, HttpContext http, OperatorAuth ops, PrinterService printers) =>
+            ManagePrinters(http, ops, request.ApprovalToken, () => { },
+                (session, actor) => (printers.Delete(session, actor, printerId, request with { ApprovalToken = null }), false)));
+        branch.MapPost("/printers/{printerId}/test", (string printerId, HttpContext http, OperatorAuth ops, PrinterService printers) =>
+        {
+            Actor(http, ops);
+            return printers.Test(printerId);
+        });
+        branch.MapPost("/printers/{printerId}/health", (string printerId, PrinterHealthReport report, HttpContext http, OperatorAuth ops, PrinterService printers) =>
+        {
+            // A till reports the outcome of its own customer-ticket printer (USB on that till).
+            Actor(http, ops);
+            printers.RecordHealth(printerId, report.Error);
+            return Results.NoContent();
+        });
+        branch.MapPost("/print-jobs/{jobId}/action", (string jobId, PrintJobActionRequest request, HttpContext http, OperatorAuth ops, PrinterService printers) =>
+        {
+            var session = Session(http);
+            return printers.Act(session, Actor(http, ops), jobId, request);
+        });
 
         app.MapHub<OrdersHub>(GatewayProtocol.HubPath, o => o.Transports = Microsoft.AspNetCore.Http.Connections.HttpTransportType.WebSockets);
     }
@@ -284,6 +341,31 @@ public static class GatewayApi
         }
 
         return result;
+    }
+
+    /// <summary>
+    /// Phase 2.4D: printer configuration is a manager's setting (like the floor plan): the <c>reports</c> permission, a
+    /// manager's approval, or a branch without staff (the terminal acts).
+    /// </summary>
+    private static T ManagePrinters<T>(HttpContext http, OperatorAuth ops, string? token, Action validate, Func<TerminalSession, OperatorRef?, (T Value, bool Replayed)> run)
+    {
+        var session = Session(http);
+        var actor = Actor(http, ops);
+        var manager = actor is null || (ops.Current(http, session)?.Permissions.Contains(StaffPermissions.Reports, StringComparer.Ordinal) ?? false);
+        OperatorRef? approver = null;
+        if (!manager)
+        {
+            validate(); // a malformed request never burns the manager's token
+            approver = ops.ConsumeApproval(token, session.TerminalId, StaffPermissions.Reports, null);
+        }
+
+        var (value, replayed) = run(session, actor);
+        if (approver is not null && !replayed)
+        {
+            ops.RecordApprovalUsed(session.TerminalId, approver, StaffPermissions.Reports, null);
+        }
+
+        return value;
     }
 
     public static TerminalSession Session(HttpContext http) =>
@@ -374,6 +456,14 @@ public sealed class Broadcaster(IHubContext<OrdersHub> hub, GatewayStore store)
     /// <summary>Phase 2.4C: the floor plan changed; terminals reload it.</summary>
     public void FloorChanged(long revision) =>
         _ = hub.Clients.Group(OrdersHub.Group(store.GetIdentity()!.BranchId)).SendAsync(GatewayProtocol.FloorChangedMethod, new FloorChangedEvent(revision));
+
+    /// <summary>Phase 2.4D: preparation progressed; tills merge the station states into their cached orders.</summary>
+    public void PrepChanged(IReadOnlyList<OrderPrepState> orders) =>
+        _ = hub.Clients.Group(OrdersHub.Group(store.GetIdentity()!.BranchId)).SendAsync(GatewayProtocol.PrepChangedMethod, new PrepChangedEvent(orders));
+
+    /// <summary>Phase 2.4D: printers or print alerts changed; tills reload them.</summary>
+    public void PrintersChanged(long revision) =>
+        _ = hub.Clients.Group(OrdersHub.Group(store.GetIdentity()!.BranchId)).SendAsync(GatewayProtocol.PrintersChangedMethod, new PrintersChangedEvent(revision));
 
     /// <summary>Phase 2.2C: the branch staff changed; terminals re-check their operator (a revoked one is signed out).</summary>
     public void StaffChanged(long revision) =>

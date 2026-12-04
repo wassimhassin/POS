@@ -17,7 +17,14 @@ export interface TillLine {
   /** Gateway price of a saved line (historical price), null while the line only exists on this till. */
   unitPriceMinor: number | null;
   name: string;
+  /** Phase 2.4D: the remark printed on preparation tickets ("Sans oignon, Sauce à part"), and whether it was edited here. */
+  note?: string;
+  noteEdited?: boolean;
 }
+
+/** Phase 2.4D: notes are short (the gateway's limit), on one line. */
+export const MAX_NOTE = 80;
+export const cleanNote = (v: string) => v.replace(/\s+/g, ' ').trim().slice(0, MAX_NOTE);
 
 export interface Till {
   orderId: string | null;
@@ -49,6 +56,7 @@ export function tillFromOrder(o: SharedOrder): Till {
     sentAt: l.sentAt ?? null,
     unitPriceMinor: l.unitPriceMinor,
     name: l.name,
+    note: l.note ?? '',
   }));
   return {
     orderId: o.id,
@@ -86,6 +94,29 @@ export function bump(t: Till, productId: string, d: number): Till | null {
   return { ...t, lines, dirty: true };
 }
 
+/** Phase 2.4D: the customize sheet ("Instructions spéciales"): quantity (never below what was sent) and note. */
+export function setLine(t: Till, p: Product, qty: number, note: string): Till | null {
+  const l = t.lines.find((x) => x.productId === p.id);
+  const q = Math.min(MAX_QTY, Math.max(1, qty));
+  const n = cleanNote(note);
+  if (l && q < l.sent) return null;
+  if (l && l.quantity === q && (l.note ?? '') === n) return t;
+  const line = l
+    ? { ...l, quantity: q, note: n, noteEdited: l.noteEdited || (l.note ?? '') !== n }
+    : { productId: p.id, quantity: q, sent: 0, sentAt: null, unitPriceMinor: null, name: p.name, note: n, noteEdited: !!n };
+  return { ...t, lines: l ? t.lines.map((x) => (x === l ? line : x)) : [...t.lines, line], dirty: true };
+}
+
+/**
+ * Phase 2.4D: a correction takes back units already sent (a "CORRECTION" ticket goes to the station). Only a send
+ * carries it, with the orders.cancel permission or a manager's approval (the gateway checks both).
+ */
+export function correctLine(t: Till, productId: string, qty: number): Till | null {
+  const l = t.lines.find((x) => x.productId === productId);
+  if (!l || qty >= l.sent || qty < 0) return null;
+  return { ...t, lines: t.lines.map((x) => (x === l ? { ...x, quantity: qty } : x)), dirty: true };
+}
+
 /** Removes the unsent part of a line (the whole line when nothing was sent). Null when everything was sent. */
 export function removeUnsent(t: Till, productId: string): Till | null {
   const l = t.lines.find((x) => x.productId === productId);
@@ -120,20 +151,23 @@ export function rebase(t: Till, server: SharedOrder): Till {
   const lines = next.lines.slice();
   for (const id of ids) {
     const mine = t.lines.find((l) => l.productId === id);
+    const srv = byId.get(id);
+    if (mine?.noteEdited && srv) lines[lines.indexOf(srv)] = { ...srv, note: mine.note ?? '', noteEdited: (mine.note ?? '') !== (srv.note ?? '') };
     const delta = (mine?.quantity ?? 0) - (t.base[id] ?? 0);
     if (!delta) continue;
-    const s = byId.get(id);
+    const s0 = byId.get(id);
+    const s = s0 ? lines.find((l) => l.productId === id)! : undefined;
     const q = Math.max(s?.sent ?? 0, Math.min(MAX_QTY, (s?.quantity ?? 0) + delta));
     if (s) lines[lines.indexOf(s)] = { ...s, quantity: q };
     else if (q > 0 && mine) lines.push({ ...mine, quantity: q, sent: 0, sentAt: null, unitPriceMinor: null });
   }
   const changed = lines.filter((l) => l.quantity > 0);
-  const differs = changed.length !== next.lines.length || changed.some((l) => byId.get(l.productId)?.quantity !== l.quantity);
+  const differs = changed.length !== next.lines.length || changed.some((l) => byId.get(l.productId)?.quantity !== l.quantity || l.noteEdited);
   return { ...next, lines: changed, dirty: differs || t.mode !== next.mode || t.covers !== next.covers || t.customerName !== next.customerName,
     mode: t.mode, covers: t.covers, customerName: t.customerName, tableId: next.tableId ?? t.tableId };
 }
 
-export function saveRequest(t: Till, send: boolean) {
+export function saveRequest(t: Till, send: boolean, approvalToken: string | null = null) {
   return {
     orderId: t.orderId,
     expectedVersion: t.version,
@@ -141,8 +175,9 @@ export function saveRequest(t: Till, send: boolean) {
     tableId: t.mode === 'dine_in' ? t.tableId : null,
     covers: t.mode === 'dine_in' ? t.covers : null,
     customerName: t.mode === 'takeaway' && t.customerName.trim() ? t.customerName.trim() : null,
-    lines: t.lines.filter((l) => l.quantity > 0).map((l) => ({ productId: l.productId, quantity: l.quantity })),
+    lines: t.lines.filter((l) => l.quantity > 0).map((l) => ({ productId: l.productId, quantity: l.quantity, note: cleanNote(l.note ?? '') || null })),
     send,
+    approvalToken,
   };
 }
 

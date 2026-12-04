@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
 import { call } from '../bridge/bridge';
-import type { PaperWidthMm, PrintDestination, PrinterInfo, PrintJob, PrintPreview, Product } from '../bridge/contracts';
+import type { PaperWidthMm, PrintDestination, PrinterInfo, PrintJob, PrintAlert, PrintPreview, Product } from '../bridge/contracts';
 import type { ConfirmRequest } from '../components/ConfirmDialog';
+import { newOperationId } from '../gateway/shared';
 import { allowedActions, formatTime, jobTitle, STATUS, type StatusPresentation } from './jobs';
 
 type Tab = 'jobs' | 'printers' | 'routing';
@@ -16,6 +17,9 @@ interface Props {
   notify: Notify;
   onRoutingChanged: (productId: string, stationId: string | null) => void;
   onClose: () => void;
+  /** Phase 2.4D: preparation tickets the gateway could not print (kitchen, bar, counter printers). */
+  alerts?: PrintAlert[];
+  stationName?: (id: string) => string;
 }
 
 const TONE: Record<StatusPresentation['tone'], string> = {
@@ -57,12 +61,83 @@ export function PrintPanel(props: Props) {
           </button>
         </nav>
         <div className="min-h-0 flex-1 overflow-y-auto px-6 pb-6">
+          {tab === 'jobs' && (props.alerts?.length ?? 0) > 0 && <AlertsList {...props} />}
           {tab === 'jobs' && <JobsTab {...props} />}
           {tab === 'printers' && <PrintersTab notify={props.notify} />}
           {tab === 'routing' && <RoutingTab {...props} />}
         </div>
       </div>
     </div>
+  );
+}
+
+const ALERT_LABEL: Record<PrintAlert['status'], string> = {
+  queued: 'En attente d’imprimante',
+  failed: 'Échec d’impression',
+  uncertain: 'Résultat incertain',
+};
+
+/** Phase 2.4D: retry (same ticket), controlled reprint (marked RÉIMPRESSION, once per alert) or dismiss. */
+function AlertsList({ alerts = [], stationName, requestConfirm, notify }: Props) {
+  const act = async (a: PrintAlert, action: 'retry' | 'reprint' | 'ack', confirmDuplicate = false) => {
+    try {
+      await call('print.alert', { operationId: newOperationId(), jobId: a.jobId, action, confirmDuplicate });
+      notify(action === 'ack' ? 'ok' : 'warning', action === 'retry' ? `Bon n° ${a.orderNumber} : nouvel essai.` : action === 'reprint' ? `Bon n° ${a.orderNumber} réimprimé.` : 'Alerte classée.');
+    } catch (e) {
+      notify('danger', message(e));
+    }
+  };
+  return (
+    <section className="mb-5 flex flex-col gap-3" aria-label="Bons de préparation à vérifier" data-testid="print-alerts">
+      <p className="rounded-xl bg-surface p-3 text-sm text-ink-muted">
+        Bons de préparation non sortis. Les écrans cuisine (KDS) les affichent toujours ; vérifiez l’imprimante avant de réimprimer.
+      </p>
+      <ul className="flex flex-col gap-3">
+        {alerts.map((a) => (
+          <li key={a.jobId} data-testid="print-alert" data-status={a.status} className="rounded-2xl border border-line p-4">
+            <div className="flex items-start justify-between gap-3">
+              <div className="min-w-0">
+                <div className="font-semibold">
+                  Commande n° {a.orderNumber} · {stationName?.(a.stationId) ?? a.stationId}
+                </div>
+                <div className="text-sm text-ink-muted">
+                  {a.printerName} · {a.attempts} essai{a.attempts > 1 ? 's' : ''} · {formatTime(a.at)}
+                  {a.error ? ` · ${a.error}` : ''}
+                </div>
+              </div>
+              <span className={`shrink-0 rounded-full px-3 py-1 text-sm font-semibold ${a.status === 'queued' ? TONE.progress : TONE.danger}`}>{ALERT_LABEL[a.status]}</span>
+            </div>
+            <div className="mt-3 flex flex-wrap gap-2">
+              {a.status !== 'uncertain' && (
+                <button type="button" className={smallButton} onClick={() => void act(a, 'retry')} data-testid="alert-retry">
+                  Réessayer
+                </button>
+              )}
+              {a.status !== 'queued' && (
+                <button
+                  type="button"
+                  className={smallButton}
+                  data-testid="alert-reprint"
+                  onClick={() =>
+                    requestConfirm({
+                      title: 'Réimprimer le bon ?',
+                      body: `Le bon de la commande n° ${a.orderNumber} est peut-être déjà sorti. La réimpression est marquée RÉIMPRESSION pour éviter une double préparation.`,
+                      confirmLabel: 'Réimprimer',
+                      onConfirm: () => void act(a, 'reprint', true),
+                    })
+                  }
+                >
+                  Réimprimer
+                </button>
+              )}
+              <button type="button" className={smallButton} onClick={() => void act(a, 'ack')} data-testid="alert-ack">
+                Ignorer
+              </button>
+            </div>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }
 

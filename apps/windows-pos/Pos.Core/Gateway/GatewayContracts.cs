@@ -26,6 +26,15 @@ public static class GatewayProtocol
     /// <summary>Phase 2.4C: the floor plan changed (tills reload it).</summary>
     public const string FloorChangedMethod = "floorChanged";
 
+    /// <summary>Phase 2.4D: preparation progressed (per-order station states).</summary>
+    public const string PrepChangedMethod = "prepChanged";
+
+    /// <summary>Phase 2.4D: the printer registry or the print alerts changed (tills reload them).</summary>
+    public const string PrintersChangedMethod = "printersChanged";
+
+    /// <summary>Phase 2.4D: a line note (the design's "Personnaliser" remark), printed on preparation tickets.</summary>
+    public const int MaxNoteLength = 80;
+
     /// <summary>Phase 2.2C: the operator session token (from a PIN sign-in), sent with every request made for that operator.</summary>
     public const string OperatorHeader = "X-Pos-Operator";
     public const int MaxCancelReasonLength = 200;
@@ -182,7 +191,7 @@ public sealed record TokenResponse(string Token, DateTimeOffset ExpiresAt, strin
 
 /// <summary><see cref="SentQuantity"/> (Phase 2.4C): units already sent to preparation; the rest is "Nouveau" (not sent yet).</summary>
 public sealed record SharedOrderLine(string ProductId, string Name, long UnitPriceMinor, int Quantity, long LineTotalMinor, string? StationId,
-    int SentQuantity = 0, string? SentAt = null);
+    int SentQuantity = 0, string? SentAt = null, string? Note = null, int VoidedQuantity = 0);
 
 public sealed record SharedOrder(
     string Id,
@@ -230,7 +239,9 @@ public sealed record SharedOrder(
     string? MergedAt = null,
     string? DiscardedAt = null,
     int Rounds = 0,
-    string? LastSentAt = null);
+    string? LastSentAt = null,
+    IReadOnlyList<PrepStationState>? Prep = null,
+    long PrepRevision = 0);
 
 /// <summary>Full state at log position <see cref="Position"/> (recovery after connect/reconnect).</summary>
 public sealed record OrdersSnapshot(long Position, IReadOnlyList<SharedOrder> Orders);
@@ -260,7 +271,7 @@ public sealed record OperationResult(
 // --- Phase 2.4C: tables, service and order history (doc 24) ---
 
 /// <summary>A desired line state: the absolute quantity of a product (never below what was already sent).</summary>
-public sealed record OrderLineQuantity(string ProductId, int Quantity);
+public sealed record OrderLineQuantity(string ProductId, int Quantity, string? Note = null);
 
 /// <summary>
 /// Creates (<see cref="OrderId"/> null) or updates an order as a whole: service (mode, table, covers, customer) and the
@@ -275,7 +286,8 @@ public sealed record SaveOrderRequest(
     int? Covers,
     string? CustomerName,
     IReadOnlyList<OrderLineQuantity> Lines,
-    bool Send);
+    bool Send,
+    string? ApprovalToken = null);
 
 /// <summary>Moves an order to a free table.</summary>
 public sealed record TransferOrderRequest(string OperationId, long ExpectedVersion, string TableId);
@@ -595,3 +607,160 @@ public sealed record CloseCashSessionRequest(string OperationId, long ExpectedVe
 public sealed record CashOperationResult(string OperationId, bool Replayed, CashSession Session);
 
 public sealed record CashSessionList(IReadOnlyList<CashSession> Sessions);
+
+// --- Phase 2.4D: preparation, printers and kitchen displays (doc 25) ---
+
+public static class PrepStatuses
+{
+    public const string Todo = "todo";
+    public const string Preparing = "preparing";
+    public const string Ready = "ready";
+    public const string Served = "served";
+    public const string Cancelled = "cancelled";
+
+    /// <summary>Progress order (cancelled is outside it).</summary>
+    public static int Rank(string status) => status switch { Todo => 0, Preparing => 1, Ready => 2, Served => 3, _ => -1 };
+
+    public static bool IsProgress(string? status) => status is Todo or Preparing or Ready or Served;
+}
+
+public static class PrepKinds
+{
+    public const string Order = "order";
+
+    /// <summary>A correction: sent units taken back (printed "CORRECTION").</summary>
+    public const string Void = "void";
+
+    /// <summary>The order was cancelled after being sent (printed "ANNULATION").</summary>
+    public const string Cancel = "cancel";
+}
+
+/// <summary>Where an order stands at one station (the least advanced of its tickets there).</summary>
+public sealed record PrepStationState(string StationId, string Status, int Items, string SentAt, string? ReadyAt, string? ServedAt);
+
+public sealed record PrepTicketLine(string Name, int Quantity, string? Note);
+
+/// <summary>One preparation ticket: a round (or a correction / cancellation) of one order at one station.</summary>
+public sealed record PrepTicket(
+    string Id,
+    string OrderId,
+    int OrderNumber,
+    int Round,
+    string StationId,
+    string Kind,
+    string Status,
+    long Version,
+    IReadOnlyList<PrepTicketLine> Lines,
+    int ItemCount,
+    string Mode,
+    int? TableNumber,
+    string? SpaceName,
+    string? CustomerName,
+    int? Covers,
+    string? OperatorName,
+    string CreatedAt,
+    string? StartedAt,
+    string? ReadyAt,
+    string? ServedAt,
+    string OrderStatus);
+
+/// <summary>Moves one ticket (KDS or till). Forward, or one step back ("rappeler").</summary>
+public sealed record PrepStatusRequest(string OperationId, long ExpectedVersion, string Status);
+
+/// <summary>The design's "Marquer prête / servie" for a whole order (every station).</summary>
+public sealed record OrderPrepRequest(string OperationId, string Status);
+
+public sealed record OrderPrepState(string OrderId, long Revision, IReadOnlyList<PrepStationState> Stations);
+
+/// <summary>Pushed to tills when preparation progresses (the order itself does not change version).</summary>
+public sealed record PrepChangedEvent(IReadOnlyList<OrderPrepState> Orders);
+
+public static class PrinterConnections
+{
+    public const string Usb = "usb";
+    public const string Lan = "lan";
+    public const string Bluetooth = "bt";
+
+    public static bool IsKnown(string? value) => value is Usb or Lan or Bluetooth;
+}
+
+/// <summary>The design's four destinations: the customer ticket and the three preparation stations.</summary>
+public static class PrinterDestinations
+{
+    public const string Ticket = "ticket";
+    public const string Kitchen = "kitchen";
+    public const string Bar = "bar";
+    public const string Counter = "counter";
+
+    public static readonly IReadOnlyList<string> All = [Ticket, Kitchen, Bar, Counter];
+}
+
+/// <summary>A printer of the branch (gateway registry). USB / Bluetooth printers belong to the till they are plugged into.</summary>
+public sealed record BranchPrinter(
+    string Id,
+    string Name,
+    string? Model,
+    string Connection,
+    string Address,
+    int? Port,
+    IReadOnlyList<string> Destinations,
+    bool Enabled,
+    int PaperWidthMm,
+    int Copies,
+    bool Cut,
+    string? HostTerminalId,
+    string? HostTerminalName,
+    long Version,
+    string Health,
+    string? LastError,
+    string? CheckedAt);
+
+public sealed record SavePrinterRequest(
+    string OperationId,
+    string? PrinterId,
+    long? ExpectedVersion,
+    string Name,
+    string? Model,
+    string Connection,
+    string Address,
+    int? Port,
+    IReadOnlyList<string> Destinations,
+    bool Enabled,
+    int PaperWidthMm,
+    int Copies,
+    bool Cut,
+    string? ApprovalToken = null);
+
+public sealed record DeletePrinterRequest(string OperationId, long ExpectedVersion, string? ApprovalToken = null);
+
+/// <summary>A preparation print that needs attention (failed, retrying, or uncertain).</summary>
+public sealed record PrintAlert(
+    string JobId,
+    string? PrinterId,
+    string PrinterName,
+    string StationId,
+    string OrderNumber,
+    string Status,
+    string? Error,
+    int Attempts,
+    string At);
+
+public sealed record PrintersSnapshot(long Revision, IReadOnlyList<BranchPrinter> Printers, IReadOnlyList<PrintAlert> Alerts);
+
+public sealed record PrintersChangedEvent(long Revision);
+
+public sealed record PrinterTestResult(bool Ok, string? Error);
+
+/// <summary>Retry a failed preparation print, reprint an uncertain one (DUPLICATA), or acknowledge it as printed.</summary>
+public sealed record PrintJobActionRequest(string OperationId, string Action, bool ConfirmDuplicate = false);
+
+/// <summary>A till's own printer (USB on that till) reports how its last attempt went (null error: it printed).</summary>
+public sealed record PrinterHealthReport(string? Error);
+
+/// <summary>Kitchen display pairing: the single-use code issued by <c>Pos.Gateway kds-pair</c>.</summary>
+public sealed record KdsPairRequest(string Code);
+
+public sealed record KdsSessionResponse(string DeviceId, string DeviceName, IReadOnlyList<string> Stations, string BranchName,
+    IReadOnlyDictionary<string, int> DelayMinutes);
+
+public sealed record KdsTicketsResponse(long Revision, string ServerTime, IReadOnlyList<PrepTicket> Tickets);

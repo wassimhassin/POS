@@ -88,6 +88,9 @@ export interface SharedOrderLine {
   /** Phase 2.4C: units already sent to preparation (the rest is "Nouveau"), and when the last of them were sent. */
   sentQuantity?: number;
   sentAt?: string | null;
+  /** Phase 2.4D: the remark printed on preparation tickets, and the sent units taken back by corrections. */
+  note?: string | null;
+  voidedQuantity?: number;
 }
 
 /** Phase 2.4C (doc 24): the design's "Sur place", "À emporter" and "Comptoir". */
@@ -143,6 +146,122 @@ export interface SharedOrder {
   discardedAt?: string | null;
   rounds?: number;
   lastSentAt?: string | null;
+  /** Phase 2.4D: where each preparation station stands (the least advanced of its tickets). */
+  prep?: PrepStationState[] | null;
+  prepRevision?: number;
+}
+
+// --- Phase 2.4D: preparation, printers and kitchen displays (doc 25). ---
+
+export type PrepStatus = 'todo' | 'preparing' | 'ready' | 'served' | 'cancelled';
+export type PrepKind = 'order' | 'void' | 'cancel';
+
+export interface PrepStationState {
+  stationId: string;
+  status: PrepStatus;
+  items: number;
+  sentAt: string;
+  readyAt: string | null;
+  servedAt: string | null;
+}
+
+export interface PrepTicketLine {
+  name: string;
+  quantity: number;
+  note: string | null;
+}
+
+export interface PrepTicket {
+  id: string;
+  orderId: string;
+  orderNumber: number;
+  round: number;
+  stationId: string;
+  kind: PrepKind;
+  status: PrepStatus;
+  version: number;
+  lines: PrepTicketLine[];
+  itemCount: number;
+  mode: OrderMode;
+  tableNumber: number | null;
+  spaceName: string | null;
+  customerName: string | null;
+  covers: number | null;
+  operatorName: string | null;
+  createdAt: string;
+  startedAt: string | null;
+  readyAt: string | null;
+  servedAt: string | null;
+  orderStatus: 'open' | 'paid' | 'merged' | 'discarded' | 'cancelled';
+}
+
+export interface OrderPrepState {
+  orderId: string;
+  revision: number;
+  stations: PrepStationState[];
+}
+
+export type PrinterConnection = 'usb' | 'lan' | 'bt';
+export type PrinterDestination = 'ticket' | 'kitchen' | 'bar' | 'counter';
+
+export interface BranchPrinter {
+  id: string;
+  name: string;
+  model: string | null;
+  connection: PrinterConnection;
+  address: string;
+  port: number | null;
+  destinations: PrinterDestination[];
+  enabled: boolean;
+  paperWidthMm: PaperWidthMm;
+  copies: number;
+  cut: boolean;
+  hostTerminalId: string | null;
+  hostTerminalName: string | null;
+  version: number;
+  health: 'unknown' | 'ok' | 'error';
+  lastError: string | null;
+  checkedAt: string | null;
+}
+
+export interface PrintAlert {
+  jobId: string;
+  printerId: string | null;
+  printerName: string;
+  stationId: string;
+  orderNumber: string;
+  status: 'queued' | 'failed' | 'uncertain';
+  error: string | null;
+  attempts: number;
+  at: string;
+}
+
+export interface PrintersSnapshot {
+  revision: number;
+  printers: BranchPrinter[];
+  alerts: PrintAlert[];
+}
+
+export interface PrinterTestResult {
+  ok: boolean;
+  error: string | null;
+}
+
+export interface SavePrinterRequest {
+  operationId: string;
+  printerId: string | null;
+  expectedVersion: number | null;
+  name: string;
+  model: string | null;
+  connection: PrinterConnection;
+  address: string;
+  port: number | null;
+  destinations: PrinterDestination[];
+  enabled: boolean;
+  paperWidthMm: PaperWidthMm;
+  copies: number;
+  cut: boolean;
+  approvalToken: string | null;
 }
 
 // --- Phase 2.4C: floor plan (doc 24). Design coordinates: a 920 × 550 plan on a 20-unit grid. ---
@@ -335,6 +454,8 @@ export interface GatewaySnapshot {
   operator: OperatorState;
   /** Phase 2.4C: the branch floor plan (kept by the till while the gateway is unreachable). */
   floor?: FloorLayout | null;
+  /** Phase 2.4D: the branch printer registry and the preparation print alerts. */
+  printers?: PrintersSnapshot | null;
 }
 
 export interface OperationResult {
@@ -528,8 +649,10 @@ export interface BridgeCommands {
       tableId: string | null;
       covers: number | null;
       customerName: string | null;
-      lines: { productId: string; quantity: number }[];
+      lines: { productId: string; quantity: number; note?: string | null }[];
       send: boolean;
+      /** Phase 2.4D: a manager's approval when sent units are taken back (correction) without orders.cancel. */
+      approvalToken?: string | null;
     };
     response: OperationResult;
   };
@@ -549,6 +672,16 @@ export interface BridgeCommands {
     request: { operationId: string; expectedRevision: number; spaces: FloorSpace[]; tables: FloorTable[]; approvalToken: string | null };
     response: FloorLayout;
   };
+  // Phase 2.4D (doc 25): preparation, printers, print alerts and the provisional bill.
+  'prep.order': { request: { operationId: string; orderId: string; status: 'ready' | 'served' }; response: OrderPrepState };
+  'prep.tickets': { request: { station: string | null }; response: PrepTicket[] };
+  'prep.status': { request: { operationId: string; ticketId: string; expectedVersion: number; status: PrepStatus }; response: PrepTicket };
+  'printers.registry': { request: Record<string, never>; response: PrintersSnapshot };
+  'printers.save': { request: SavePrinterRequest; response: BranchPrinter };
+  'printers.delete': { request: { operationId: string; printerId: string; expectedVersion: number; approvalToken: string | null }; response: PrintersSnapshot };
+  'printers.test': { request: { printerId: string }; response: PrinterTestResult };
+  'print.alert': { request: { operationId: string; jobId: string; action: 'retry' | 'reprint' | 'ack'; confirmDuplicate: boolean }; response: PrintersSnapshot };
+  'print.bill': { request: { orderId: string }; response: EnqueueResult };
 }
 
 export type BridgeCommand = keyof BridgeCommands;

@@ -48,7 +48,8 @@ public sealed record GatewaySnapshot(
     IReadOnlyList<GatewayNotice> Notices,
     long? CatalogRevision,
     OperatorState Operator,
-    FloorLayout? Floor = null);
+    FloorLayout? Floor = null,
+    PrintersSnapshot? Printers = null);
 
 /// <summary>
 /// A terminal's connection to the branch gateway.
@@ -83,6 +84,7 @@ public sealed partial class GatewayClient : IAsyncDisposable
     private Dictionary<string, SharedOrder> _orders = new(StringComparer.Ordinal);
     private TerminalCatalogInfo? _catalog;
     private FloorLayout? _floor; // Phase 2.4C
+    private PrintersSnapshot? _printers; // Phase 2.4D
     private readonly List<GatewayNotice> _notices = [];
     private long _nextNoticeId = 1;
     private GatewayStatus _status;
@@ -116,7 +118,8 @@ public sealed partial class GatewayClient : IAsyncDisposable
                 [.. _notices],
                 _catalog?.Revision,
                 new OperatorState(_staff?.Required ?? false, _staff?.PinLength ?? 4, _operator?.Operator, _staff is not null),
-                _floor);
+                _floor,
+                _printers);
         }
     }
 
@@ -341,6 +344,8 @@ public sealed partial class GatewayClient : IAsyncDisposable
                 hub.On<CatalogChangedEvent>(GatewayProtocol.CatalogChangedMethod, e => _ = ReloadCatalogAsync(link, e.Revision, session.Token));
                 hub.On<StaffChangedEvent>(GatewayProtocol.StaffChangedMethod, e => _ = ReloadStaffAsync(link, e.Revision, session.Token));
                 hub.On<FloorChangedEvent>(GatewayProtocol.FloorChangedMethod, e => _ = ReloadFloorAsync(link, e.Revision, session.Token));
+                hub.On<PrepChangedEvent>(GatewayProtocol.PrepChangedMethod, e => ApplyPrep(e.Orders));
+                hub.On<PrintersChangedEvent>(GatewayProtocol.PrintersChangedMethod, e => _ = ReloadPrintersAsync(link, e.Revision, session.Token));
                 hub.Closed += ex =>
                 {
                     closed.TrySetResult(ex);
@@ -354,6 +359,7 @@ public sealed partial class GatewayClient : IAsyncDisposable
                 await RefreshCatalogAsync(link, session.Token).ConfigureAwait(false);
                 await RefreshStaffAsync(link, session.Token).ConfigureAwait(false);
                 await ReloadFloorAsync(link, 0, session.Token).ConfigureAwait(false);
+                await ReloadPrintersAsync(link, 0, session.Token).ConfigureAwait(false);
                 failures = 0;
                 SetStatus(GatewayState.Connected, null);
                 LogConnected(_logger, link.GatewayUrl);
@@ -642,6 +648,157 @@ public sealed partial class GatewayClient : IAsyncDisposable
         }
 
         RaiseChanged();
+    }
+
+    // ------------------------------------------------------------------ Phase 2.4D: preparation and printers (doc 25)
+
+    /// <summary>This till's identity on the gateway (whose USB / Bluetooth printers are its own).</summary>
+    public string TerminalId => _store.TerminalId;
+
+    /// <summary>Raised after the printer registry was (re)loaded: the host maps this till's customer-ticket printer.</summary>
+    public event Action<PrintersSnapshot>? PrintersLoaded;
+
+    public PrintersSnapshot? Printers
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _printers;
+            }
+        }
+    }
+
+    /// <summary>The design's "Marquer prête / servie" for a whole order (every station). Idempotent by operation id.</summary>
+    public async Task<OrderPrepState> SetOrderPrepAsync(string orderId, OrderPrepRequest request, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        var state = await CallAsync<OrderPrepState>(HttpMethod.Post, $"orders/{RequireId(orderId)}/prep", RequireOperation(request.OperationId, request), ct)
+            .ConfigureAwait(false);
+        ApplyPrep([state]);
+        return state;
+    }
+
+    public Task<List<PrepTicket>> PrepTicketsAsync(string? station, CancellationToken ct = default) =>
+        CallAsync<List<PrepTicket>>(HttpMethod.Get, "prep/tickets" + (station is null ? "" : "?station=" + Uri.EscapeDataString(station)), null, ct);
+
+    public Task<PrepTicket> SetTicketStatusAsync(string ticketId, PrepStatusRequest request, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        return CallAsync<PrepTicket>(HttpMethod.Post, $"prep/tickets/{Uri.EscapeDataString(ticketId)}/status", RequireOperation(request.OperationId, request), ct);
+    }
+
+    /// <summary>The registry and the alerts (reloaded; the cached copy when the gateway cannot be reached).</summary>
+    public async Task<PrintersSnapshot> PrintersAsync(CancellationToken ct = default)
+    {
+        try
+        {
+            var snapshot = await CallAsync<PrintersSnapshot>(HttpMethod.Get, "printers", null, ct).ConfigureAwait(false);
+            SetPrinters(snapshot);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or PosValidationException { Code: "gateway_unavailable" } && !ct.IsCancellationRequested)
+        {
+            // offline: the last registry this till loaded
+        }
+
+        return Printers ?? throw new PosValidationException("gateway_unavailable", "Imprimantes indisponibles : passerelle injoignable.");
+    }
+
+    public async Task<BranchPrinter> SavePrinterAsync(SavePrinterRequest request, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        var printer = await CallAsync<BranchPrinter>(HttpMethod.Post, "printers", RequireOperation(request.OperationId, request), ct).ConfigureAwait(false);
+        await PrintersAsync(ct).ConfigureAwait(false);
+        return printer;
+    }
+
+    public async Task DeletePrinterAsync(string printerId, DeletePrinterRequest request, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        await CallAsync<bool>(HttpMethod.Post, $"printers/{RequireId(printerId)}/delete", RequireOperation(request.OperationId, request), ct).ConfigureAwait(false);
+        await PrintersAsync(ct).ConfigureAwait(false);
+    }
+
+    /// <summary>Test page printed by the gateway (network printers, or USB on the gateway's PC).</summary>
+    public Task<PrinterTestResult> TestPrinterAsync(string printerId, CancellationToken ct = default) =>
+        CallAsync<PrinterTestResult>(HttpMethod.Post, $"printers/{RequireId(printerId)}/test", null, ct);
+
+    /// <summary>This till's own printer (USB here) reports its last outcome, so every till sees its state.</summary>
+    public async Task ReportPrinterHealthAsync(string printerId, string? error, CancellationToken ct = default)
+    {
+        var link = RequireConnected();
+        using var response = await SendAsync(link, HttpMethod.Post, $"printers/{RequireId(printerId)}/health", new PrinterHealthReport(error), ct).ConfigureAwait(false);
+        await EnsureSuccess(response).ConfigureAwait(false);
+    }
+
+    public async Task<PrintersSnapshot> PrintJobActionAsync(string jobId, PrintJobActionRequest request, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        var snapshot = await CallAsync<PrintersSnapshot>(HttpMethod.Post, $"print-jobs/{RequireId(jobId)}/action", RequireOperation(request.OperationId, request), ct)
+            .ConfigureAwait(false);
+        SetPrinters(snapshot);
+        return snapshot;
+    }
+
+    private void ApplyPrep(IReadOnlyList<OrderPrepState> states)
+    {
+        var changed = false;
+        lock (_gate)
+        {
+            foreach (var state in states)
+            {
+                if (_orders.TryGetValue(state.OrderId, out var cached) && cached.PrepRevision < state.Revision)
+                {
+                    _orders[state.OrderId] = cached with { Prep = state.Stations.Count > 0 ? state.Stations : null, PrepRevision = state.Revision };
+                    changed = true;
+                }
+            }
+        }
+
+        if (changed)
+        {
+            RaiseChanged();
+        }
+    }
+
+    private void SetPrinters(PrintersSnapshot snapshot)
+    {
+        lock (_gate)
+        {
+            _printers = snapshot;
+        }
+
+        PrintersLoaded?.Invoke(snapshot);
+        RaiseChanged();
+    }
+
+    private async Task ReloadPrintersAsync(GatewayLink link, long revision, CancellationToken ct)
+    {
+        try
+        {
+            using var response = await SendAsync(link, HttpMethod.Get, "printers", null, ct).ConfigureAwait(false);
+            await EnsureSuccess(response).ConfigureAwait(false);
+            SetPrinters((await response.Content.ReadFromJsonAsync<PrintersSnapshot>(GatewayProtocol.Json, ct).ConfigureAwait(false))!);
+        }
+#pragma warning disable CA1031 // a notification must never break the connection; the next (re)connection reloads anyway
+        catch (Exception ex)
+#pragma warning restore CA1031
+        {
+            LogPrintersReloadFailed(_logger, revision, Describe(ex));
+        }
+    }
+
+    private static T RequireOperation<T>(string operationId, T body) => GatewayProtocol.IsId(operationId)
+        ? body
+        : throw new PosValidationException("invalid_operation_id", "Identifiant d'opération invalide.");
+
+    /// <summary>One request, decoded. Side operations are idempotent by operation id: the caller may repeat them as they are.</summary>
+    private async Task<T> CallAsync<T>(HttpMethod method, string path, object? body, CancellationToken ct)
+    {
+        var link = RequireConnected();
+        using var response = await SendAsync(link, method, path, body, ct).ConfigureAwait(false);
+        await EnsureSuccess(response).ConfigureAwait(false);
+        return (await response.Content.ReadFromJsonAsync<T>(GatewayProtocol.Json, ct).ConfigureAwait(false))!;
     }
 
     // ------------------------------------------------------------------ Phase 2.4B: cash sessions (doc 23)
@@ -1092,6 +1249,12 @@ public sealed partial class GatewayClient : IAsyncDisposable
                 return; // stale or duplicate notification
             }
 
+            // Phase 2.4D: preparation moves without changing the order's version; keep the newer of the two.
+            if (cached is not null && cached.PrepRevision > order.PrepRevision)
+            {
+                order = order with { Prep = cached.Prep, PrepRevision = cached.PrepRevision };
+            }
+
             _orders[order.Id] = order;
         }
 
@@ -1346,6 +1509,9 @@ public sealed partial class GatewayClient : IAsyncDisposable
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Operator {StaffId}: {What}")]
     private static partial void LogOperator(ILogger logger, string staffId, string what);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Printer registry reload after revision {Revision} failed: {Reason}")]
+    private static partial void LogPrintersReloadFailed(ILogger logger, long revision, string reason);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Floor plan reload after revision {Revision} failed: {Reason}")]
     private static partial void LogFloorReloadFailed(ILogger logger, long revision, string reason);

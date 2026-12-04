@@ -10,6 +10,8 @@
     --od-cols: 88px minmax(0, 1fr) 140px 176px 108px 16px;
     --od-search: 240px;
     --m-left: 300px;
+    --st-aside: 236px;
+    --pr-cols: 44px minmax(0, 1fr) 160px 150px 116px 60px 12px;
   }
 }
 @media (max-width: 1099px) {
@@ -18,6 +20,8 @@
     --od-cols: 76px minmax(0, 1fr) 118px 150px 96px 12px;
     --od-search: 200px;
     --m-left: 270px;
+    --st-aside: 208px;
+    --pr-cols: 44px minmax(0, 1fr) 132px 128px 104px 60px 10px;
   }
 }
 /* The orders toolbar (tabs + three filter chips) needs ~1170 px on one line: below that, the chips wrap under the tabs. */
@@ -35,5 +39,12 @@
   }
   .pos-design[data-testid='pos'] div:has(> [data-odpri]) > button {
     padding-inline: 12px !important;
+  }
+}
+/* Phase 2.4D: Paramètres › Imprimantes — the printer rows tighten their column gaps on 1024-wide screens. */
+@media (max-width: 1099px) {
+  .pos-design[data-testid='pos'] [data-prrow],
+  .pos-design[data-testid='pos'] [data-stg='c'] {
+    column-gap: 8px !important;
   }
 }

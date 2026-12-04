@@ -61,6 +61,8 @@ public sealed class BridgeDispatcherTests : IDisposable
                 "cash.current", "cash.list", "cash.get", "cash.open", "cash.movement", "cash.count", "cash.close", "cash.print", // Phase 2.4B (doc 23)
                 "order.save", "order.transfer", "order.merge", "order.bill", "order.discard", "order.history", "floor.get", "floor.save",
                 "till.state.load", "till.state.save", // Phase 2.4C (doc 24)
+                "prep.order", "prep.tickets", "prep.status", "printers.registry", "printers.save", "printers.delete", "printers.test",
+                "print.alert", "print.bill", // Phase 2.4D (doc 25)
             }.Order(StringComparer.Ordinal),
             _dispatcher.Commands.Order(StringComparer.Ordinal));
     }

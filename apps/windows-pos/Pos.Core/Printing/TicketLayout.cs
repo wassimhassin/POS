@@ -15,7 +15,15 @@ public sealed record TicketSource(
     long TotalMinor,
     string Currency,
     TicketSettlement? Settlement = null,
-    TicketCashReport? CashReport = null);
+    TicketCashReport? CashReport = null,
+    TicketPrep? Prep = null,
+    bool Provisional = false);
+
+/// <summary>
+/// Phase 2.4D (doc 25): what a preparation ticket says besides its items. <see cref="Banner"/> is null for a normal round,
+/// "ANNULATION" (order cancelled) or "CORRECTION" (sent units taken back); their quantities are units to NOT prepare.
+/// </summary>
+public sealed record TicketPrep(string? Banner, string? Place, string? Operator, int Round);
 
 /// <summary>
 /// Phase 2.4B (doc 23): a cash session closing report (Z), printed on the receipt printer. Snapshotted from the gateway's
@@ -28,7 +36,7 @@ public sealed record TicketCashSection(string Title, IReadOnlyList<TicketCashRow
 /// <param name="Value">Already formatted (amount, count, name).</param>
 public sealed record TicketCashRow(string Label, string Value, bool Bold = false);
 
-public sealed record TicketItem(string Name, int Quantity, long UnitPriceMinor, long LineTotalMinor);
+public sealed record TicketItem(string Name, int Quantity, long UnitPriceMinor, long LineTotalMinor, string? Note = null);
 
 /// <summary>
 /// Phase 2.4A: how a shared order was settled, snapshotted from the gateway when the receipt is queued (a duplicate prints
@@ -98,7 +106,7 @@ public static class TicketLayout
     private static List<TicketLine> BuildReceipt(List<TicketLine> lines, TicketSource s, int columns, int copyNumber, string localTime)
     {
         AddWrapped(lines, BusinessName, columns / 2, LineAlign.Center, bold: true, large: true);
-        lines.Add(new TicketLine("Ticket client - NON FISCAL", LineAlign.Center));
+        lines.Add(new TicketLine(s.Provisional ? "ADDITION - NOTE PROVISOIRE" : "Ticket client - NON FISCAL", LineAlign.Center, Bold: s.Provisional));
         if (copyNumber > 0)
         {
             lines.Add(new TicketLine(string.Empty));
@@ -158,6 +166,11 @@ public static class TicketLayout
             lines.Add(Rule(columns));
         }
 
+        if (s.Provisional)
+        {
+            AddWrapped(lines, "Note provisoire - ne vaut pas ticket de caisse", columns, LineAlign.Center, bold: true);
+        }
+
         lines.Add(new TicketLine("Merci de votre visite", LineAlign.Center));
         AddWrapped(lines, "Document de test sans valeur fiscale", columns, LineAlign.Center);
         return lines;
@@ -213,23 +226,70 @@ public static class TicketLayout
             AddWrapped(lines, "Ne pas preparer en double", columns, LineAlign.Center, bold: true);
         }
 
+        var prep = s.Prep;
+        if (prep?.Banner is { } banner)
+        {
+            // A cancellation or correction must never be read as an order to prepare.
+            var heading = $"*** {banner} ***";
+            AddWrapped(lines, heading.Length <= largeColumns ? heading : banner, largeColumns, LineAlign.Center, bold: true, large: true); // one line, even on 58 mm
+            AddWrapped(lines, banner == "ANNULATION" ? "Ne pas preparer / arreter" : "Retirer les quantites ci-dessous", columns, LineAlign.Center, bold: true);
+        }
+
         lines.Add(new TicketLine($"Commande #{s.OrderNumber}", LineAlign.Center, Bold: true));
-        lines.Add(new TicketLine(localTime, LineAlign.Center));
+        if (prep?.Place is { } place)
+        {
+            AddWrapped(lines, place, largeColumns, LineAlign.Center, bold: true, large: true);
+        }
+
+        lines.Add(new TicketLine(prep is { Round: > 1, Banner: null } ? $"{localTime} - suite {prep.Round.ToString(CultureInfo.InvariantCulture)}" : localTime, LineAlign.Center));
+        if (prep?.Operator is { } who)
+        {
+            AddWrapped(lines, $"Par : {who}", columns, LineAlign.Center);
+        }
+
         lines.Add(Rule(columns));
         foreach (var item in s.Items)
         {
-            var prefix = $"{item.Quantity} x ";
+            var prefix = prep?.Banner is null ? $"{item.Quantity} x " : $"-{item.Quantity} x ";
             var wrapped = Wrap(item.Name, largeColumns - prefix.Length);
             for (var i = 0; i < wrapped.Count; i++)
             {
                 var lead = i == 0 ? prefix : new string(' ', prefix.Length);
                 lines.Add(new TicketLine(lead + wrapped[i], Bold: true, Large: true));
             }
+
+            if (!string.IsNullOrWhiteSpace(item.Note))
+            {
+                foreach (var part in Wrap("> " + item.Note.Trim(), columns - 2))
+                {
+                    lines.Add(new TicketLine("  " + part, Bold: true));
+                }
+            }
         }
 
         lines.Add(Rule(columns));
         lines.Add(new TicketLine($"Articles : {s.ItemCount.ToString(CultureInfo.InvariantCulture)}"));
         return lines;
+    }
+
+    /// <summary>A short page proving a printer prints readable text (settings and setup "Tester").</summary>
+    public static IReadOnlyList<TicketLine> TestPage(string printerName, string? destinationName, int paperWidthMm, DateTimeOffset localNow)
+    {
+        var columns = Columns(paperWidthMm);
+        return
+        [
+            new("TEST", LineAlign.Center, Bold: true, Large: true),
+            new("Impression de test", LineAlign.Center, Bold: true),
+            new(new string('-', columns)),
+            new($"Imprimante : {printerName}"),
+            new($"Destination : {destinationName ?? "-"}"),
+            new($"Papier : {paperWidthMm} mm ({columns} colonnes)"),
+            new($"Date : {localNow.ToString("dd/MM/yyyy HH:mm", CultureInfo.InvariantCulture)}"),
+            new("Accents : é è à ç ô ù €"),
+            new(new string('-', columns)),
+            new("Si ce ticket est lisible,", LineAlign.Center),
+            new("l'imprimante est prête.", LineAlign.Center),
+        ];
     }
 
     private static string CurrencyLabel(string currency) => currency == "TND" ? "DT" : currency;

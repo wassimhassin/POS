@@ -50,6 +50,7 @@ public sealed partial class BridgeDispatcher
         "shared.cancel", "terminal.enrollCode", "checkout.pay", "checkout.discount", "checkout.refund", "checkout.receipt",
         "cash.open", "cash.movement", "cash.count", "cash.close", "cash.print",
         "order.save", "order.transfer", "order.merge", "order.bill", "order.discard", "floor.save", "till.state.save",
+        "prep.order", "prep.status", "printers.save", "printers.delete", "printers.test", "print.alert", "print.bill",
     };
 
     private readonly SetupService? _setup;
@@ -308,8 +309,8 @@ public sealed partial class BridgeDispatcher
             {
                 var req = Read<OrderSavePayload>(p);
                 return await Gateway().SaveOrderAsync(req.OperationId, new SaveOrderRequest(req.OperationId, req.OrderId, req.ExpectedVersion, req.Mode,
-                    req.TableId, req.Covers, req.CustomerName, [.. (req.Lines ?? []).Select(l => new OrderLineQuantity(l.ProductId, l.Quantity))], req.Send))
-                    .ConfigureAwait(false);
+                    req.TableId, req.Covers, req.CustomerName, [.. (req.Lines ?? []).Select(l => new OrderLineQuantity(l.ProductId, l.Quantity, l.Note))], req.Send,
+                    req.ApprovalToken)).ConfigureAwait(false);
             },
             ["order.transfer"] = async p =>
             {
@@ -347,6 +348,68 @@ public sealed partial class BridgeDispatcher
                 var req = Read<FloorSavePayload>(p);
                 return await Gateway().SaveFloorAsync(req.OperationId,
                     new SaveFloorRequest(req.OperationId, req.ExpectedRevision, req.Spaces, req.Tables, req.ApprovalToken)).ConfigureAwait(false);
+            },
+
+            // --- Phase 2.4D: preparation, printers and print alerts (doc 25). The gateway enforces every rule and permission. ---
+            ["prep.order"] = async p =>
+            {
+                var req = Read<PrepOrderPayload>(p);
+                return await Gateway().SetOrderPrepAsync(req.OrderId, new OrderPrepRequest(req.OperationId, req.Status)).ConfigureAwait(false);
+            },
+            ["prep.tickets"] = async p =>
+            {
+                var req = Read<PrepTicketsPayload>(p);
+                return await Gateway().PrepTicketsAsync(req.Station).ConfigureAwait(false);
+            },
+            ["prep.status"] = async p =>
+            {
+                var req = Read<PrepStatusPayload>(p);
+                return await Gateway().SetTicketStatusAsync(req.TicketId, new PrepStatusRequest(req.OperationId, req.ExpectedVersion, req.Status)).ConfigureAwait(false);
+            },
+            ["printers.registry"] = async p =>
+            {
+                Read<EmptyPayload>(p);
+                return await Gateway().PrintersAsync().ConfigureAwait(false);
+            },
+            ["printers.save"] = async p =>
+            {
+                var r = Read<PrinterSavePayload>(p);
+                return await Gateway().SavePrinterAsync(new SavePrinterRequest(r.OperationId, r.PrinterId, r.ExpectedVersion, r.Name, r.Model, r.Connection,
+                    r.Address, r.Port, r.Destinations, r.Enabled, r.PaperWidthMm, r.Copies, r.Cut, r.ApprovalToken)).ConfigureAwait(false);
+            },
+            ["printers.delete"] = async p =>
+            {
+                var r = Read<PrinterDeletePayload>(p);
+                await Gateway().DeletePrinterAsync(r.PrinterId, new DeletePrinterRequest(r.OperationId, r.ExpectedVersion, r.ApprovalToken)).ConfigureAwait(false);
+                return await Gateway().PrintersAsync().ConfigureAwait(false);
+            },
+            ["printers.test"] = async p =>
+            {
+                // This till's own printer (USB / Bluetooth here) prints from this PC; any other from the gateway.
+                var r = Read<PrinterIdPayload>(p);
+                var printer = (await Gateway().PrintersAsync().ConfigureAwait(false)).Printers.FirstOrDefault(x => x.Id == r.PrinterId)
+                    ?? throw new BridgeException("printer_not_found", "Imprimante introuvable.");
+                if (printer.Connection == PrinterConnections.Lan || printer.HostTerminalId != Gateway().TerminalId)
+                {
+                    return await Gateway().TestPrinterAsync(printer.Id).ConfigureAwait(false);
+                }
+
+                var attempt = printing.PrintTestTarget(PrinterTarget.Format(ReceiptPrinterSync.Address(printer), printer.Copies, printer.Cut), printer.Name, printer.PaperWidthMm,
+                    string.Join(", ", printer.Destinations));
+                var error = attempt.Outcome == PrintOutcome.Sent ? null : attempt.Error ?? "Échec d'impression.";
+                await Gateway().ReportPrinterHealthAsync(printer.Id, error).ConfigureAwait(false);
+                return new PrinterTestResult(error is null, error);
+            },
+            ["print.alert"] = async p =>
+            {
+                var r = Read<PrintAlertPayload>(p);
+                return await Gateway().PrintJobActionAsync(r.JobId, new PrintJobActionRequest(r.OperationId, r.Action, r.ConfirmDuplicate)).ConfigureAwait(false);
+            },
+            ["print.bill"] = async p =>
+            {
+                // The provisional bill is printed from the gateway's order (never from UI data), on this till's ticket printer.
+                var r = Read<OrderIdPayload>(p);
+                return printing.EnqueueProvisionalBill(await Gateway().GetOrderAsync(r.OrderId).ConfigureAwait(false));
             },
 
             // --- Phase 2.2C: staff PIN on the gateway. PINs pass through and are never logged (payloads are not logged). ---
@@ -600,10 +663,29 @@ public sealed partial class BridgeDispatcher
 
     private sealed record TillStatePayload(string? Json);
 
-    private sealed record OrderLinePayload(string ProductId, int Quantity);
+    private sealed record OrderLinePayload(string ProductId, int Quantity, string? Note = null);
 
     private sealed record OrderSavePayload(string OperationId, string? OrderId, long? ExpectedVersion, string Mode, string? TableId, int? Covers,
-        string? CustomerName, IReadOnlyList<OrderLinePayload>? Lines, bool Send);
+        string? CustomerName, IReadOnlyList<OrderLinePayload>? Lines, bool Send, string? ApprovalToken = null);
+
+    private sealed record PrepOrderPayload(string OperationId, string OrderId, string Status);
+
+    private sealed record PrepTicketsPayload(string? Station);
+
+    private sealed record PrepStatusPayload(string OperationId, string TicketId, long ExpectedVersion, string Status);
+
+    private sealed record PrinterSavePayload(string OperationId, string? PrinterId, long? ExpectedVersion, string Name, string? Model, string Connection,
+        string Address, int? Port, IReadOnlyList<string> Destinations, bool Enabled, int PaperWidthMm, int Copies, bool Cut, string? ApprovalToken);
+
+    private sealed record PrinterDeletePayload(string OperationId, string PrinterId, long ExpectedVersion, string? ApprovalToken);
+
+    private sealed record PrinterIdPayload(string PrinterId);
+
+    private sealed record PrintAlertPayload(string OperationId, string JobId, string Action, bool ConfirmDuplicate);
+
+    private sealed record OrderIdPayload(string OrderId);
+
+
 
     private sealed record OrderTransferPayload(string OperationId, string OrderId, long ExpectedVersion, string TableId);
 

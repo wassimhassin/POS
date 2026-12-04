@@ -114,5 +114,37 @@
  [
   "<button onClick=\"{{lockPos}}\"",
   "<button data-testid=\"operator-lock\" onClick=\"{{lockPos}}\""
+ ],
+ [
+  "left:283px;top:60px;width:800px;height:648px;",
+  "left:max(20px, calc(50% - 400px));top:max(20px, calc(50% - 324px));width:min(800px, calc(100% - 40px));height:min(648px, calc(100% - 40px));"
+ ],
+ [
+  "width:272px;flex:none;border-radius:26px;background:var(--sunken);",
+  "width:var(--st-aside, 272px);flex:none;border-radius:26px;background:var(--sunken);"
+ ],
+ [
+  "grid-template-columns:48px minmax(0, 1fr) 220px 184px 124px 60px 16px;",
+  "grid-template-columns:var(--pr-cols, 48px minmax(0, 1fr) 220px 184px 124px 60px 16px);"
+ ],
+ [
+  "<button onClick=\"{{prNew}}\"",
+  "<button data-prnew=\"1\" onClick=\"{{prNew}}\""
+ ],
+ [
+  "<button onClick=\"{{prSave}}\"",
+  "<button data-prsave=\"1\" onClick=\"{{prSave}}\""
+ ],
+ [
+  "<button onClick=\"{{sheetConfirm}}\"",
+  "<button data-shok=\"1\" onClick=\"{{sheetConfirm}}\""
+ ],
+ [
+  "<button onClick=\"{{p.test}}\"",
+  "<button data-prtest=\"{{p.id}}\" onClick=\"{{p.test}}\""
+ ],
+ [
+  "<button onClick=\"{{l.edit}}\"",
+  "<button data-ledit=\"{{l.id}}\" onClick=\"{{l.edit}}\""
  ]
 ]

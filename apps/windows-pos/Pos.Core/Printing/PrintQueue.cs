@@ -42,13 +42,14 @@ public sealed record PrintJob(
     int? SpoolerJobId,
     string CreatedAt,
     string UpdatedAt,
-    string? SentAt);
+    string? SentAt,
+    string? PrinterId = null);
 
 public sealed record PrintJobEvent(long Id, string At, string Event, string? Detail);
 
-internal sealed record ClaimedJob(string Id, string Kind, string DestinationId, string OrderNumber, TicketSource Source, int PaperWidthMm, int CopyNumber, int AutoAttempts);
+internal sealed record ClaimedJob(string Id, string Kind, string DestinationId, string OrderNumber, TicketSource Source, int PaperWidthMm, int CopyNumber, int AutoAttempts, string? PrinterId = null);
 
-internal sealed record NewPrintJob(string Kind, string DestinationId, string OrderId, string OrderNumber, TicketSource Source, int PaperWidthMm, int CopyNumber, string? ReprintOf);
+internal sealed record NewPrintJob(string Kind, string DestinationId, string OrderId, string OrderNumber, TicketSource Source, int PaperWidthMm, int CopyNumber, string? ReprintOf, string? PrinterId = null);
 
 /// <summary>Durable SQLite print queue: every state change is transactional and recorded as an event.</summary>
 [System.Diagnostics.CodeAnalysis.SuppressMessage("Naming", "CA1711", Justification = "Domain term: it is the print queue.")]
@@ -65,7 +66,7 @@ public sealed partial class PrintQueue(PosDatabase database, ILogger<PrintQueue>
     private const string JobColumns = """
         j.id, j.kind, j.destination_id, d.name, j.order_id, j.order_number, j.paper_width_mm, j.copy_number,
         j.reprint_of, j.status, j.attempts, j.next_attempt_at, j.last_error, j.last_printer, j.spooler_job_id,
-        j.created_at, j.updated_at, j.sent_at
+        j.created_at, j.updated_at, j.sent_at, j.printer_id
         """;
 
     private readonly TimeProvider _time = timeProvider ?? TimeProvider.System;
@@ -78,8 +79,8 @@ public sealed partial class PrintQueue(PosDatabase database, ILogger<PrintQueue>
         var now = Now();
         using var insert = Command(connection, tx, """
             INSERT INTO print_jobs (id, kind, destination_id, order_id, order_number, source_json, paper_width_mm,
-                                    copy_number, reprint_of, status, created_at, updated_at)
-            VALUES ($id, $kind, $dest, $order, $number, $source, $width, $copy, $reprintOf, 'queued', $now, $now);
+                                    copy_number, reprint_of, status, created_at, updated_at, printer_id)
+            VALUES ($id, $kind, $dest, $order, $number, $source, $width, $copy, $reprintOf, 'queued', $now, $now, $printer);
             """);
         insert.Parameters.AddWithValue("$id", id);
         insert.Parameters.AddWithValue("$kind", job.Kind);
@@ -90,6 +91,7 @@ public sealed partial class PrintQueue(PosDatabase database, ILogger<PrintQueue>
         insert.Parameters.AddWithValue("$width", job.PaperWidthMm);
         insert.Parameters.AddWithValue("$copy", job.CopyNumber);
         insert.Parameters.AddWithValue("$reprintOf", (object?)job.ReprintOf ?? DBNull.Value);
+        insert.Parameters.AddWithValue("$printer", (object?)job.PrinterId ?? DBNull.Value);
         insert.Parameters.AddWithValue("$now", now);
         insert.ExecuteNonQuery();
 
@@ -171,10 +173,10 @@ public sealed partial class PrintQueue(PosDatabase database, ILogger<PrintQueue>
                 WHERE j.status = 'queued' AND (j.next_attempt_at IS NULL OR j.next_attempt_at <= $now)
                   AND NOT EXISTS (
                       SELECT 1 FROM print_jobs e
-                      WHERE e.destination_id = j.destination_id AND e.status IN ('queued', 'printing')
+                      WHERE COALESCE(e.printer_id, e.destination_id) = COALESCE(j.printer_id, j.destination_id) AND e.status IN ('queued', 'printing')
                         AND (e.created_at < j.created_at OR (e.created_at = j.created_at AND e.rowid < j.rowid)))
                 ORDER BY j.created_at, j.rowid LIMIT 1)
-            RETURNING id, kind, destination_id, order_number, source_json, paper_width_mm, copy_number, auto_attempts, attempts;
+            RETURNING id, kind, destination_id, order_number, source_json, paper_width_mm, copy_number, auto_attempts, attempts, printer_id;
             """);
         claim.Parameters.AddWithValue("$now", now);
 
@@ -192,7 +194,8 @@ public sealed partial class PrintQueue(PosDatabase database, ILogger<PrintQueue>
                     JsonSerializer.Deserialize<TicketSource>(reader.GetString(4), SourceJson)!,
                     reader.GetInt32(5),
                     reader.GetInt32(6),
-                    reader.GetInt32(7));
+                    reader.GetInt32(7),
+                    reader.IsDBNull(9) ? null : reader.GetString(9));
                 attempt = reader.GetInt32(8);
             }
         }
@@ -350,7 +353,7 @@ public sealed partial class PrintQueue(PosDatabase database, ILogger<PrintQueue>
             jobs.Add(new PrintJob(
                 reader.GetString(0), reader.GetString(1), reader.GetString(2), reader.GetString(3), reader.GetString(4),
                 reader.GetString(5), reader.GetInt32(6), reader.GetInt32(7), S(8), reader.GetString(9), reader.GetInt32(10),
-                S(11), S(12), S(13), reader.IsDBNull(14) ? null : reader.GetInt32(14), reader.GetString(15), reader.GetString(16), S(17)));
+                S(11), S(12), S(13), reader.IsDBNull(14) ? null : reader.GetInt32(14), reader.GetString(15), reader.GetString(16), S(17), S(18)));
         }
 
         return jobs;

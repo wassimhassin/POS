@@ -18,6 +18,7 @@ import { useStaff } from '../staff/StaffLayer';
 import {
   addProduct,
   bump,
+  correctLine,
   categories,
   clampT,
   clearUnsent,
@@ -42,7 +43,9 @@ import {
   toPlan,
   fromPlan,
 } from './posModel';
-import { buildPosVm, CLOUD_MODS, initialUi, MODS, occupancy, type PosActions, type PosRefs, type PosUi, tillState } from './posVm';
+import { settingsVals } from './settingsVm';
+import { useSettingsCtl } from './useSettingsCtl';
+import { buildPosVm, CLOUD_MODS, initialUi, MODS, occupancy, prepOf, type PosActions, type PosRefs, type PosUi, tillState } from './posVm';
 import { PosView, PosViewCss } from './PosView';
 import './pos.css';
 
@@ -122,7 +125,8 @@ export function PosScreen({ products: initialProducts, business, onUnpaired }: {
   const pinLength = gateway?.operator.pinLength ?? 4;
   const operator = staff.current;
   const { jobs, refresh: refreshJobs } = usePrintJobs();
-  const printAttention = attentionCount(jobs);
+  const printAlerts = gateway?.printers?.alerts ?? [];
+  const printAttention = attentionCount(jobs) + printAlerts.length;
   const [panelOpen, setPanelOpen] = useState(false);
   const [gatewayDialog, setGatewayDialog] = useState(false);
   const [registerOpen, setRegisterOpen] = useState(false);
@@ -220,14 +224,14 @@ export function PosScreen({ products: initialProducts, business, onUnpaired }: {
   const saveChain = useRef<Promise<unknown>>(Promise.resolve());
   const failedTill = useRef<Till | null>(null);
   const saveTill = useCallback(
-    (send: boolean): Promise<SharedOrder | null> => {
+    (send: boolean, token: string | null = null): Promise<SharedOrder | null> => {
       const run = async (): Promise<SharedOrder | null> => {
         let attempt = 0;
         for (;;) {
           const t = tillRef.current;
           if (!t.orderId && !t.lines.length) return null;
           if (!send && !t.dirty && t.orderId) return gwRef.current?.orders.find((o) => o.id === t.orderId) ?? null;
-          const req = saveRequest(t, send);
+          const req = saveRequest(t, send, token);
           try {
             const r: OperationResult = await call('order.save', { operationId: newOperationId(), ...req });
             const cur = tillRef.current;
@@ -427,6 +431,10 @@ export function PosScreen({ products: initialProducts, business, onUnpaired }: {
     [],
   );
 
+  // ------------------------------------------------------------ Phase 2.4D: Paramètres › Imprimantes, customize sheet
+  const catName = useCallback((p: Product) => cats.find((c) => c.id === p.category)?.name ?? p.category, [cats]);
+  const ctl = useSettingsCtl({ printers: gateway?.printers ?? null, catalog, catName, tillRef, setTill, toast, shake, can, askPin, guard, errMsg });
+
   // ------------------------------------------------------------ checkout
   const openCheckoutFor = useCallback(
     async (order: SharedOrder, origin: HTMLElement | null) => {
@@ -580,6 +588,35 @@ export function PosScreen({ products: initialProducts, business, onUnpaired }: {
     }
   };
 
+  /**
+   * Phase 2.4D: takes back one unit already sent to preparation. The send carries the correction ("CORRECTION" ticket
+   * at the station); it needs orders.cancel or a manager's PIN, and the branch staff configured (gateway rule).
+   */
+  const correctSent = (id: string) => {
+    const t = tillRef.current;
+    const l = t.lines.find((x) => x.productId === id);
+    if (!l || !t.orderId || !guard()) return;
+    if (!staffRequired) return toast('Retirer un article envoyé demande l’équipe de la branche (codes PIN) · configurez-la dans le tableau de bord');
+    const go = (token: string | null) => {
+      const next = correctLine(tillRef.current, id, Math.min(l.quantity, l.sent) - 1);
+      if (!next) return;
+      setTill(next);
+      void run(async () => {
+        try {
+          await saveTill(true, token);
+          toast(`Correction envoyée · ${l.name} −1`, 'ok');
+          void refreshJobs();
+        } catch (e) {
+          const o = gwRef.current?.orders.find((x) => x.id === t.orderId);
+          if (o) setTill(tillFromOrder(o));
+          throw e;
+        }
+      });
+    };
+    if (hasPermission(operator, 'orders.cancel')) return go(null);
+    askPin(`Retirer ${l.name}`, 'orders.cancel', t.orderId, (token) => go(token), 'Cet article est déjà parti en préparation : un bon de correction sera imprimé. Un responsable doit valider avec son code PIN.');
+  };
+
   const a: PosActions = {
     set,
     toast,
@@ -600,7 +637,14 @@ export function PosScreen({ products: initialProducts, business, onUnpaired }: {
           return;
         }
         if (id === 'params') {
-          setPanelOpen(true);
+          // The printer registry lives on the gateway; a till without one keeps its local print queue panel (Phase 1.2).
+          if (!connected) {
+            set({ menuOpen: false });
+            setPanelOpen(true);
+            return;
+          }
+          set({ view: 'settings', menuOpen: false, odDrOpen: false, odScrim: false });
+          setTimeout(ctl.animateIn, 0);
           return;
         }
         if (CLOUD_MODS.has(id)) return set({ view: 'ph', phMod: id, phVia: 'Tableau de bord du propriétaire', menuOpen: false });
@@ -619,7 +663,7 @@ export function PosScreen({ products: initialProducts, business, onUnpaired }: {
 
     // ---------------- order view
     tileTap: (p, el) => {
-      if (!guard(false)) return;
+      if (ctl.suppressed() || !guard(false)) return;
       const l = tillRef.current.lines.find((x) => x.productId === p.id);
       if (l && l.quantity >= 99) {
         shake(el);
@@ -631,17 +675,22 @@ export function PosScreen({ products: initialProducts, business, onUnpaired }: {
     bump: (id, d) => {
       if (!guard(false)) return;
       const n = bump(tillRef.current, id, d);
-      if (!n) return toast('Article déjà envoyé · l’annulation passe par Commandes avec un motif');
+      if (!n) {
+        if (d < 0) return toast('Article déjà envoyé en préparation', 'info', { label: 'Retirer 1', fn: () => correctSent(id) });
+        return;
+      }
       setTill(n);
     },
+    tileDown: (p, el) => ctl.tileDown(p, el),
+    tileUp: () => ctl.tileUp(),
     removeLine: (id) => {
       if (!guard(false)) return;
       const n = removeUnsent(tillRef.current, id);
-      if (!n) return toast('Article déjà envoyé · l’annulation passe par Commandes avec un motif');
+      if (!n) return toast('Article déjà envoyé en préparation', 'info', { label: 'Retirer 1', fn: () => correctSent(id) });
       setTill(n);
       set({ expanded: null });
     },
-    editLine: () => toast('Personnalisation des articles · bientôt disponible'),
+    editLine: (id) => ctl.openSheet(id, refs.listRef.current?.querySelector<HTMLElement>(`[data-card="${CSS.escape(id)}"]`) ?? null, true),
     lineDown: () => undefined,
     setMode: (m) => {
       if (!guard(false)) return;
@@ -956,6 +1005,16 @@ export function PosScreen({ products: initialProducts, business, onUnpaired }: {
       void switchTo(tillFromOrder(order)).then((ok) => ok && after());
     },
     odSend: () => a.send(),
+    odStep: () => {
+      const key = uiRef.current.odSel;
+      const o = key ? (gwRef.current?.orders.find((x) => x.id === key) ?? null) : null;
+      if (!o || !isActive(o) || !guard()) return;
+      const next = prepOf(o) === 'ready' ? 'served' : 'ready';
+      void run(async () => {
+        await call('prep.order', { operationId: newOperationId(), orderId: o.id, status: next });
+        toast(next === 'ready' ? `Commande n° ${pad(o.number)} prête à servir` : `Commande n° ${pad(o.number)} servie`, 'ok');
+      });
+    },
     odPrint: (fromModal) => {
       const u = uiRef.current;
       const key = fromModal ? u.odRp : u.odSel;
@@ -964,11 +1023,16 @@ export function PosScreen({ products: initialProducts, business, onUnpaired }: {
       if (!fromModal) return set({ odRp: key });
       if (!o) return set({ odRp: null });
       if (isActive(o)) {
-        if (o.billRequestedAt || !guard()) return set({ odRp: null });
+        // Phase 2.4D: the provisional bill is printed on the ticket printer, then the table shows "addition demandée".
+        if (!guard() || u.odPrint) return;
+        set({ odPrint: true });
         void run(async () => {
-          await call('order.bill', { operationId: newOperationId(), orderId: o.id, expectedVersion: o.version, requested: true });
-          toast('Addition demandée', 'ok');
-        }).finally(() => set({ odRp: null }));
+          await call('print.bill', { orderId: o.id });
+          const latest = gwRef.current?.orders.find((x) => x.id === o.id) ?? o;
+          if (!latest.billRequestedAt)
+            await call('order.bill', { operationId: newOperationId(), orderId: latest.id, expectedVersion: latest.version, requested: true });
+          toast(`Addition n° ${pad(o.number)} imprimée`, 'ok');
+        }).finally(() => set({ odPrint: false, odRp: null }));
         return;
       }
       if (o.status !== 'paid') return set({ odRp: null });
@@ -1015,6 +1079,7 @@ export function PosScreen({ products: initialProducts, business, onUnpaired }: {
   keyRef.current = (e) => {
     const u = uiRef.current;
     if (pin || checkout || registerOpen || panelOpen || gatewayDialog || confirm || locked) return;
+    if (e.key === 'Escape' && ctl.escape()) return;
     const typing = (e.target as HTMLElement | null)?.tagName === 'INPUT';
     if (e.key === 'Escape') {
       if (u.odCx) return set({ odCx: null });
@@ -1080,6 +1145,22 @@ export function PosScreen({ products: initialProducts, business, onUnpaired }: {
     ui,
     a,
     refs,
+    settingsVals(
+      {
+        printers: gateway?.printers ?? null,
+        terminalId: gateway?.status.terminalId ?? null,
+        branchName: gateway?.status.branchName ?? '',
+        termName: gateway?.status.terminalName ?? 'Caisse',
+        canManage: can('reports'),
+        accessBy: grants.find((g) => g.perm === 'reports' && g.until > Date.now())?.by ?? null,
+        catalog,
+        catName,
+      },
+      { ...ctl.s, stOpen: ui.view === 'settings' && !ui.menuOpen },
+      ctl.actions,
+      ctl.refs,
+      () => toast('Lecture seule pour votre rôle'),
+    ),
   );
   vmRef.current = vm;
   const tillOrder = till.orderId ? (gateway?.orders.find((o) => o.id === till.orderId) ?? null) : null;
@@ -1130,6 +1211,8 @@ export function PosScreen({ products: initialProducts, business, onUnpaired }: {
             setPanelOpen(false);
             loadStations();
           }}
+          alerts={printAlerts}
+          stationName={(id) => stations.get(id) ?? id}
         />
       )}
       {confirm && <ConfirmDialog request={confirm} onCancel={() => setConfirm(null)} />}

@@ -17,7 +17,10 @@ public sealed partial class OrderService
     public const int MaxHistoryLimit = 100;
 
     /// <summary>Creates or updates an order as a whole (service and absolute line quantities), optionally sending a round.</summary>
-    public OperationResult SaveOrder(TerminalSession session, OperatorRef? actor, SaveOrderRequest request)
+    /// <param name="actorMayVoid">Phase 2.4D: the operator holds <c>orders.cancel</c> (corrections need no approval).</param>
+    /// <param name="approveVoid">Consumes a manager's approval for a correction; null when the branch has no staff (refused).</param>
+    public OperationResult SaveOrder(TerminalSession session, OperatorRef? actor, SaveOrderRequest request, bool actorMayVoid = false,
+        Func<OperatorRef>? approveVoid = null)
     {
         ArgumentNullException.ThrowIfNull(request);
         if (request.OrderId is not null)
@@ -48,12 +51,18 @@ public sealed partial class OrderService
             throw new GatewayException(400, "invalid_lines", $"Lignes invalides (quantités de 0 à {GatewayProtocol.MaxQuantity}, un produit par ligne).");
         }
 
+        if (request.Lines.Any(l => l.Note is { } n && (n.Trim().Length > GatewayProtocol.MaxNoteLength || n.Any(char.IsControl))))
+        {
+            throw new GatewayException(400, "invalid_note", $"Remarque trop longue ({GatewayProtocol.MaxNoteLength} caractères maximum).");
+        }
+
         if (request.OrderId is not null && request.ExpectedVersion is null)
         {
             throw new GatewayException(400, "version_required", "Version attendue manquante.");
         }
 
-        var result = Execute(session, actor, SyncEventTypes.SaveOrder, request.OrderId, request.OperationId, request, (connection, tx, now) =>
+        // The approval token is single-use and not part of the request identity (like a cancellation).
+        var result = Execute(session, actor, SyncEventTypes.SaveOrder, request.OrderId, request.OperationId, request with { ApprovalToken = null }, (connection, tx, now) =>
         {
             var isNew = request.OrderId is null;
             SharedOrder order;
@@ -78,6 +87,28 @@ public sealed partial class OrderService
             {
                 throw new GatewayException(409, "order_has_payments",
                     $"Des paiements sont enregistrés sur la commande n°{order.Number} : ses articles ne peuvent plus être modifiés.", order);
+            }
+
+            // Phase 2.4D: sent units taken back are a correction, sent with the round (and approved like a cancellation).
+            var voids = Voids(order, request.Lines);
+            if (voids.Count > 0)
+            {
+                if (!request.Send)
+                {
+                    var first = voids[0];
+                    throw new GatewayException(409, "line_sent",
+                        $"« {first.Name} » : déjà envoyé en préparation. Envoyez la correction pour le retirer.", order);
+                }
+
+                if (approveVoid is null)
+                {
+                    throw new GatewayException(409, "staff_required",
+                        "Retirer un article déjà envoyé nécessite le personnel de la succursale (configuré dans le cloud) : un responsable doit pouvoir l'autoriser.");
+                }
+
+                var approver = actorMayVoid ? null : approveVoid();
+                ApplyVoids(connection, tx, order, request.Lines, actor, approver, request.OperationId, now);
+                order = LoadOrder(connection, tx, order.Id)!;
             }
 
             ApplyLines(connection, tx, order, request.Lines);
@@ -112,7 +143,7 @@ public sealed partial class OrderService
             if (request.Send)
             {
                 var current = LoadOrder(connection, tx, order.Id)!;
-                (intents, unrouted) = SendRound(connection, tx, session, actor, current, request.OperationId, now);
+                (intents, unrouted) = SendRound(connection, tx, session, actor, current, request.OperationId, now, voids);
             }
 
             if (!isNew)
@@ -123,12 +154,81 @@ public sealed partial class OrderService
             return new Applied(order.Id, request.ExpectedVersion, intents, unrouted);
         });
 
-        if (!result.Replayed && result.PrintIntents.Count > 0)
+        if (!result.Replayed && request.Send)
         {
             PrintJobsCreated?.Invoke();
+            PrepChanged?.Invoke([result.Order.Id]);
         }
 
         return result;
+    }
+
+    /// <summary>Sent units the request takes back (absolute quantity below what was sent).</summary>
+    private static List<PrepLine> Voids(SharedOrder order, IReadOnlyList<OrderLineQuantity> wanted)
+    {
+        var desired = wanted.ToDictionary(l => l.ProductId, l => l.Quantity, StringComparer.Ordinal);
+        return order.Lines.Where(l => desired.GetValueOrDefault(l.ProductId) < l.SentQuantity)
+            .Select(l => new PrepLine(l.Name, l.SentQuantity - desired.GetValueOrDefault(l.ProductId), l.Note, l.StationId, l.UnitPriceMinor))
+            .ToList();
+    }
+
+    /// <summary>Records each correction (append-only) and takes the units back: sent and voided move together (trigger).</summary>
+    private static void ApplyVoids(SqliteConnection connection, SqliteTransaction tx, SharedOrder order, IReadOnlyList<OrderLineQuantity> wanted,
+        OperatorRef? actor, OperatorRef? approver, string operationId, string now)
+    {
+        var desired = wanted.ToDictionary(l => l.ProductId, l => l.Quantity, StringComparer.Ordinal);
+        foreach (var line in order.Lines)
+        {
+            var quantity = desired.GetValueOrDefault(line.ProductId);
+            if (quantity >= line.SentQuantity)
+            {
+                continue;
+            }
+
+            var taken = line.SentQuantity - quantity;
+            using (var log = GatewayStore.Command(connection, tx, """
+                INSERT INTO order_line_voids (order_id, product_id, product_name, unit_price_minor, quantity, station_id, operation_id,
+                                              operator_id, operator_name, approved_by_id, approved_by_name, at)
+                VALUES ($order, $product, $name, $price, $qty, $station, $op, $opId, $opName, $apId, $apName, $now);
+                """))
+            {
+                log.Parameters.AddWithValue("$order", order.Id);
+                log.Parameters.AddWithValue("$product", line.ProductId);
+                log.Parameters.AddWithValue("$name", line.Name);
+                log.Parameters.AddWithValue("$price", line.UnitPriceMinor);
+                log.Parameters.AddWithValue("$qty", taken);
+                log.Parameters.AddWithValue("$station", (object?)line.StationId ?? DBNull.Value);
+                log.Parameters.AddWithValue("$op", operationId);
+                log.Parameters.AddWithValue("$opId", (object?)actor?.Id ?? DBNull.Value);
+                log.Parameters.AddWithValue("$opName", (object?)actor?.Name ?? DBNull.Value);
+                log.Parameters.AddWithValue("$apId", (object?)approver?.Id ?? DBNull.Value);
+                log.Parameters.AddWithValue("$apName", (object?)approver?.Name ?? DBNull.Value);
+                log.Parameters.AddWithValue("$now", now);
+                log.ExecuteNonQuery();
+            }
+
+            using (var update = GatewayStore.Command(connection, tx, """
+                UPDATE shared_order_lines SET sent_quantity = sent_quantity - $taken, voided_quantity = voided_quantity + $taken,
+                    quantity = CASE WHEN $quantity > 0 THEN $quantity ELSE quantity END
+                WHERE order_id = $order AND product_id = $product;
+                """))
+            {
+                update.Parameters.AddWithValue("$taken", taken);
+                update.Parameters.AddWithValue("$quantity", quantity);
+                update.Parameters.AddWithValue("$order", order.Id);
+                update.Parameters.AddWithValue("$product", line.ProductId);
+                update.ExecuteNonQuery();
+            }
+
+            if (quantity == 0)
+            {
+                // Nothing left of the line: it goes (its history stays in order_line_voids and the preparation tickets).
+                using var delete = GatewayStore.Command(connection, tx, "DELETE FROM shared_order_lines WHERE order_id = $order AND product_id = $product;");
+                delete.Parameters.AddWithValue("$order", order.Id);
+                delete.Parameters.AddWithValue("$product", line.ProductId);
+                delete.ExecuteNonQuery();
+            }
+        }
     }
 
     /// <summary>Moves an active order to another, free table (the order keeps its number, lines and payments).</summary>
@@ -491,10 +591,23 @@ public sealed partial class OrderService
     private static bool ApplyLines(SqliteConnection connection, SqliteTransaction tx, SharedOrder order, IReadOnlyList<OrderLineQuantity> wanted)
     {
         var desired = wanted.ToDictionary(l => l.ProductId, l => l.Quantity, StringComparer.Ordinal);
+        var notes = wanted.ToDictionary(l => l.ProductId, l => string.IsNullOrWhiteSpace(l.Note) ? null : l.Note.Trim(), StringComparer.Ordinal);
         var changed = false;
         foreach (var line in order.Lines)
         {
             var quantity = desired.GetValueOrDefault(line.ProductId);
+            var note = notes.GetValueOrDefault(line.ProductId);
+            if (quantity > 0 && note != line.Note)
+            {
+                // Phase 2.4D: the remark applies to the units still to send (tickets already sent keep theirs).
+                using var setNote = GatewayStore.Command(connection, tx, "UPDATE shared_order_lines SET note = $note WHERE order_id = $order AND product_id = $product;");
+                setNote.Parameters.AddWithValue("$note", (object?)note ?? DBNull.Value);
+                setNote.Parameters.AddWithValue("$order", order.Id);
+                setNote.Parameters.AddWithValue("$product", line.ProductId);
+                setNote.ExecuteNonQuery();
+                changed = true;
+            }
+
             if (quantity == line.Quantity)
             {
                 continue;
@@ -522,9 +635,10 @@ public sealed partial class OrderService
             }
 
             using var insert = GatewayStore.Command(connection, tx, """
-                INSERT INTO shared_order_lines (order_id, product_id, line_no, product_name, unit_price_minor, quantity)
-                VALUES ($order, $product, (SELECT COALESCE(MAX(line_no), 0) + 1 FROM shared_order_lines WHERE order_id = $order), $name, $price, $qty);
+                INSERT INTO shared_order_lines (order_id, product_id, line_no, product_name, unit_price_minor, quantity, note)
+                VALUES ($order, $product, (SELECT COALESCE(MAX(line_no), 0) + 1 FROM shared_order_lines WHERE order_id = $order), $name, $price, $qty, $note);
                 """);
+            insert.Parameters.AddWithValue("$note", (object?)notes.GetValueOrDefault(add.ProductId) ?? DBNull.Value);
             insert.Parameters.AddWithValue("$order", order.Id);
             insert.Parameters.AddWithValue("$product", add.ProductId);
             insert.Parameters.AddWithValue("$name", reader.GetString(0));

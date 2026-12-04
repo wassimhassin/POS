@@ -644,6 +644,172 @@ public sealed partial class GatewayStore
         CREATE TRIGGER cash_report_prints_immutable_update BEFORE UPDATE ON cash_report_prints BEGIN SELECT RAISE(ABORT, 'financial_record_immutable'); END;
         CREATE TRIGGER cash_report_prints_immutable_delete BEFORE DELETE ON cash_report_prints BEGIN SELECT RAISE(ABORT, 'financial_record_immutable'); END;
         """,
+        // Phase 2.4D (doc 25): kitchen, bar and counter preparation; printers; kitchen displays.
+        """
+        -- A remark per line (printed on preparation tickets) and the sent units taken back by corrections.
+        ALTER TABLE shared_order_lines ADD COLUMN note TEXT NULL CHECK (note IS NULL OR length(note) BETWEEN 1 AND 80);
+        ALTER TABLE shared_order_lines ADD COLUMN voided_quantity INTEGER NOT NULL DEFAULT 0 CHECK (voided_quantity >= 0);
+
+        -- Sent units still never vanish silently: they only go down when the same update accounts for them as voided.
+        DROP TRIGGER shared_order_lines_sent_update;
+        CREATE TRIGGER shared_order_lines_sent_update BEFORE UPDATE ON shared_order_lines
+        WHEN NEW.quantity < NEW.sent_quantity OR NEW.voided_quantity < OLD.voided_quantity
+            OR (NEW.sent_quantity < OLD.sent_quantity AND NEW.voided_quantity - OLD.voided_quantity <> OLD.sent_quantity - NEW.sent_quantity)
+        BEGIN SELECT RAISE(ABORT, 'line_sent'); END;
+
+        -- Every correction of sent units (append-only): what, how many, who, approved by whom.
+        CREATE TABLE order_line_voids (
+            id               INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+            order_id         TEXT    NOT NULL REFERENCES shared_orders (id),
+            product_id       TEXT    NOT NULL,
+            product_name     TEXT    NOT NULL,
+            unit_price_minor INTEGER NOT NULL,
+            quantity         INTEGER NOT NULL CHECK (quantity >= 1),
+            station_id       TEXT    NULL,
+            operation_id     TEXT    NOT NULL REFERENCES operations (operation_id),
+            operator_id      TEXT    NULL,
+            operator_name    TEXT    NULL,
+            approved_by_id   TEXT    NULL,
+            approved_by_name TEXT    NULL,
+            at               TEXT    NOT NULL
+        );
+        CREATE TRIGGER line_voids_no_update BEFORE UPDATE ON order_line_voids BEGIN SELECT RAISE(ABORT, 'prep_history_immutable'); END;
+        CREATE TRIGGER line_voids_no_delete BEFORE DELETE ON order_line_voids BEGIN SELECT RAISE(ABORT, 'prep_history_immutable'); END;
+
+        -- One ticket per order, station, kind and round: a duplicate ticket is impossible by construction.
+        CREATE TABLE prep_tickets (
+            id            TEXT    NOT NULL PRIMARY KEY,
+            order_id      TEXT    NOT NULL REFERENCES shared_orders (id),
+            round         INTEGER NOT NULL CHECK (round >= 1),
+            station_id    TEXT    NOT NULL REFERENCES print_destinations (id),
+            kind          TEXT    NOT NULL CHECK (kind IN ('order', 'void', 'cancel')),
+            status        TEXT    NOT NULL CHECK (status IN ('todo', 'preparing', 'ready', 'served', 'cancelled')),
+            order_number  INTEGER NOT NULL,
+            lines_json    TEXT    NOT NULL,
+            item_count    INTEGER NOT NULL CHECK (item_count >= 0),
+            operator_id   TEXT    NULL,
+            operator_name TEXT    NULL,
+            terminal_name TEXT    NULL,
+            operation_id  TEXT    NOT NULL,
+            version       INTEGER NOT NULL DEFAULT 1,
+            created_at    TEXT    NOT NULL,
+            started_at    TEXT    NULL,
+            ready_at      TEXT    NULL,
+            served_at     TEXT    NULL,
+            closed_at     TEXT    NULL,
+            UNIQUE (order_id, station_id, kind, round)
+        );
+        CREATE INDEX ix_prep_tickets_station ON prep_tickets (station_id, status, created_at);
+        CREATE INDEX ix_prep_tickets_order ON prep_tickets (order_id);
+        -- What a ticket asks to prepare never changes once created (only its progress does).
+        CREATE TRIGGER prep_tickets_content_immutable BEFORE UPDATE ON prep_tickets
+        WHEN NEW.lines_json IS NOT OLD.lines_json OR NEW.order_id IS NOT OLD.order_id OR NEW.station_id IS NOT OLD.station_id
+            OR NEW.kind IS NOT OLD.kind OR NEW.round IS NOT OLD.round OR NEW.operator_id IS NOT OLD.operator_id
+        BEGIN SELECT RAISE(ABORT, 'prep_history_immutable'); END;
+        CREATE TRIGGER prep_tickets_no_delete BEFORE DELETE ON prep_tickets BEGIN SELECT RAISE(ABORT, 'prep_history_immutable'); END;
+
+        -- Preparation history: every status change, by whom (till operator or kitchen display), append-only.
+        CREATE TABLE prep_events (
+            id           INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+            ticket_id    TEXT    NOT NULL REFERENCES prep_tickets (id),
+            order_id     TEXT    NOT NULL,
+            at           TEXT    NOT NULL,
+            event        TEXT    NOT NULL,
+            from_status  TEXT    NULL,
+            to_status    TEXT    NULL,
+            actor_kind   TEXT    NOT NULL CHECK (actor_kind IN ('terminal', 'kds', 'system')),
+            actor_id     TEXT    NULL,
+            actor_name   TEXT    NULL,
+            operation_id TEXT    NULL
+        );
+        CREATE INDEX ix_prep_events_ticket ON prep_events (ticket_id, id);
+        CREATE INDEX ix_prep_events_order ON prep_events (order_id, id);
+        CREATE TRIGGER prep_events_immutable_update BEFORE UPDATE ON prep_events BEGIN SELECT RAISE(ABORT, 'prep_history_immutable'); END;
+        CREATE TRIGGER prep_events_immutable_delete BEFORE DELETE ON prep_events BEGIN SELECT RAISE(ABORT, 'prep_history_immutable'); END;
+
+        -- Idempotency of preparation, printer and print-alert operations (tills and kitchen displays).
+        CREATE TABLE side_operations (
+            operation_id TEXT NOT NULL PRIMARY KEY,
+            actor_key    TEXT NOT NULL,
+            kind         TEXT NOT NULL,
+            request_hash TEXT NOT NULL,
+            at           TEXT NOT NULL
+        );
+
+        -- The branch's printers (the design's Paramètres › Imprimantes). Removed printers are archived.
+        CREATE TABLE printers (
+            id               TEXT    NOT NULL PRIMARY KEY,
+            name             TEXT    NOT NULL,
+            model            TEXT    NULL,
+            conn             TEXT    NOT NULL CHECK (conn IN ('usb', 'lan', 'bt')),
+            address          TEXT    NOT NULL,
+            port             INTEGER NULL CHECK (port IS NULL OR port BETWEEN 1 AND 65535),
+            dests            TEXT    NOT NULL,
+            enabled          INTEGER NOT NULL CHECK (enabled IN (0, 1)),
+            paper_width_mm   INTEGER NOT NULL CHECK (paper_width_mm IN (58, 80)),
+            copies           INTEGER NOT NULL CHECK (copies BETWEEN 1 AND 3),
+            cut              INTEGER NOT NULL CHECK (cut IN (0, 1)),
+            host_terminal_id TEXT    NULL,
+            sort_order       INTEGER NOT NULL,
+            version          INTEGER NOT NULL DEFAULT 1,
+            health           TEXT    NOT NULL DEFAULT 'unknown' CHECK (health IN ('unknown', 'ok', 'error')),
+            last_error       TEXT    NULL,
+            checked_at       TEXT    NULL,
+            created_at       TEXT    NOT NULL,
+            updated_at       TEXT    NOT NULL,
+            archived_at      TEXT    NULL
+        );
+        CREATE TABLE printer_revisions (
+            revision      INTEGER NOT NULL PRIMARY KEY CHECK (revision >= 1),
+            printer_id    TEXT    NOT NULL,
+            change        TEXT    NOT NULL,
+            snapshot_json TEXT    NOT NULL,
+            terminal_id   TEXT    NULL,
+            operator_id   TEXT    NULL,
+            operator_name TEXT    NULL,
+            at            TEXT    NOT NULL
+        );
+        CREATE TRIGGER printer_revisions_immutable_update BEFORE UPDATE ON printer_revisions BEGIN SELECT RAISE(ABORT, 'printer_history_immutable'); END;
+        CREATE TRIGGER printer_revisions_immutable_delete BEFORE DELETE ON printer_revisions BEGIN SELECT RAISE(ABORT, 'printer_history_immutable'); END;
+
+        -- A preparation print an operator acknowledged as printed (uncertain outcome checked on paper).
+        CREATE TABLE print_job_acks (
+            job_id        TEXT NOT NULL PRIMARY KEY REFERENCES print_jobs (id),
+            terminal_id   TEXT NOT NULL,
+            operator_name TEXT NULL,
+            at            TEXT NOT NULL
+        );
+
+        -- Kitchen displays: a browser paired once with a single-use code; only a hash of its secret is kept.
+        CREATE TABLE kds_devices (
+            id                 TEXT NOT NULL PRIMARY KEY,
+            name               TEXT NOT NULL,
+            stations           TEXT NOT NULL,
+            pairing_hash       TEXT NULL UNIQUE,
+            pairing_expires_at TEXT NULL,
+            token_hash         TEXT NULL UNIQUE,
+            created_at         TEXT NOT NULL,
+            paired_at          TEXT NULL,
+            last_seen_at       TEXT NULL,
+            revoked_at         TEXT NULL
+        );
+
+        -- Rounds sent before this version become preparation tickets (still to prepare if their order is active).
+        INSERT INTO prep_tickets (id, order_id, round, station_id, kind, status, order_number, lines_json, item_count, operation_id, created_at,
+                                  served_at, closed_at)
+        SELECT lower(hex(randomblob(16))), i.order_id, i.round, i.station_id, 'order',
+               CASE WHEN o.cancelled_at IS NOT NULL THEN 'cancelled'
+                    WHEN o.paid_at IS NOT NULL OR o.merged_at IS NOT NULL OR o.discarded_at IS NOT NULL THEN 'served' ELSE 'todo' END,
+               o.number,
+               COALESCE((SELECT json_group_array(json_object('name', json_extract(it.value, '$.name'), 'quantity', json_extract(it.value, '$.quantity'), 'note', NULL))
+                         FROM json_each(j.source_json, '$.items') it), '[]'),
+               COALESCE(json_extract(j.source_json, '$.itemCount'), 0), i.operation_id, i.created_at,
+               CASE WHEN o.cancelled_at IS NULL AND (o.paid_at IS NOT NULL OR o.merged_at IS NOT NULL OR o.discarded_at IS NOT NULL) THEN i.created_at END,
+               CASE WHEN o.cancelled_at IS NOT NULL OR o.paid_at IS NOT NULL OR o.merged_at IS NOT NULL OR o.discarded_at IS NOT NULL THEN i.created_at END
+        FROM print_intents i JOIN shared_orders o ON o.id = i.order_id JOIN print_jobs j ON j.id = i.print_job_id;
+        INSERT INTO prep_events (ticket_id, order_id, at, event, to_status, actor_kind)
+        SELECT id, order_id, created_at, 'migrated', status, 'system' FROM prep_tickets;
+        """,
     ];
 
     private const string CodeAlphabet = "ABCDEFGHJKMNPQRSTVWXYZ23456789"; // no I/L/O/U/0/1 look-alikes
@@ -703,6 +869,11 @@ public sealed partial class GatewayStore
     }
 
     public string Now() => _time.GetUtcNow().ToString("O", CultureInfo.InvariantCulture);
+
+    /// <summary>Now shifted by <paramref name="offset"/> (e.g. the start of a recent window), same text format.</summary>
+    public string Now(TimeSpan offset) => _time.GetUtcNow().Add(offset).ToString("O", CultureInfo.InvariantCulture);
+
+    public DateTimeOffset UtcNow => _time.GetUtcNow();
 
     public GatewayIdentity? GetIdentity()
     {

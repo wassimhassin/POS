@@ -345,7 +345,7 @@ export async function runTest(name, body) {
 }
 
 // --- Phase 2.4C (doc 24): the approved POS screens (main menu, order view, Tables & Salle, Commandes). ---
-const POS_VIEW = { caisse: 'order', tables: 'floor', commandes: 'orders' };
+const POS_VIEW = { caisse: 'order', tables: 'floor', commandes: 'orders', params: 'settings' };
 
 /** The till's state as exposed on the POS root (view, order being edited, its gateway status and version). */
 export function posState(cdp) {

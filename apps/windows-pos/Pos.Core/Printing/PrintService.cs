@@ -54,23 +54,25 @@ public sealed class PrintService(
             throw new PosValidationException("invalid_paper_width", "Largeur de papier non prise en charge (58 ou 80 mm).");
         }
 
-        var columns = TicketLayout.Columns(paperWidthMm);
-        var now = TimeZoneInfo.ConvertTime(_time.GetUtcNow(), _timeZone).ToString("dd/MM/yyyy HH:mm", System.Globalization.CultureInfo.InvariantCulture);
-        IReadOnlyList<TicketLine> lines =
-        [
-            new("TEST", LineAlign.Center, Bold: true, Large: true),
-            new("Impression de test", LineAlign.Center, Bold: true),
-            new(new string('-', columns)),
-            new($"Imprimante : {printerName}"),
-            new($"Destination : {destinationName ?? "-"}"),
-            new($"Papier : {paperWidthMm} mm ({columns} colonnes)"),
-            new($"Date : {now}"),
-            new("Accents : é è à ç ô ù €"),
-            new(new string('-', columns)),
-            new("Si ce ticket est lisible,", LineAlign.Center),
-            new("l'imprimante est prête.", LineAlign.Center),
-        ];
-        return printers.PrintRaw(printerName, "Test d'impression", TicketRenderer.ToEscPos(lines));
+        return printers.PrintRaw(printerName, "Test d'impression",
+            TicketRenderer.ToEscPos(TicketLayout.TestPage(printerName, destinationName, paperWidthMm, TimeZoneInfo.ConvertTime(_time.GetUtcNow(), _timeZone))));
+    }
+
+    /// <summary>
+    /// Phase 2.4D: test page on a registry printer driven by this till (network address, USB port or Windows name, as a
+    /// <see cref="PrinterTarget"/> string). Nothing is queued; the outcome is returned for the settings screen.
+    /// </summary>
+    public PrintAttemptResult PrintTestTarget(string target, string printerName, int paperWidthMm, string? destinationName)
+    {
+        ArgumentNullException.ThrowIfNull(target);
+        if (!TicketLayout.SupportedPaperWidths.Contains(paperWidthMm))
+        {
+            throw new PosValidationException("invalid_paper_width", "Largeur de papier non prise en charge (58 ou 80 mm).");
+        }
+
+        var parsed = PrinterTarget.Parse(target);
+        var page = TicketRenderer.ToEscPos(TicketLayout.TestPage(printerName, destinationName, paperWidthMm, TimeZoneInfo.ConvertTime(_time.GetUtcNow(), _timeZone)), parsed.Cut);
+        return printers.PrintRaw(parsed.Address, "Test d'impression", page);
     }
 
     public EnqueueResult EnqueueReceipt(string orderId, bool confirmDuplicate)
@@ -127,6 +129,38 @@ public sealed class PrintService(
             return ([id], []);
         });
     }
+
+    /// <summary>
+    /// Phase 2.4D (doc 25): the provisional bill (the design's "Addition" preview), from the order as the gateway holds it.
+    /// It may be printed again on request; it is kept apart from the customer receipt (own job key) so the receipt printed
+    /// after payment stays an original, and it states that it is not a receipt.
+    /// </summary>
+    public EnqueueResult EnqueueProvisionalBill(SharedOrder order)
+    {
+        ArgumentNullException.ThrowIfNull(order);
+        if (order.Status is SharedOrderStatus.Cancelled or SharedOrderStatus.Paid || order.Lines.Count == 0)
+        {
+            throw new PosValidationException("bill_not_available", "L'addition s'imprime pour une commande en cours qui contient des articles.");
+        }
+
+        var settlement = order.DiscountMinor > 0 && order.Discount is { } discount
+            ? new TicketSettlement(order.TotalMinor, DiscountLabel(discount), order.DiscountMinor, [], 0, 0, null, order.Label)
+            : null;
+        var number = order.Number.ToString("D3", System.Globalization.CultureInfo.InvariantCulture);
+        var source = new TicketSource(TicketLayout.ReceiptKind, number, _time.GetUtcNow(), null,
+            [.. order.Lines.Select(l => new TicketItem(l.Name, l.Quantity, l.UnitPriceMinor, l.LineTotalMinor))], order.ItemCount, order.NetMinor,
+            order.Currency, settlement, Provisional: true);
+        return InTransaction((connection, tx) =>
+        {
+            var destination = PrintSettingsRepository.GetDestination(connection, tx, PrintSettingsRepository.ReceiptDestinationId);
+            var id = queue.Enqueue(connection, tx, new NewPrintJob(
+                TicketLayout.ReceiptKind, destination.Id, order.Id + BillJobSuffix, number, source, destination.PaperWidthMm, 0, null));
+            return ([id], []);
+        });
+    }
+
+    /// <summary>Provisional bills are queued under the order id plus this suffix (never counted as receipt copies).</summary>
+    public const string BillJobSuffix = "#addition";
 
     /// <summary>
     /// Phase 2.4B (doc 23): the closing report (Z) of a closed cash session, printed from the gateway's session (never from

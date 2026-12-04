@@ -164,6 +164,12 @@ public sealed class PosDatabase
             updated_at TEXT NOT NULL
         );
         """,
+
+        // Phase 2.4D (doc 25): a job may target one printer of the branch registry (gateway) instead of its destination's
+        // single printer name; jobs stay FIFO per printer.
+        """
+        ALTER TABLE print_jobs ADD COLUMN printer_id TEXT NULL;
+        """,
     ];
 
     /// <summary>For migration tests: the SQL of each schema version.</summary>
