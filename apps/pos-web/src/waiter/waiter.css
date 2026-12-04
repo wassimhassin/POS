@@ -1,0 +1,447 @@
+/*
+ * Phase 2.4E — waiter app layout (doc 26). Tokens, fonts, press feedback and keyframes come from the POS design system
+ * (index.css, fonts.css); the bottom tab bar is the owner dashboard's mobile one. Mobile-first: phones in portrait,
+ * then landscape, then tablets (side cart from 900 px). Safe areas (notch, home indicator) are respected.
+ */
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+  background: var(--canvas, #f1ece4);
+  overscroll-behavior: none;
+  -webkit-tap-highlight-color: transparent;
+  -webkit-text-size-adjust: 100%;
+}
+:root[data-pos-theme='dark'] body {
+  background: #161412;
+}
+.wt-root {
+  position: fixed;
+  inset: 0;
+  background: var(--canvas);
+  overflow: hidden;
+}
+.wt-root button:disabled {
+  cursor: default;
+}
+.wt-root input {
+  font: inherit;
+  border: 0;
+}
+.wt-root input::placeholder {
+  color: var(--ink3);
+}
+
+.wt-screen {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--canvas);
+}
+.wt-header {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: calc(62px + env(safe-area-inset-top));
+  padding: env(safe-area-inset-top) max(14px, env(safe-area-inset-right)) 0 max(14px, env(safe-area-inset-left));
+}
+.wt-live {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 32px;
+  padding: 0 11px;
+  border-radius: 16px;
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  flex: none;
+  transition: background-color 220ms ease, color 220ms ease;
+}
+.wt-banner {
+  flex: none;
+  margin: 0 max(14px, env(safe-area-inset-right)) 8px max(14px, env(safe-area-inset-left));
+  padding: 10px 14px;
+  border-radius: 14px;
+  background: var(--dangerSoft);
+  color: var(--dangerInk);
+  font-size: 13px;
+  line-height: 1.4;
+  font-weight: 500;
+  animation: pos-fade-in 260ms ease;
+}
+.wt-main {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  padding: 6px max(14px, env(safe-area-inset-right)) calc(92px + env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left));
+}
+
+/* The owner dashboard's mobile tab bar (glass, 54 px tabs, icon + 11 px label, active in ink). */
+.wt-tabbar {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 20;
+  background: color-mix(in oklab, var(--surface) 84%, transparent);
+  -webkit-backdrop-filter: blur(14px) saturate(1.2);
+  backdrop-filter: blur(14px) saturate(1.2);
+  border-top: 1px solid var(--line);
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  padding: 6px max(6px, env(safe-area-inset-right)) calc(6px + env(safe-area-inset-bottom)) max(6px, env(safe-area-inset-left));
+}
+.wt-tab {
+  height: 54px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  border-radius: 14px;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--ink2);
+  transition: color 200ms ease, transform 140ms ease;
+}
+.wt-tab[data-on='1'] {
+  color: var(--ink);
+  font-weight: 600;
+}
+.wt-tab:active {
+  transform: scale(0.94);
+}
+
+/* Tables: the design's shapes (round / square / rectangular, twice as wide) as touch cards. */
+.wt-tables {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
+  gap: 12px;
+}
+.wt-table {
+  position: relative;
+  height: 100px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  min-width: 0;
+  transition: background-color 220ms ease, color 220ms ease, transform 140ms ease;
+}
+.wt-table-round {
+  border-radius: 50px;
+}
+.wt-table-square {
+  border-radius: 24px;
+}
+.wt-table-rect {
+  border-radius: 26px;
+  grid-column: span 2;
+}
+
+.wt-cards {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+}
+.wt-card {
+  width: 100%;
+  background: var(--raised);
+  border-radius: 20px;
+  padding: 14px 16px;
+  box-shadow: var(--shTile);
+  transition: transform 140ms ease, box-shadow 220ms ease;
+}
+
+/* Order screen: slides in over the tabs. */
+.wt-order {
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  background: var(--canvas);
+}
+.wt-order-body {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+.wt-products {
+  min-height: 0;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  padding-left: env(safe-area-inset-left);
+  padding-right: env(safe-area-inset-right);
+}
+.wt-cats {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  padding: 2px 14px 12px;
+  scroll-snap-type: x proximity;
+}
+.wt-cats > button {
+  scroll-snap-align: start;
+}
+.wt-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  gap: 10px;
+  padding: 0 14px calc(100px + env(safe-area-inset-bottom));
+}
+.wt-grid > div:only-child:not(.wt-tile) {
+  grid-column: 1 / -1;
+}
+/* The POS product tile (20 px radius, hue tint, tile shadow, press scale .96). */
+.wt-tile {
+  position: relative;
+  min-width: 0;
+  min-height: 100px;
+  border-radius: 20px;
+  box-shadow: var(--shTile);
+  padding: 13px 13px 12px 15px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  touch-action: manipulation;
+  transition: transform 150ms cubic-bezier(0.2, 0.8, 0.2, 1), box-shadow 150ms ease;
+}
+.wt-cart-side {
+  display: none;
+}
+/* The design's dock: the order summary floating above the bottom edge. */
+.wt-cartbar {
+  position: fixed;
+  left: max(12px, env(safe-area-inset-left));
+  right: max(12px, env(safe-area-inset-right));
+  bottom: calc(12px + env(safe-area-inset-bottom));
+  z-index: 31;
+  height: 64px;
+  border-radius: 24px;
+  background: var(--dock);
+  color: var(--dockInk);
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 0 18px 0 14px;
+  box-shadow: 0 20px 44px -18px rgba(20, 12, 6, 0.55);
+  text-align: left;
+  animation: wt-rise 380ms cubic-bezier(0.2, 0.9, 0.25, 1);
+  transition: transform 140ms ease;
+}
+
+/* Sheets: from the bottom on phones, centred on tablets. */
+.wt-sheet-wrap {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+}
+.wt-sheet {
+  position: relative;
+  width: 100%;
+  max-height: 90dvh;
+  display: flex;
+  flex-direction: column;
+  background: var(--surface);
+  border-radius: 28px 28px 0 0;
+  box-shadow: var(--shSheet);
+  animation: wt-rise 360ms cubic-bezier(0.2, 0.9, 0.25, 1);
+  padding-left: env(safe-area-inset-left);
+  padding-right: env(safe-area-inset-right);
+}
+.wt-toast {
+  position: fixed;
+  top: calc(72px + env(safe-area-inset-top));
+  left: 50%;
+  z-index: 80;
+  pointer-events: none;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 54px;
+  padding: 0 18px 0 14px;
+  border-radius: 18px;
+  background: var(--dock);
+  color: var(--dockInk);
+  box-shadow: 0 20px 44px -18px rgba(20, 12, 6, 0.55);
+  white-space: nowrap;
+  max-width: calc(100vw - 24px);
+  transition: transform 340ms cubic-bezier(0.2, 0.9, 0.25, 1), opacity 220ms ease;
+}
+
+@keyframes wt-rise {
+  from {
+    opacity: 0;
+    transform: translateY(22px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* PIN: the till's PIN dialog, full screen on phones (its side panel folds away). */
+.wt-pin [data-testid='pin-dialog'] {
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+}
+@media (max-width: 719px) {
+  .wt-pin [data-testid='pin-dialog'] {
+    padding: 0;
+  }
+  .wt-pin .pin-sheet {
+    width: 100% !important;
+    height: 100% !important;
+    border-radius: 0 !important;
+  }
+  .wt-pin .pin-side {
+    display: none !important;
+  }
+  /* The whole screen: the keypad (pushed down by the dialog) sits under the thumb, the slots stay at the top. */
+  .wt-pin .pin-sheet {
+    height: 100dvh !important;
+  }
+  .wt-pin .pin-pad {
+    padding: calc(18px + env(safe-area-inset-top)) max(18px, env(safe-area-inset-right)) calc(18px + env(safe-area-inset-bottom)) max(18px, env(safe-area-inset-left)) !important;
+  }
+}
+/* Phones held sideways: shorter keys and slots so the keypad stays on screen. */
+@media (max-height: 560px) {
+  .wt-pin .pin-sheet {
+    width: 100% !important;
+    height: 100% !important;
+    border-radius: 0 !important;
+  }
+  .wt-pin .pin-side {
+    display: none !important;
+  }
+  .wt-pin .pin-pad {
+    padding: 10px max(18px, env(safe-area-inset-right)) calc(10px + env(safe-area-inset-bottom)) max(18px, env(safe-area-inset-left)) !important;
+  }
+  .wt-pin [data-testid='pin-dots'] {
+    margin-top: 6px !important;
+  }
+  .wt-pin [data-testid='pin-dots'] > span {
+    height: 52px !important;
+  }
+  .wt-pin .pin-pad > div:last-child {
+    grid-auto-rows: 46px !important;
+    gap: 8px !important;
+  }
+  .wt-pin [data-testid='pin-message'] {
+    margin-top: 6px !important;
+  }
+}
+
+@media (max-width: 380px) {
+  .wt-live-label {
+    display: none;
+  }
+  .wt-live {
+    padding: 0 12px;
+  }
+  .wt-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+/* Phones in landscape: a lower header and tab bar. */
+@media (max-height: 500px) {
+  .wt-header {
+    height: calc(54px + env(safe-area-inset-top));
+  }
+  .wt-tab {
+    height: 44px;
+    flex-direction: row;
+    gap: 8px;
+    font-size: 12px;
+  }
+  .wt-toast {
+    top: calc(60px + env(safe-area-inset-top));
+  }
+}
+
+@media (min-width: 720px) {
+  .wt-main {
+    padding-left: max(24px, env(safe-area-inset-left));
+    padding-right: max(24px, env(safe-area-inset-right));
+  }
+  .wt-header {
+    padding-left: max(24px, env(safe-area-inset-left));
+    padding-right: max(24px, env(safe-area-inset-right));
+  }
+  .wt-cards {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
+  }
+  .wt-tables {
+    grid-template-columns: repeat(auto-fill, minmax(118px, 1fr));
+    gap: 14px;
+  }
+  .wt-table {
+    height: 118px;
+  }
+  .wt-table-round {
+    border-radius: 59px;
+  }
+  .wt-sheet-wrap {
+    align-items: center;
+    padding: 16px;
+  }
+  .wt-sheet {
+    width: min(560px, 100%);
+    max-height: min(760px, 100%);
+    border-radius: 28px;
+    animation: pos-sheet-in 360ms cubic-bezier(0.2, 0.9, 0.25, 1);
+  }
+  .wt-tabbar {
+    padding-left: max(calc(50% - 300px), env(safe-area-inset-left));
+    padding-right: max(calc(50% - 300px), env(safe-area-inset-right));
+  }
+}
+/* Tablets in landscape and wide tablets: the order stays visible beside the products. */
+@media (min-width: 900px) {
+  .wt-order-body {
+    grid-template-columns: minmax(0, 1fr) 372px;
+  }
+  .wt-cart-side {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    background: var(--surface);
+    border-left: 1px solid var(--line);
+    border-radius: 28px 0 0 0;
+    padding-top: 14px;
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+  .wt-cartbar {
+    display: none;
+  }
+  .wt-grid {
+    padding-bottom: calc(24px + env(safe-area-inset-bottom));
+  }
+  .wt-cards {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+@media (min-width: 1200px) {
+  .wt-order-body {
+    grid-template-columns: minmax(0, 1fr) 400px;
+  }
+  .wt-grid {
+    grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+  }
+}

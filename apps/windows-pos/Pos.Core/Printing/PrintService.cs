@@ -143,13 +143,8 @@ public sealed class PrintService(
             throw new PosValidationException("bill_not_available", "L'addition s'imprime pour une commande en cours qui contient des articles.");
         }
 
-        var settlement = order.DiscountMinor > 0 && order.Discount is { } discount
-            ? new TicketSettlement(order.TotalMinor, DiscountLabel(discount), order.DiscountMinor, [], 0, 0, null, order.Label)
-            : null;
-        var number = order.Number.ToString("D3", System.Globalization.CultureInfo.InvariantCulture);
-        var source = new TicketSource(TicketLayout.ReceiptKind, number, _time.GetUtcNow(), null,
-            [.. order.Lines.Select(l => new TicketItem(l.Name, l.Quantity, l.UnitPriceMinor, l.LineTotalMinor))], order.ItemCount, order.NetMinor,
-            order.Currency, settlement, Provisional: true);
+        var source = ProvisionalBillSource(order, _time.GetUtcNow());
+        var number = source.OrderNumber;
         return InTransaction((connection, tx) =>
         {
             var destination = PrintSettingsRepository.GetDestination(connection, tx, PrintSettingsRepository.ReceiptDestinationId);
@@ -157,6 +152,22 @@ public sealed class PrintService(
                 TicketLayout.ReceiptKind, destination.Id, order.Id + BillJobSuffix, number, source, destination.PaperWidthMm, 0, null));
             return ([id], []);
         });
+    }
+
+    /// <summary>
+    /// The provisional bill's content: the order's lines, total and discount, marked as not a receipt. Phase 2.4E: shared with
+    /// the branch gateway, which prints the bills requested from waiter phones on a network ticket printer.
+    /// </summary>
+    public static TicketSource ProvisionalBillSource(SharedOrder order, DateTimeOffset now)
+    {
+        ArgumentNullException.ThrowIfNull(order);
+        var settlement = order.DiscountMinor > 0 && order.Discount is { } discount
+            ? new TicketSettlement(order.TotalMinor, DiscountLabel(discount), order.DiscountMinor, [], 0, 0, null, order.Label)
+            : null;
+        var number = order.Number.ToString("D3", System.Globalization.CultureInfo.InvariantCulture);
+        return new TicketSource(TicketLayout.ReceiptKind, number, now, null,
+            [.. order.Lines.Select(l => new TicketItem(l.Name, l.Quantity, l.UnitPriceMinor, l.LineTotalMinor))], order.ItemCount, order.NetMinor,
+            order.Currency, settlement, Provisional: true);
     }
 
     /// <summary>Provisional bills are queued under the order id plus this suffix (never counted as receipt copies).</summary>

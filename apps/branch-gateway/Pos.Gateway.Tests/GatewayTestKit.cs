@@ -99,7 +99,9 @@ public sealed partial class GatewayProcess : IAsyncDisposable
             CreateNoWindow = true,
         };
         // LAN discovery (UDP, one fixed port) is off: parallel test gateways would compete for it.
-        foreach (var arg in new[] { "run", "--data-dir", DataDir, "--listen", $"https://127.0.0.1:{Port}", "--no-discovery" }.Concat(RunArguments))
+        // Phase 2.4E: the waiter phones' ports (fixed 7445 / 7480) are off unless a test asks for them.
+        var waiter = RunArguments.Contains("--waiter-listen") ? [] : new[] { "--waiter-listen", "none" };
+        foreach (var arg in new[] { "run", "--data-dir", DataDir, "--listen", $"https://127.0.0.1:{Port}", "--no-discovery" }.Concat(waiter).Concat(RunArguments))
         {
             info.ArgumentList.Add(arg);
         }

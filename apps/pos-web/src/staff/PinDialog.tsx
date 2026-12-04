@@ -128,6 +128,7 @@ export function PinDialog(props: PinDialogProps) {
         role="dialog"
         aria-modal="true"
         aria-label={props.title}
+        className="pin-sheet"
         style={{
           position: 'relative',
           width: 'min(760px, 100%)',
@@ -140,7 +141,8 @@ export function PinDialog(props: PinDialogProps) {
           animation: 'pos-sheet-in 360ms cubic-bezier(.2,.9,.25,1)',
         }}
       >
-        <div style={{ width: 300, flex: 'none', background: 'var(--canvas)', padding: '30px 26px 26px 28px', display: 'flex', flexDirection: 'column' }}>
+        {/* Phase 2.4E: "pin-side" / "pin-pad" let the waiter app's phone layout (waiter.css, < 720 px) fold the side panel. */}
+        <div className="pin-side" style={{ width: 300, flex: 'none', background: 'var(--canvas)', padding: '30px 26px 26px 28px', display: 'flex', flexDirection: 'column' }}>
           <span style={{ fontSize: 10.5, fontWeight: 600, letterSpacing: '.16em', textTransform: 'uppercase', color: 'var(--ink2)' }}>{props.kicker}</span>
           <span style={{ marginTop: 20, width: 60, height: 60, borderRadius: 20, background: 'var(--sunken)', display: 'grid', placeItems: 'center' }}>
             <svg width="26" height="26" viewBox="0 0 24 24" style={{ fill: 'none', stroke: 'currentColor', strokeWidth: 1.7, strokeLinecap: 'round', strokeLinejoin: 'round' }}>
@@ -177,7 +179,7 @@ export function PinDialog(props: PinDialogProps) {
           )}
         </div>
 
-        <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', padding: '22px 22px 22px 30px' }}>
+        <div className="pin-pad" style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', padding: '22px 22px 22px 30px' }}>
           <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 12, minHeight: 48 }}>
             <span style={{ display: 'flex', flexDirection: 'column', gap: 3, paddingTop: 4 }}>
               <span style={{ fontSize: 15, fontWeight: 600 }}>{props.head}</span>

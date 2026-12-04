@@ -224,9 +224,15 @@ public static class KdsApi
     public static string AppDirectory => Path.Combine(AppContext.BaseDirectory, "kds");
 
     /// <summary>Static files (before authentication: the app itself holds no data).</summary>
-    public static void UseStatic(WebApplication app)
+    public static void UseStatic(WebApplication app) => ServeApp(app, "/kds", AppDirectory, Csp);
+
+    /// <summary>
+    /// Serves a browser app built by apps/pos-web under <paramref name="path"/> (the kitchen display; Phase 2.4E: the waiter
+    /// app) with its Content-Security-Policy; html is never cached, hashed assets are immutable.
+    /// </summary>
+    internal static void ServeApp(WebApplication app, string path, string directory, string csp)
     {
-        if (!Directory.Exists(AppDirectory))
+        if (!Directory.Exists(directory))
         {
             return;
         }
@@ -234,31 +240,40 @@ public static class KdsApi
         // "/kds" → "/kds/" (a middleware, not an endpoint: a matched endpoint would turn the static files off).
         app.Use((http, next) =>
         {
-            if (string.Equals(http.Request.Path.Value, "/kds", StringComparison.OrdinalIgnoreCase) && HttpMethods.IsGet(http.Request.Method))
+            if (string.Equals(http.Request.Path.Value, path, StringComparison.OrdinalIgnoreCase) && HttpMethods.IsGet(http.Request.Method))
             {
-                http.Response.Redirect("/kds/");
+                http.Response.Redirect(path + "/");
                 return Task.CompletedTask;
             }
 
             return next(http);
         });
-        var files = new PhysicalFileProvider(AppDirectory);
-        app.UseDefaultFiles(new DefaultFilesOptions { FileProvider = files, RequestPath = "/kds" });
+        var files = new PhysicalFileProvider(directory);
+        app.UseDefaultFiles(new DefaultFilesOptions { FileProvider = files, RequestPath = path });
         app.UseStaticFiles(new StaticFileOptions
         {
             FileProvider = files,
-            RequestPath = "/kds",
+            RequestPath = path,
+            ContentTypeProvider = ContentTypes,
             OnPrepareResponse = ctx =>
             {
                 var h = ctx.Context.Response.Headers;
-                h.ContentSecurityPolicy = Csp;
+                h.ContentSecurityPolicy = csp;
                 h.XContentTypeOptions = "nosniff";
                 h.XFrameOptions = "DENY";
                 h["Referrer-Policy"] = "no-referrer";
-                h.CacheControl = ctx.File.Name.EndsWith(".html", StringComparison.Ordinal) ? "no-store" : "public, max-age=31536000, immutable";
+                var name = ctx.File.Name;
+                h.CacheControl = name.EndsWith(".html", StringComparison.Ordinal) || name.EndsWith(".webmanifest", StringComparison.Ordinal) || name == "sw.js"
+                    ? "no-store"
+                    : "public, max-age=31536000, immutable";
             },
         });
     }
+
+    private static readonly Microsoft.AspNetCore.StaticFiles.FileExtensionContentTypeProvider ContentTypes = new()
+    {
+        Mappings = { [".webmanifest"] = "application/manifest+json" },
+    };
 
     public static void Map(WebApplication app)
     {

@@ -166,23 +166,7 @@ public static class GatewayApi
             return orders.History(q, status, mode, from, to, limit, before);
         });
         branch.MapPost("/orders/save", (SaveOrderRequest request, HttpContext http, OperatorAuth ops, OrderService orders, Broadcaster hub) =>
-        {
-            // Phase 2.4D: taking back sent units (a correction) is sensitive like a cancellation: the permission or a manager's approval.
-            var session = Session(http);
-            var actor = Actor(http, ops);
-            var may = ops.Current(http, session)?.Permissions.Contains(StaffPermissions.OrdersCancel, StringComparer.Ordinal) ?? false;
-            OperatorRef? approver = null;
-            Func<OperatorRef>? approve = ops.Required && actor is not null
-                ? () => approver = ops.ConsumeApproval(request.ApprovalToken, session.TerminalId, StaffPermissions.OrdersCancel, request.OrderId)
-                : null;
-            var result = orders.SaveOrder(session, actor, request, may, approve);
-            if (approver is not null && !result.Replayed)
-            {
-                ops.RecordApprovalUsed(session.TerminalId, approver, StaffPermissions.OrdersCancel, request.OrderId); // after commit
-            }
-
-            return hub.Publish(result);
-        });
+            SaveOrder(http, ops, orders, hub, request));
         branch.MapPost("/orders/{orderId}/transfer", (string orderId, TransferOrderRequest request, HttpContext http, OperatorAuth ops, OrderService orders, Broadcaster hub) =>
             hub.Publish(orders.Transfer(Session(http), Actor(http, ops), orderId, request)));
         branch.MapPost("/orders/{orderId}/merge", (string orderId, MergeOrderRequest request, HttpContext http, OperatorAuth ops, OrderService orders, Broadcaster hub) =>
@@ -292,7 +276,29 @@ public static class GatewayApi
             staff.Revision, staff.Members, store.ActiveTerminalCount());
     }
 
-    private static OperatorRef? Actor(HttpContext http, OperatorAuth ops) => ops.RequireOperator(http, Session(http), StaffPermissions.Orders);
+    internal static OperatorRef? Actor(HttpContext http, OperatorAuth ops) => ops.RequireOperator(http, Session(http), StaffPermissions.Orders);
+
+    /// <summary>
+    /// Saves a ticket (tills and, Phase 2.4E, waiter phones). Phase 2.4D: taking back sent units (a correction) is sensitive
+    /// like a cancellation: the permission or a manager's approval.
+    /// </summary>
+    internal static OperationResult SaveOrder(HttpContext http, OperatorAuth ops, OrderService orders, Broadcaster hub, SaveOrderRequest request)
+    {
+        var session = Session(http);
+        var actor = Actor(http, ops);
+        var may = ops.Current(http, session)?.Permissions.Contains(StaffPermissions.OrdersCancel, StringComparer.Ordinal) ?? false;
+        OperatorRef? approver = null;
+        Func<OperatorRef>? approve = ops.Required && actor is not null
+            ? () => approver = ops.ConsumeApproval(request.ApprovalToken, session.TerminalId, StaffPermissions.OrdersCancel, request.OrderId)
+            : null;
+        var result = orders.SaveOrder(session, actor, request, may, approve);
+        if (approver is not null && !result.Replayed)
+        {
+            ops.RecordApprovalUsed(session.TerminalId, approver, StaffPermissions.OrdersCancel, request.OrderId); // after commit
+        }
+
+        return hub.Publish(result);
+    }
 
     /// <summary>
     /// Phase 2.4A: an operation that must be attributed to a person and holds <paramref name="permission"/> or a manager's
@@ -434,10 +440,14 @@ public static class GatewayApi
 /// <summary>Pushes order changes to every connected terminal of the branch. A hint only: terminals re-read the snapshot after reconnecting.</summary>
 public sealed class Broadcaster(IHubContext<OrdersHub> hub, GatewayStore store)
 {
+    /// <summary>Phase 2.4E: every change is also announced to the waiter phones (orders, prep, catalog, staff).</summary>
+    public Action<string>? Notify { get; set; }
+
     public OperationResult Publish(OperationResult result)
     {
         if (!result.Replayed)
         {
+            Notify?.Invoke("orders");
             var group = OrdersHub.Group(store.GetIdentity()!.BranchId);
             _ = hub.Clients.Group(group).SendAsync(GatewayProtocol.OrderChangedMethod, new OrderChangedEvent(result.Position, result.Order));
             foreach (var other in result.Related ?? [])
@@ -450,24 +460,36 @@ public sealed class Broadcaster(IHubContext<OrdersHub> hub, GatewayStore store)
     }
 
     /// <summary>Phase 2.2B: a cloud catalog revision is in service; connected terminals reload the catalog.</summary>
-    public void CatalogChanged(long revision) =>
+    public void CatalogChanged(long revision)
+    {
+        Notify?.Invoke("catalog");
         _ = hub.Clients.Group(OrdersHub.Group(store.GetIdentity()!.BranchId)).SendAsync(GatewayProtocol.CatalogChangedMethod, new CatalogChangedEvent(revision));
+    }
 
     /// <summary>Phase 2.4C: the floor plan changed; terminals reload it.</summary>
-    public void FloorChanged(long revision) =>
+    public void FloorChanged(long revision)
+    {
+        Notify?.Invoke("orders");
         _ = hub.Clients.Group(OrdersHub.Group(store.GetIdentity()!.BranchId)).SendAsync(GatewayProtocol.FloorChangedMethod, new FloorChangedEvent(revision));
+    }
 
     /// <summary>Phase 2.4D: preparation progressed; tills merge the station states into their cached orders.</summary>
-    public void PrepChanged(IReadOnlyList<OrderPrepState> orders) =>
+    public void PrepChanged(IReadOnlyList<OrderPrepState> orders)
+    {
+        Notify?.Invoke("prep");
         _ = hub.Clients.Group(OrdersHub.Group(store.GetIdentity()!.BranchId)).SendAsync(GatewayProtocol.PrepChangedMethod, new PrepChangedEvent(orders));
+    }
 
     /// <summary>Phase 2.4D: printers or print alerts changed; tills reload them.</summary>
     public void PrintersChanged(long revision) =>
         _ = hub.Clients.Group(OrdersHub.Group(store.GetIdentity()!.BranchId)).SendAsync(GatewayProtocol.PrintersChangedMethod, new PrintersChangedEvent(revision));
 
     /// <summary>Phase 2.2C: the branch staff changed; terminals re-check their operator (a revoked one is signed out).</summary>
-    public void StaffChanged(long revision) =>
+    public void StaffChanged(long revision)
+    {
+        Notify?.Invoke("staff");
         _ = hub.Clients.Group(OrdersHub.Group(store.GetIdentity()!.BranchId)).SendAsync(GatewayProtocol.StaffChangedMethod, new StaffChangedEvent(revision));
+    }
 }
 
 /// <summary>Server → terminal notifications only; terminals cannot invoke anything on the hub.</summary>

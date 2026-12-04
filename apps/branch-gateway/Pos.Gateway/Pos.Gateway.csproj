@@ -9,11 +9,18 @@
     <InvariantGlobalization>false</InvariantGlobalization>
     <!-- Phase 2.4D: the kitchen display app (apps/pos-web, `npm run build`), served under /kds/. -->
     <KdsUiDist>$(MSBuildThisFileDirectory)..\..\pos-web\dist-kds\</KdsUiDist>
+    <!-- Phase 2.4E: the waiter app (apps/pos-web, `npm run build`), served under /waiter/. -->
+    <WaiterUiDist>$(MSBuildThisFileDirectory)..\..\pos-web\dist-waiter\</WaiterUiDist>
   </PropertyGroup>
 
   <ItemGroup>
     <None Include="$(KdsUiDist)**\*" Link="kds\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" Visible="false" />
+    <None Include="$(WaiterUiDist)**\*" Link="waiter\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" Visible="false" />
   </ItemGroup>
+
+  <Target Name="WarnMissingWaiterUi" BeforeTargets="Build" Condition="!Exists('$(WaiterUiDist)index.html')">
+    <Warning Text="Waiter app build not found at $(WaiterUiDist). Run 'npm run build' in apps/pos-web (or scripts/build.ps1) first." />
+  </Target>
 
   <Target Name="WarnMissingKdsUi" BeforeTargets="Build" Condition="!Exists('$(KdsUiDist)index.html')">
     <Warning Text="Kitchen display build not found at $(KdsUiDist). Run 'npm run build' in apps/pos-web (or scripts/build.ps1) first." />

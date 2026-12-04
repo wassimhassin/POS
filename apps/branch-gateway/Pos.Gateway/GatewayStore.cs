@@ -11,7 +11,11 @@ namespace Pos.Gateway;
 
 public sealed record GatewayIdentity(string BranchId, string BranchName, string CreatedAt);
 
-public sealed record TerminalRecord(string Id, string BranchId, string Name, byte[] PublicKey, string Status, string EnrolledAt, string? RevokedAt, string? LastSeenAt);
+public sealed record TerminalRecord(string Id, string BranchId, string Name, byte[] PublicKey, string Status, string EnrolledAt, string? RevokedAt, string? LastSeenAt,
+    string Kind = "till")
+{
+    public bool IsWaiter => Kind == "waiter";
+}
 
 /// <summary>
 /// The gateway's SQLite file. It reuses the POS schema (catalog, print destinations, print queue) so
@@ -810,6 +814,22 @@ public sealed partial class GatewayStore
         INSERT INTO prep_events (ticket_id, order_id, at, event, to_status, actor_kind)
         SELECT id, order_id, created_at, 'migrated', status, 'system' FROM prep_tickets;
         """,
+        // 12 — Phase 2.4E (doc 26): waiter phones. A paired phone is a terminal of kind 'waiter' (orders keep referencing
+        // terminals); it holds a random secret in an HttpOnly cookie instead of a key pair. Only hashes are stored.
+        """
+        ALTER TABLE terminals ADD COLUMN kind TEXT NOT NULL DEFAULT 'till' CHECK (kind IN ('till', 'waiter'));
+        CREATE TABLE waiter_devices (
+            id                 TEXT NOT NULL PRIMARY KEY,
+            name               TEXT NOT NULL,
+            pairing_hash       TEXT NULL UNIQUE,
+            pairing_expires_at TEXT NULL,
+            token_hash         TEXT NULL UNIQUE,
+            created_at         TEXT NOT NULL,
+            paired_at          TEXT NULL,
+            last_seen_at       TEXT NULL,
+            revoked_at         TEXT NULL
+        );
+        """,
     ];
 
     private const string CodeAlphabet = "ABCDEFGHJKMNPQRSTVWXYZ23456789"; // no I/L/O/U/0/1 look-alikes
@@ -964,7 +984,7 @@ public sealed partial class GatewayStore
     public int ActiveTerminalCount()
     {
         using var connection = Database.OpenConnection();
-        return Convert.ToInt32(Scalar(connection, null, "SELECT COUNT(*) FROM terminals WHERE status = 'active';"), CultureInfo.InvariantCulture);
+        return Convert.ToInt32(Scalar(connection, null, "SELECT COUNT(*) FROM terminals WHERE status = 'active' AND kind = 'till';"), CultureInfo.InvariantCulture);
     }
 
     /// <summary>How long the terminal that consumed a pairing code may repeat its enrollment (reply lost).</summary>
@@ -1073,7 +1093,7 @@ public sealed partial class GatewayStore
     internal static string HashCode(string normalizedCode) =>
         Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(normalizedCode)));
 
-    private const string TerminalSelect = "SELECT id, branch_id, name, public_key, status, enrolled_at, revoked_at, last_seen_at FROM terminals";
+    private const string TerminalSelect = "SELECT id, branch_id, name, public_key, status, enrolled_at, revoked_at, last_seen_at, kind FROM terminals";
 
     private static List<TerminalRecord> ReadTerminals(SqliteCommand query)
     {
@@ -1083,7 +1103,7 @@ public sealed partial class GatewayStore
         {
             list.Add(new TerminalRecord(
                 reader.GetString(0), reader.GetString(1), reader.GetString(2), (byte[])reader.GetValue(3), reader.GetString(4),
-                reader.GetString(5), reader.IsDBNull(6) ? null : reader.GetString(6), reader.IsDBNull(7) ? null : reader.GetString(7)));
+                reader.GetString(5), reader.IsDBNull(6) ? null : reader.GetString(6), reader.IsDBNull(7) ? null : reader.GetString(7), reader.GetString(8)));
         }
 
         return list;

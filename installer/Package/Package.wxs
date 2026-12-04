@@ -102,6 +102,9 @@
         <!-- LAN only: other tills of the establishment (HTTPS) and their discovery probes (UDP). -->
         <fw:FirewallException Id="GatewayHttpsRule" Name="PosSaaS Passerelle (HTTPS)" Port="7443" Protocol="tcp" Scope="localSubnet" Profile="all" />
         <fw:FirewallException Id="GatewayDiscoveryRule" Name="PosSaaS Passerelle (découverte)" Port="7444" Protocol="udp" Scope="localSubnet" Profile="all" />
+        <!-- Phase 2.4E: waiter phones (HTTPS, local authority) and the trust page that hands out that authority (HTTP, no data). -->
+        <fw:FirewallException Id="GatewayWaiterRule" Name="PosSaaS Passerelle (serveurs, HTTPS)" Port="7445" Protocol="tcp" Scope="localSubnet" Profile="all" />
+        <fw:FirewallException Id="GatewayTrustRule" Name="PosSaaS Passerelle (certificat serveurs)" Port="7480" Protocol="tcp" Scope="localSubnet" Profile="all" />
       </Component>
       <Files Include="$(var.PasserelleDir)\**">
         <Exclude Files="$(var.PasserelleDir)\Pos.Gateway.exe" />

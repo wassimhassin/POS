@@ -9,6 +9,7 @@ TestResults/
 node_modules/
 apps/pos-web/dist/
 apps/pos-web/dist-kds/
+apps/pos-web/dist-waiter/
 apps/owner-dashboard/dist/
 *.tsbuildinfo
 

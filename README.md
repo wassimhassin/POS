@@ -522,3 +522,19 @@ See [docs/24-TABLES-ORDERS.md](docs/24-TABLES-ORDERS.md).
 - **E2E:** `node tests/e2e/kds.mjs`, `node tests/e2e/prep-corrections.mjs`.
 
 See [docs/25-KITCHEN-BAR-KDS.md](docs/25-KITCHEN-BAR-KDS.md).
+
+## Waiter mobile app (Phase 2.4E)
+
+- **What:** a mobile-first web app for phones and tablets, served by the gateway on the LAN (no native app, no
+  internet needed): tables with live states, takeaway, categories and search, quantities and notes, rounds sent to
+  Cuisine / Bar / Comptoir, live preparation status with "ready" notices, provisional bills, operator switching.
+- **Set up a phone:** `Pos.Gateway waiter-pair --name <téléphone>` (single-use code, fingerprint, addresses) → on the
+  phone, `http://<PC>:7480/` once to install the gateway's local authority (Android: CA certificate; iOS: profile +
+  full trust) → `https://<PC>:7445/waiter/`, code, then staff PIN. `waiter-list`, `waiter-revoke --device <id>`.
+- **Reliability:** drafts stored on the phone per waiter; submissions frozen with an operation id and resent until
+  the gateway confirms (never shown as sent before, never applied twice); conflicts merged for review; reopens offline.
+- **E2E:** `node tests/e2e/waiter.mjs` (`E2E_WAITER_SCOPE=focus` for pairing/PIN/locking and the phone and tablet layouts only).
+
+See [docs/26-WAITER-APP.md](docs/26-WAITER-APP.md).
+
+**Next — Phase 2.4F, Customer QR ordering:** prepared, not implemented; see [docs/27-CUSTOMER-QR-PLAN.md](docs/27-CUSTOMER-QR-PLAN.md) (decisions D1–D7 to confirm).

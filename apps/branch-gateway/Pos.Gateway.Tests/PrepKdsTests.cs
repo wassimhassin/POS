@@ -339,7 +339,7 @@ public sealed partial class PrepKdsTests : IAsyncLifetime
     private static partial Regex CodeLine();
 
     /// <summary>A network ticket printer (raw TCP, port 9100 style): keeps what it received as text.</summary>
-    private sealed class FakePrinter : IDisposable
+    internal sealed class FakePrinter : IDisposable
     {
         private readonly TcpListener _listener;
         private readonly ConcurrentQueue<byte[]> _received = new();

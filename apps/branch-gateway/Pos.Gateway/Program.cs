@@ -28,10 +28,13 @@ using Pos.Gateway;
 //   Pos.Gateway status
 //   Pos.Gateway kds-pair --name <écran> [--stations kitchen,bar,counter]   single-use code (10 min) for a kitchen display
 //   Pos.Gateway kds-list | kds-revoke --device <id>
+//   Pos.Gateway waiter-pair --name <téléphone>      single-use code (10 min) for a waiter phone, with the addresses to open
+//   Pos.Gateway waiter-list | waiter-revoke --device <id>
 //   Pos.Gateway cloud-link --url https://<cloud> --code <one-time code> [--pin <cloud certificate SHA-256>]
 //   Pos.Gateway catalog-adopt                        switch to the business catalog received from the cloud (doc 19)
 //
-//   run also accepts: --sync-batch <1..100> --sync-max-backoff <seconds> --sync-timeout <seconds> --catalog-poll <seconds>
+//   run also accepts: --waiter-listen https://<ip>:7445|none (default: --listen's address)  --trust-port 7480|0   (waiter phones, doc 26)
+//                     --sync-batch <1..100> --sync-max-backoff <seconds> --sync-timeout <seconds> --catalog-poll <seconds>
 //
 // Every command accepts --data-dir <dir> (default: POS_GATEWAY_DATA_DIR, else %LOCALAPPDATA%\PosSaaS\Gateway).
 
@@ -139,6 +142,48 @@ try
         {
             var done = new KdsService(store, TimeProvider.System).Revoke(options.Required("device"));
             Console.WriteLine(done ? "Écran révoqué." : "Écran introuvable ou déjà révoqué.");
+            return done ? 0 : 1;
+        }
+
+        // Phase 2.4E (doc 26): waiter phones.
+        case "waiter-pair":
+        {
+            var (device, pairing, expires) = new WaiterService(store, TimeProvider.System).Create(options.Required("name"));
+            var caPath = Path.Combine(dataDir, WaiterTls.CaPublicFileName);
+            Console.WriteLine($"Téléphone        : {device.Name}");
+            Console.WriteLine($"Code d'appairage : {pairing}");
+            Console.WriteLine($"Expire           : {expires.ToLocalTime():HH:mm} (usage unique)");
+            if (File.Exists(caPath))
+            {
+                var caFingerprint = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
+                    System.Security.Cryptography.X509Certificates.X509CertificateLoader.LoadCertificate(File.ReadAllBytes(caPath)).RawData));
+                Console.WriteLine($"Empreinte        : {WaiterTls.ShortFingerprint(caFingerprint)}");
+            }
+
+            var trustPort = int.Parse(options.One("trust-port") ?? "7480", CultureInfo.InvariantCulture);
+            var waiterPort = int.Parse(options.One("waiter-port") ?? "7445", CultureInfo.InvariantCulture);
+            foreach (var ip in WaiterTls.LanAddresses())
+            {
+                Console.WriteLine(trustPort > 0
+                    ? $"Sur le téléphone : http://{ip}:{trustPort}/  (première fois : installer l'autorité), puis https://{ip}:{waiterPort}/waiter/"
+                    : $"Sur le téléphone : https://{ip}:{waiterPort}/waiter/");
+            }
+
+            return 0;
+        }
+
+        case "waiter-list":
+            foreach (var d in new WaiterService(store, TimeProvider.System).List())
+            {
+                Console.WriteLine($"{d.Id}  {(d.RevokedAt is not null ? "révoqué" : d.PairedAt is null ? "en attente" : "actif"),-10} {d.Name,-24} vu {d.LastSeenAt ?? "-"}");
+            }
+
+            return 0;
+
+        case "waiter-revoke":
+        {
+            var done = new WaiterService(store, TimeProvider.System).Revoke(options.Required("device"));
+            Console.WriteLine(done ? "Téléphone révoqué." : "Téléphone introuvable ou déjà révoqué.");
             return done ? 0 : 1;
         }
 
@@ -370,9 +415,22 @@ static async Task<int> RunAsync(GatewayStore store, Cli options, string dataDir,
     var listen = Cli.ParseListen(options.One("listen") ?? "https://0.0.0.0:7443");
     using var certificate = GatewayCertificate.LoadOrCreate(dataDir, options.All("host"), log);
     File.WriteAllText(Path.Combine(dataDir, Cli.FingerprintFile), certificate.Fingerprint);
+    // Phase 2.4E (doc 26): waiter phones get their own HTTPS port, with a certificate from the local authority they trust.
+    // Default: the tills' address (the service listens on 0.0.0.0, a development gateway on 127.0.0.1), port 7445.
+    var waiterListenOption = options.One("waiter-listen");
+    var waiterListen = waiterListenOption == "none" ? null
+        : waiterListenOption is null ? new IPEndPoint(listen.Address, 7445) : Cli.ParseListen(waiterListenOption);
+    var trustPort = waiterListen is null ? 0 : int.Parse(options.One("trust-port") ?? "7480", CultureInfo.InvariantCulture);
+    if (trustPort is < 0 or > 65535 || trustPort > 0 && (trustPort == listen.Port || trustPort == waiterListen?.Port))
+    {
+        throw new CliException("--trust-port : un port libre (0 pour désactiver).");
+    }
+
+    using var waiterTls = waiterListen is null ? null : WaiterTls.LoadOrCreate(dataDir, identity.BranchName, options.All("host"), log);
 
     var builder = WebApplication.CreateBuilder(new WebApplicationOptions { Args = [], ContentRootPath = AppContext.BaseDirectory });
-    // No configuration from environment variables or files: nothing can add a plain-HTTP listener.
+    // No configuration from environment variables or files: nothing else can add a listener. The only plain-HTTP port is
+    // the optional trust port, which serves the public local authority and nothing else (WaiterApi.UseTrustPort).
     builder.Configuration.Sources.Clear();
     builder.Logging.ClearProviders();
     builder.Services.AddSingleton(loggerFactory);
@@ -387,6 +445,18 @@ static async Task<int> RunAsync(GatewayStore store, Cli options, string dataDir,
             o.Protocols = HttpProtocols.Http1AndHttp2;
             o.UseHttps(certificate.Certificate);
         });
+        if (waiterListen is not null && waiterTls is not null)
+        {
+            k.Listen(waiterListen, o =>
+            {
+                o.Protocols = HttpProtocols.Http1AndHttp2;
+                o.UseHttps(h => h.ServerCertificateSelector = (_, _) => waiterTls.Current);
+            });
+            if (trustPort > 0)
+            {
+                k.Listen(new IPEndPoint(waiterListen.Address, trustPort), o => o.Protocols = HttpProtocols.Http1);
+            }
+        }
     });
 
     builder.Services.ConfigureHttpJsonOptions(o =>
@@ -468,6 +538,13 @@ static async Task<int> RunAsync(GatewayStore store, Cli options, string dataDir,
     builder.Services.AddSingleton(printers);
     builder.Services.AddSingleton(kdsEvents);
     builder.Services.AddSingleton<KdsService>();
+    var waiterEvents = new WaiterEvents();
+    builder.Services.AddSingleton(waiterEvents);
+    builder.Services.AddSingleton<WaiterService>();
+    if (waiterTls is not null)
+    {
+        builder.Services.AddHostedService(_ => new WaiterTlsRefresher(waiterTls, loggerFactory.CreateLogger<WaiterTlsRefresher>()));
+    }
     builder.Services.AddHostedService(sp => new PrinterProbeWorker(printers, loggerFactory.CreateLogger<PrinterProbeWorker>()));
     builder.Services.AddHostedService(_ => new PrintWorkerService(printWorker));
     builder.Services.AddHostedService(_ => new BackupWorker(store, loggerFactory.CreateLogger<BackupWorker>(), TimeProvider.System));
@@ -508,11 +585,17 @@ static async Task<int> RunAsync(GatewayStore store, Cli options, string dataDir,
             http.Connection.RemoteIpAddress?.ToString() ?? "?", _ => new FixedWindowRateLimiterOptions { PermitLimit = 10, Window = TimeSpan.FromMinutes(1) }));
         o.AddPolicy(KdsApi.ApiRateLimit, http => RateLimitPartition.GetFixedWindowLimiter(
             http.Connection.RemoteIpAddress?.ToString() ?? "?", _ => new FixedWindowRateLimiterOptions { PermitLimit = 600, Window = TimeSpan.FromMinutes(1) }));
+        // Phase 2.4E: waiter phone pairing (guessing a code) and its API.
+        o.AddPolicy(WaiterApi.PairRateLimit, http => RateLimitPartition.GetFixedWindowLimiter(
+            http.Connection.RemoteIpAddress?.ToString() ?? "?", _ => new FixedWindowRateLimiterOptions { PermitLimit = 10, Window = TimeSpan.FromMinutes(1) }));
+        o.AddPolicy(WaiterApi.ApiRateLimit, http => RateLimitPartition.GetFixedWindowLimiter(
+            http.Connection.RemoteIpAddress?.ToString() ?? "?", _ => new FixedWindowRateLimiterOptions { PermitLimit = 600, Window = TimeSpan.FromMinutes(1) }));
     });
 
     var app = builder.Build();
     var broadcaster = app.Services.GetRequiredService<Broadcaster>();
     syncWorker.CatalogApplied = broadcaster.CatalogChanged;
+    broadcaster.Notify = waiterEvents.Publish; // Phase 2.4E
     var operators = app.Services.GetRequiredService<OperatorAuth>();
     operators.StaffChanged = broadcaster.StaffChanged;
     syncWorker.StaffApplied = operators.Reload;
@@ -537,21 +620,54 @@ static async Task<int> RunAsync(GatewayStore store, Cli options, string dataDir,
         await next();
     });
     app.Use(GatewayApi.HandleErrors);
+    if (waiterTls is not null && trustPort > 0)
+    {
+        WaiterApi.UseTrustPort(app, waiterTls, trustPort, waiterListen!.Port, identity.BranchName); // Phase 2.4E: before anything else
+    }
+
     KdsApi.UseStatic(app); // Phase 2.4D: the kitchen display app (static, no data)
+    WaiterApi.UseStatic(app); // Phase 2.4E: the waiter app (static, no data)
     app.UseRateLimiter();
     app.UseAuthentication();
     app.UseAuthorization();
     GatewayApi.Map(app);
     KdsApi.Map(app);
+    WaiterApi.Map(app);
 
     app.Lifetime.ApplicationStarted.Register(() => log.LogInformation(
         "Gateway listening on https://{ListenEndpoint} for branch {BranchName} ({BranchId}); certificate SHA-256 {Fingerprint}",
         listen, identity.BranchName, identity.BranchId, certificate.Fingerprint));
+    if (waiterTls is not null)
+    {
+        app.Lifetime.ApplicationStarted.Register(() => log.LogInformation(
+            "Waiter phones on https://{WaiterEndpoint}/waiter/ (trust port {TrustPort}); local authority SHA-256 {CaFingerprint}",
+            waiterListen, trustPort, waiterTls.CaFingerprint));
+    }
     await app.StartAsync(ct);
     await app.WaitForShutdownAsync(ct);
     await app.DisposeAsync();
     log.LogInformation("Gateway stopped");
     return 0;
+}
+
+/// <summary>Phase 2.4E: re-issues the waiter certificate when the PC's LAN addresses change (checked every 2 minutes).</summary>
+internal sealed class WaiterTlsRefresher(WaiterTls tls, ILogger<WaiterTlsRefresher> logger) : BackgroundService
+{
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        using var timer = new PeriodicTimer(TimeSpan.FromMinutes(2));
+        while (await timer.WaitForNextTickAsync(stoppingToken))
+        {
+            try
+            {
+                tls.Refresh();
+            }
+            catch (Exception ex) when (ex is System.Security.Cryptography.CryptographicException or InvalidOperationException)
+            {
+                logger.LogWarning(ex, "Waiter certificate refresh failed");
+            }
+        }
+    }
 }
 
 /// <summary>Runs the Phase 1.2 print worker for the gateway's lifetime.</summary>

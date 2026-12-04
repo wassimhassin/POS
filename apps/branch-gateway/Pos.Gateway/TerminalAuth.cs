@@ -93,7 +93,8 @@ public sealed class TerminalAuth(GatewayStore store, GatewayCertificate certific
 
         var identity = store.GetIdentity()!;
         var terminal = store.GetTerminal(request.TerminalId);
-        if (terminal is null || terminal.Status != "active" || terminal.BranchId != identity.BranchId)
+        // Phase 2.4E: a waiter phone holds no key pair; it can never sign in as a till.
+        if (terminal is null || terminal.Status != "active" || terminal.BranchId != identity.BranchId || terminal.IsWaiter)
         {
             logger.LogWarning("Authentication refused for {TerminalId}: unknown, revoked or foreign terminal", request.TerminalId);
             throw Unauthorized();

@@ -217,13 +217,62 @@ public sealed partial class PrinterService(GatewayStore store, PrintQueue queue,
         return p is { Enabled: true } ? PrinterTarget.Format(Address(p), p.Copies, p.Cut) : null;
     }
 
+    /// <summary>Phase 2.4E: provisional bills printed by the gateway (waiter phones) are watched like station tickets.</summary>
+    private static bool IsBill(string kind, string orderId) => kind == TicketLayout.ReceiptKind && orderId.EndsWith(PrintService.BillJobSuffix, StringComparison.Ordinal);
+
+    /// <summary>
+    /// Phase 2.4E (doc 26): prints an order's provisional bill from the gateway, for a waiter phone, on the branch's network
+    /// ticket printer (the only kind the gateway reaches for customer tickets). Idempotent by operation id. Returns the
+    /// printer's name, or null when the branch has no enabled network ticket printer (the bill is then printed at a till).
+    /// </summary>
+    public string? PrintBill(PrepActor actor, string operationId, SharedOrder order)
+    {
+        ArgumentNullException.ThrowIfNull(actor);
+        ArgumentNullException.ThrowIfNull(order);
+        if (order.Status is SharedOrderStatus.Cancelled or SharedOrderStatus.Paid || order.Lines.Count == 0)
+        {
+            throw new GatewayException(409, "bill_not_available", "L'addition s'imprime pour une commande en cours qui contient des articles.");
+        }
+
+        var source = PrintService.ProvisionalBillSource(order, DateTimeOffset.UtcNow);
+        string? name;
+        lock (store.WriteLock)
+        {
+            using var connection = store.Database.OpenConnection();
+            using var tx = connection.BeginTransaction();
+            var target = List(connection, tx).FirstOrDefault(p => p.Enabled && p.Connection == PrinterConnections.Lan
+                && p.Destinations.Contains(PrinterDestinations.Ticket, StringComparer.Ordinal));
+            if (target is null)
+            {
+                return null;
+            }
+
+            name = target.Name;
+            if (PrepService.Replayed(connection, tx, actor, operationId, "print.bill", order.Id))
+            {
+                return name;
+            }
+
+            queue.Enqueue(connection, tx, new NewPrintJob(TicketLayout.ReceiptKind, PrintSettingsRepository.ReceiptDestinationId, order.Id + PrintService.BillJobSuffix,
+                source.OrderNumber, source, target.PaperWidthMm, 0, null, target.Id));
+            tx.Commit();
+        }
+
+        LogBillQueued(logger, order.Id, name);
+        JobsQueued?.Invoke();
+        return name;
+    }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Provisional bill of order {OrderId} queued on {PrinterName}")]
+    private static partial void LogBillQueued(ILogger logger, string orderId, string printerName);
+
     /// <summary>Retry (failed), reprint as DUPLICATA (uncertain or sent, confirmed), or acknowledge (checked on paper).</summary>
     public PrintersSnapshot Act(TerminalSession session, OperatorRef? actor, string jobId, PrintJobActionRequest request)
     {
         ArgumentNullException.ThrowIfNull(session);
         ArgumentNullException.ThrowIfNull(request);
         var job = queue.Get(jobId);
-        if (job is null || job.Kind != TicketLayout.StationKind)
+        if (job is null || job.Kind != TicketLayout.StationKind && !IsBill(job.Kind, job.OrderId))
         {
             throw new GatewayException(404, "job_not_found", "Bon d'impression introuvable.");
         }
@@ -532,7 +581,7 @@ public sealed partial class PrinterService(GatewayStore store, PrintQueue queue,
         using var query = GatewayStore.Command(connection, null, """
             SELECT j.id, j.printer_id, COALESCE(p.name, d.name), j.destination_id, j.order_number, j.status, j.last_error, j.attempts, j.updated_at
             FROM print_jobs j JOIN print_destinations d ON d.id = j.destination_id LEFT JOIN printers p ON p.id = j.printer_id
-            WHERE j.kind = 'station' AND j.created_at >= $since
+            WHERE (j.kind = 'station' OR j.kind = 'receipt' AND j.order_id LIKE '%#addition') AND j.created_at >= $since
               AND (j.status IN ('failed', 'uncertain') OR (j.status = 'queued' AND j.attempts > 0) OR (j.status = 'queued' AND j.printer_id IS NULL AND d.printer_name IS NULL))
               AND NOT EXISTS (SELECT 1 FROM print_jobs r WHERE r.reprint_of = j.id)
               AND NOT EXISTS (SELECT 1 FROM print_job_acks a WHERE a.job_id = j.id)

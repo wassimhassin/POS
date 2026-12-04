@@ -1,0 +1,16 @@
+{
+  "name": "Application serveur",
+  "short_name": "Serveur",
+  "lang": "fr",
+  "start_url": "/waiter/",
+  "scope": "/waiter/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#f1ece4",
+  "theme_color": "#f1ece4",
+  "icons": [
+    { "src": "/waiter/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" },
+    { "src": "/waiter/icon-180.png", "sizes": "180x180", "type": "image/png" },
+    { "src": "/waiter/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ]
+}
