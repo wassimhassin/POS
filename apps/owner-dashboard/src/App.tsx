@@ -3,6 +3,8 @@ import { api, ApiError, type Business, type LoginResult, type Me, type Organizat
 import { Products } from './Products';
 import { Places } from './Places';
 import { QrCodes } from './QrCodes';
+import { Notifications } from './Notifications';
+import { Stock } from './stock/Stock';
 import { Team } from './Team';
 
 type Session =
@@ -17,7 +19,7 @@ const NAV: { label: string; items: { id: string; label: string; icon: string; re
     label: 'Gestion',
     items: [
       { id: 'products', label: 'Produits', icon: 'restaurant_menu', ready: true },
-      { id: 'stock', label: 'Stocks', icon: 'inventory_2', ready: false },
+      { id: 'stock', label: 'Stocks', icon: 'inventory_2', ready: true },
       { id: 'team', label: 'Équipe', icon: 'group', ready: true },
       { id: 'places', label: 'Établissements', icon: 'storefront', ready: true },
       { id: 'qr', label: 'Commande QR', icon: 'qr_code_2', ready: true },
@@ -131,7 +133,19 @@ function Shell({ me, onSignedOut }: { me: Me; onSignedOut: () => void }) {
   const [org, setOrg] = useState<Organization | null>(null);
   const [businesses, setBusinesses] = useState<Business[] | null>(null);
   const [businessId, setBusinessId] = useState<string | null>(null);
-  const [page, setPage] = useState<'products' | 'team' | 'places' | 'qr'>('products');
+  const [page, setPage] = useState<'products' | 'stock' | 'team' | 'places' | 'qr'>('products');
+  // Phase 2.4G: the design's mobile navigation (below 720 px the sidebar is an off-canvas drawer over a backdrop).
+  const [vw, setVw] = useState(() => window.innerWidth);
+  const [mobileNav, setMobileNav] = useState(false);
+  useEffect(() => {
+    const on = () => setVw(window.innerWidth);
+    window.addEventListener('resize', on);
+    return () => window.removeEventListener('resize', on);
+  }, []);
+  const mobile = vw < 720;
+  useEffect(() => {
+    if (!mobile) setMobileNav(false);
+  }, [mobile]);
   const [error, setError] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [theme, setTheme] = useState<'light' | 'dark'>(() => (document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light'));
@@ -171,7 +185,15 @@ function Shell({ me, onSignedOut }: { me: Me; onSignedOut: () => void }) {
 
   return (
     <div style={{ display: 'flex', minHeight: '100vh' }}>
-      <aside style={{ position: 'sticky', top: 0, alignSelf: 'flex-start', height: '100vh', width: 260, flex: 'none', borderRight: '1px solid var(--line)', display: 'flex', flexDirection: 'column' }}>
+      <div onClick={() => setMobileNav(false)} data-testid="nav-backdrop" style={{ position: 'fixed', inset: 0, zIndex: 45, background: 'rgba(20,16,12,.38)', opacity: mobile && mobileNav ? 1 : 0, pointerEvents: mobile && mobileNav ? 'auto' : 'none', transition: 'opacity .35s' }} />
+      <aside
+        data-testid="sidebar"
+        data-open={!mobile || mobileNav ? '1' : '0'}
+        style={{
+          position: mobile ? 'fixed' : 'sticky', top: 0, left: 0, alignSelf: 'flex-start', height: '100vh', width: mobile ? 284 : 260, flex: 'none', zIndex: 50, background: 'var(--bg)',
+          borderRight: '1px solid var(--line)', display: 'flex', flexDirection: 'column', transform: mobile && !mobileNav ? 'translateX(-100%)' : 'none', transition: 'transform .45s cubic-bezier(.7,0,.2,1)',
+        }}
+      >
         <div style={{ padding: '14px 12px 6px' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 12, padding: 8 }}>
             <span style={{ width: 36, height: 36, flex: 'none', borderRadius: 11, background: 'var(--solid)', color: 'var(--solid-ink)', display: 'grid', placeItems: 'center', fontFamily: "'Instrument Serif', serif", fontStyle: 'italic', fontSize: 23, paddingBottom: 3 }}>
@@ -213,7 +235,7 @@ function Shell({ me, onSignedOut }: { me: Me; onSignedOut: () => void }) {
                     key={it.id}
                     disabled={!it.ready}
                     data-testid={`nav-${it.id}`}
-                    onClick={() => setPage(it.id as typeof page)}
+                    onClick={() => (setPage(it.id as typeof page), setMobileNav(false))}
                     title={it.ready ? it.label : `${it.label} · bientôt disponible`}
                     style={{
                       width: '100%', height: 40, display: 'flex', alignItems: 'center', gap: 14, padding: '0 16px', borderRadius: 12, textAlign: 'left',
@@ -238,7 +260,19 @@ function Shell({ me, onSignedOut }: { me: Me; onSignedOut: () => void }) {
           </button>
         </div>
       </aside>
-      <main style={{ flex: 1, minWidth: 0, padding: 'clamp(20px, 4vw, 48px)', maxWidth: 1200 }}>
+      <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column' }}>
+      <header style={{ position: 'sticky', top: 0, zIndex: 30, background: 'var(--glass)', backdropFilter: 'blur(14px) saturate(1.2)', WebkitBackdropFilter: 'blur(14px)', borderBottom: '1px solid var(--line)' }}>
+        <div style={{ maxWidth: 1440, margin: '0 auto', padding: mobile ? '10px 12px' : vw < 1100 ? '12px 28px' : '12px 40px', display: 'flex', alignItems: 'center', gap: 10 }}>
+          {mobile && (
+            <button onClick={() => setMobileNav(true)} aria-label="Menu" data-testid="nav-open" className="hov" style={{ width: 40, height: 40, borderRadius: 12, display: 'grid', placeItems: 'center' }}>
+              <span className="ms" style={{ fontSize: 22 }}>menu</span>
+            </button>
+          )}
+          <span style={{ flex: 1, minWidth: 0, fontSize: 14, fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{business?.name ?? org?.name ?? ''}</span>
+          {orgId && <Notifications organizationId={orgId} mobile={mobile} onOpenStock={() => setPage('stock')} />}
+        </div>
+      </header>
+      <main style={{ flex: 1, minWidth: 0, padding: mobile ? '24px 16px 112px' : 'clamp(20px, 4vw, 48px)', maxWidth: 1200, width: '100%', boxSizing: 'border-box' }}>
         {error && <p role="alert" style={{ color: 'var(--neg)' }}>{error}</p>}
         {!orgId && <p style={{ color: 'var(--ink-2)' }}>Votre compte n’est rattaché à aucune organisation.</p>}
         {businesses && businesses.length === 0 && <p style={{ color: 'var(--ink-2)' }}>Aucun établissement actif dans cette organisation.</p>}
@@ -246,7 +280,9 @@ function Shell({ me, onSignedOut }: { me: Me; onSignedOut: () => void }) {
         {orgId && business && page === 'team' && <Team key={business.id} organizationId={orgId} business={business} notify={setToast} />}
         {orgId && business && page === 'places' && <Places key={business.id} organizationId={orgId} business={business} notify={setToast} />}
         {orgId && business && page === 'qr' && <QrCodes key={business.id} organizationId={orgId} business={business} notify={setToast} />}
+        {orgId && business && page === 'stock' && <Stock key={business.id} organizationId={orgId} business={business} notify={setToast} />}
       </main>
+      </div>
       {toast && (
         <div role="status" data-testid="toast" style={{ position: 'fixed', left: '50%', bottom: 24, transform: 'translateX(-50%)', maxWidth: 'min(560px, calc(100% - 32px))', padding: '12px 18px', borderRadius: 14, background: 'var(--solid)', color: 'var(--solid-ink)', fontSize: 13.5, boxShadow: 'var(--shadow-pop)', animation: 'rise .35s ease both', zIndex: 90 }}>
           {toast}

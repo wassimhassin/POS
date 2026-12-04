@@ -83,6 +83,10 @@ public sealed partial class QrRelayWorker : BackgroundService
                         {
                             _qr.Accept(null, id);
                         }
+                        catch (GatewayException ex) when (ex.Code == "price_changed")
+                        {
+                            _qr.Reject(QrService.AutoActor, id, QrService.PriceChangedReason); // never a silent price change
+                        }
                         catch (GatewayException ex)
                         {
                             LogAutoRefused(_logger, id, ex.Code); // left pending: the staff decide

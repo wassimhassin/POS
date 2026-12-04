@@ -35,6 +35,9 @@ public static class GatewayProtocol
     /// <summary>Phase 2.4F: customer QR requests arrived or were decided (tills reload them).</summary>
     public const string QrChangedMethod = "qrChanged";
 
+    /// <summary>Phase 2.4G: stock quantities, settings or inventories changed (tills reload the stock).</summary>
+    public const string StockChangedMethod = "stockChanged";
+
     /// <summary>Phase 2.4D: a line note (the design's "Personnaliser" remark), printed on preparation tickets.</summary>
     public const int MaxNoteLength = 80;
 
@@ -784,7 +787,7 @@ public static class QrRequestStatuses
 /// <summary>The design's refusal reasons (the alert dialog); "Autre" asks for a short text.</summary>
 public static class QrRejectReasons
 {
-    public static readonly IReadOnlyList<string> Standard = ["Produit indisponible", "Commande en double", "Client parti", "Erreur de saisie"];
+    public static readonly IReadOnlyList<string> Standard = ["Produit indisponible", "Prix modifié", "Commande en double", "Client parti", "Erreur de saisie"];
     public const int MaxLength = 120;
 }
 
@@ -825,3 +828,43 @@ public sealed record QrRejectRequest(string Reason);
 
 /// <summary>Accepting: the request and the table's order after the round was sent (tickets, KDS, printing).</summary>
 public sealed record QrDecisionResult(QrRequestInfo Request, SharedOrder? Order);
+
+// --- Phase 2.4G: stock (doc 28). The gateway is the authority; quantities are whole units of the product's unit. ---
+
+/// <summary>
+/// A product's stock at the branch. <see cref="Reserved"/>: units on active orders not yet paid (deducted at payment);
+/// <see cref="Available"/> = quantity − reserved (never below 0). Status: ok, low, out, or none (not tracked).
+/// </summary>
+public sealed record StockItemInfo(string ProductId, string Name, string Category, bool Tracked, int Quantity, int Threshold, string Unit, int Reserved,
+    int Available, string Status, long Version);
+
+public sealed record StockMovementInfo(string Id, string ProductId, string ProductName, string Kind, int Delta, int Previous, int Next, string Reason,
+    string? Note, string? ByName, string? ApprovedByName, string? Reference, string At);
+
+public sealed record StockInventoryLine(string ProductId, string Name, int Expected, int Counted, int Diff);
+
+/// <summary>An inventory: the draft being counted (shared by every till of the branch) or a validated one.</summary>
+public sealed record StockInventoryInfo(string Id, string Status, string Scope, string ScopeName, IReadOnlyDictionary<string, int> Counts, string StartedAt,
+    string? StartedBy, string? ClosedAt, string? ValidatedBy, IReadOnlyList<StockInventoryLine> Lines, int Total, int Counted);
+
+public sealed record StockSnapshot(long Revision, bool BlockOversell, IReadOnlyList<StockItemInfo> Items, IReadOnlyList<StockMovementInfo> Movements,
+    StockInventoryInfo? Draft, IReadOnlyList<StockInventoryInfo> Inventories);
+
+/// <summary>What phones, tills' order view and the QR relay need: tracked products only.</summary>
+public sealed record StockAvailability(long Revision, bool BlockOversell, IReadOnlyList<StockItemInfo> Items);
+
+public sealed record StockChangedEvent(long Revision);
+
+/// <summary>A manual movement: in / out by a quantity, adj to a counted quantity. Reason mandatory (the design's list).</summary>
+public sealed record StockMoveRequest(string OperationId, string ProductId, string Kind, int Quantity, string Reason, string? Note, string? ApprovalToken = null);
+
+/// <summary>Tracking, alert threshold and unit of a product (absent fields unchanged).</summary>
+public sealed record StockSettingsRequest(string OperationId, string ProductId, bool? Tracked, int? Threshold, string? Unit, string? ApprovalToken = null);
+
+/// <summary>Starts the branch inventory: <c>all</c> tracked products or one category (name).</summary>
+public sealed record StockInventoryStartRequest(string OperationId, string Scope);
+
+/// <summary>A counted quantity (null clears it) in the draft.</summary>
+public sealed record StockInventoryCountRequest(string InventoryId, string ProductId, int? Counted);
+
+public sealed record StockInventoryCloseRequest(string OperationId, string InventoryId, string? ApprovalToken = null);

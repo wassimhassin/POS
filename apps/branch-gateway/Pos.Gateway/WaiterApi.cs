@@ -217,6 +217,13 @@ public static class WaiterApi
             return GatewayApi.SaveOrder(http, ops, orders, hub, request);
         });
 
+        // Phase 2.4G: stock availability of tracked products (the "stock" event announces changes).
+        api.MapGet("/stock", (HttpContext http, OperatorAuth ops, StockService stock) =>
+        {
+            Operator(http, ops);
+            return stock.Availability();
+        });
+
         // Phase 2.4F: customer QR requests (the "qr" event announces changes), decided by the signed-in waiter (D3).
         api.MapGet("/qr/requests", (HttpContext http, OperatorAuth ops, QrService qr) =>
         {

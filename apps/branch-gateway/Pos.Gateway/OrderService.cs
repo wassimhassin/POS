@@ -58,6 +58,9 @@ public sealed partial class OrderService(GatewayStore store, PrintQueue printQue
     /// <summary>Called after a commit appended a cloud outbox event (wakes the sync worker).</summary>
     public Action? OutboxAppended { get; set; }
 
+    /// <summary>Phase 2.4G: stock checks (oversell) and deductions (payment) run inside the order transactions.</summary>
+    public StockService? Stock { get; set; }
+
     /// <summary>Phase 2.4D: an operation created, cancelled or corrected preparation tickets of these orders.</summary>
     public Action<IReadOnlyList<string>>? PrepChanged { get; set; }
 

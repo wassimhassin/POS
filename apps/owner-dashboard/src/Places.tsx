@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { api, type Business } from './api';
+import { OptionRow } from './Switch';
 
 interface Branch {
   id: string;
@@ -43,6 +44,27 @@ export function Places({ organizationId, business, notify }: Props) {
   const [error, setError] = useState<string | null>(null);
   const [issued, setIssued] = useState<ActivationCode | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  // Phase 2.4G: each branch's oversell policy (applied by its gateway; "en attente" until it reports back).
+  const [policy, setPolicy] = useState<Record<string, { block: boolean; pending: boolean }>>({});
+  const loadPolicy = useCallback(async () => {
+    try {
+      const o = await api<{ branches: { id: string; blockOversell: boolean; pendingCommands: number }[] }>('GET', `/v1/organizations/${organizationId}/businesses/${business.id}/stock`);
+      setPolicy(Object.fromEntries(o.branches.map((b) => [b.id, { block: b.blockOversell, pending: b.pendingCommands > 0 }])));
+    } catch {
+      // no stock yet: the default (block) is shown
+    }
+  }, [organizationId, business.id]);
+  useEffect(() => void loadPolicy(), [loadPolicy]);
+  const setBlock = async (branch: Branch, block: boolean) => {
+    try {
+      await api('POST', `/v1/organizations/${organizationId}/businesses/${business.id}/branches/${branch.id}/stock/commands`, { kind: 'policy', blockOversell: block });
+      setPolicy((p) => ({ ...p, [branch.id]: { block, pending: true } }));
+      notify(block ? `${branch.name} : vente bloquée au-delà du stock disponible.` : `${branch.name} : vente autorisée même sans stock (alertes conservées).`);
+      setTimeout(() => void loadPolicy(), 4000);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    }
+  };
 
   const refresh = useCallback(async () => {
     try {
@@ -110,7 +132,8 @@ export function Places({ organizationId, business, notify }: Props) {
       ) : (
         <div style={{ display: 'flex', flexDirection: 'column', borderRadius: 18, background: 'var(--surface)', boxShadow: 'var(--shadow-sm)' }}>
           {branches.map((b, i) => (
-            <div key={b.id} data-testid={`branch-${b.id}`} style={{ display: 'flex', alignItems: 'center', gap: 16, padding: '16px 20px', borderTop: i ? '1px solid var(--line)' : 'none' }}>
+            <div key={b.id} style={{ borderTop: i ? '1px solid var(--line)' : 'none' }}>
+            <div data-testid={`branch-${b.id}`} style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 16, padding: '16px 20px' }}>
               <span className="ms" style={{ fontSize: 22, color: 'var(--ink-3)' }}>
                 storefront
               </span>
@@ -128,6 +151,16 @@ export function Places({ organizationId, business, notify }: Props) {
               >
                 {b.gateway?.active ? 'Remplacer la caisse principale' : 'Activer une caisse'}
               </button>
+            </div>
+            <div style={{ padding: '0 6px 8px 44px' }}>
+              <OptionRow
+                label="Bloquer la vente au-delà du stock"
+                sub={(policy[b.id]?.block ?? true ? 'Un produit suivi ne peut pas être commandé au-delà de sa quantité disponible (caisses, serveurs, QR).' : 'Les ventes restent possibles sans stock ; les alertes de stock faible et de rupture sont conservées.') + (policy[b.id]?.pending ? ' · en attente de la caisse principale' : '')}
+                on={policy[b.id]?.block ?? true}
+                onToggle={() => void setBlock(b, !(policy[b.id]?.block ?? true))}
+                testid={`oversell-${b.id}`}
+              />
+            </div>
             </div>
           ))}
         </div>

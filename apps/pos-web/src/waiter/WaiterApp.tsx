@@ -1,5 +1,5 @@
 import { type CSSProperties, type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { type OperatorInfo, type Product, QR_REJECT_REASONS, type QrRequestInfo, type QrRequestsSnapshot, type SharedOrder } from '../bridge/contracts';
+import { type OperatorInfo, type Product, QR_REJECT_REASONS, type QrRequestInfo, type QrRequestsSnapshot, type SharedOrder, type StockAvailability } from '../bridge/contracts';
 import { fmt } from '../checkout/checkoutMath';
 import { useTheme } from '../lib/theme';
 import {
@@ -509,6 +509,8 @@ function Service({ session, operator, onLocked, onUnpaired, say, theme, toggleTh
   // Phase 2.4F: customer QR requests (announced by the "qr" event, decided here or on a till).
   const [qr, setQr] = useState<QrRequestsSnapshot | null>(null);
   const [qrOpen, setQrOpen] = useState<string | null>(null);
+  // Phase 2.4G: stock of tracked products (the gateway refuses an order beyond it when the oversell policy is on).
+  const [stock, setStock] = useState<StockAvailability | null>(null);
   const qrSeen = useRef<Set<string> | null>(null);
 
   // ---- persistence: every change of a draft is written before anything is sent
@@ -615,17 +617,28 @@ function Service({ session, operator, onLocked, onUnpaired, say, theme, toggleTh
     }
   }, [handleAuth, say]);
 
+  const loadStock = useCallback(async () => {
+    try {
+      setStock(await waiterApi.stock());
+    } catch (e) {
+      handleAuth(e);
+    }
+  }, [handleAuth]);
+
   useEffect(() => {
     void reload();
     void loadCatalog();
     void loadQr();
+    void loadStock();
     const stop = subscribe(
       (name) => {
         if (name === 'catalog') void loadCatalog();
         else if (name === 'qr') void loadQr();
+        else if (name === 'stock') void loadStock();
         else {
           void reload();
           if (name === 'hello') void loadQr();
+          if (name === 'hello' || name === 'orders') void loadStock();
         }
       },
       (on) => {
@@ -633,10 +646,10 @@ function Service({ session, operator, onLocked, onUnpaired, say, theme, toggleTh
         if (on) setReachable(true);
       },
     );
-    const poll = setInterval(() => (void reload(), void loadQr()), POLL_MS);
+    const poll = setInterval(() => (void reload(), void loadQr(), void loadStock()), POLL_MS);
     const clock = setInterval(() => tick((n) => n + 1), 30_000);
     return () => (stop(), clearInterval(poll), clearInterval(clock));
-  }, [reload, loadCatalog, loadQr]);
+  }, [reload, loadCatalog, loadQr, loadStock]);
 
   const acceptQr = async (r: QrRequestInfo) => {
     try {
@@ -975,6 +988,7 @@ function Service({ session, operator, onLocked, onUnpaired, say, theme, toggleTh
           key={opened}
           draft={current}
           catalog={catalog}
+          stock={stock}
           state={state}
           operator={operator}
           online={online}
@@ -1239,6 +1253,7 @@ function FollowCard({ o, now, onOpen, onServed }: { o: SharedOrder; now: number;
 interface OrderProps {
   draft: Draft;
   catalog: WaiterCatalog | null;
+  stock: StockAvailability | null;
   state: WaiterState | null;
   operator: OperatorInfo;
   online: boolean;
@@ -1250,7 +1265,7 @@ interface OrderProps {
   say: (m: string, ok?: boolean) => void;
 }
 
-function OrderScreen({ draft, catalog, state, operator, online, onChange, onSubmit, onClose, onDiscard, onBill, say }: OrderProps) {
+function OrderScreen({ draft, catalog, stock, state, operator, online, onChange, onSubmit, onClose, onDiscard, onBill, say }: OrderProps) {
   const t = draft.till;
   const frozen = !!draft.pending;
   const products = useMemo(() => catalog?.products ?? [], [catalog]);
@@ -1284,7 +1299,19 @@ function OrderScreen({ draft, catalog, state, operator, online, onChange, onSubm
     else if (refused) say(refused);
   };
   // Phase 2.4F: a product switched off in the cloud catalog shows "Épuisé" and cannot be added (the design's rule).
-  const add = (p: Product) => (p.unavailable ? say(`${p.name} · épuisé pour aujourd’hui`) : change(addProduct(t, p)));
+  // Phase 2.4G: what is left of a tracked product beyond the other orders and this ticket (the design's "Reste N").
+  const savedLines = t.orderId ? state?.orders.find((o) => o.id === t.orderId)?.lines : undefined;
+  const left = (id: string) => {
+    const x = stock?.items.find((i) => i.productId === id);
+    if (!x?.tracked) return null;
+    return x.quantity - (x.reserved - (savedLines?.find((l) => l.productId === id)?.quantity ?? 0)) - (t.lines.find((l) => l.productId === id)?.quantity ?? 0);
+  };
+  const add = (p: Product) => {
+    if (p.unavailable) return say(`${p.name} · épuisé pour aujourd’hui`);
+    const n = left(p.id);
+    if (n !== null && n <= 0 && stock?.blockOversell !== false) return say(n + (t.lines.find((l) => l.productId === p.id)?.quantity ?? 0) <= 0 ? `${p.name} · rupture de stock` : `${p.name} · plus de stock au-delà de cette commande`);
+    change(addProduct(t, p));
+  };
   const step = (productId: string, d: number) => {
     const next = bump(t, productId, d);
     if (next || d > 0) return change(next);
@@ -1412,7 +1439,7 @@ function OrderScreen({ draft, catalog, state, operator, online, onChange, onSubm
             {shown.map((p) => {
               const count = t.lines.find((l) => l.productId === p.id)?.quantity ?? 0;
               return (
-                <Tile key={p.id} p={p} hue={hue.get(p.category) ?? 52} count={count} onTap={() => add(p)} onLong={() => !frozen && setEdit(p)} />
+                <Tile key={p.id} p={p} hue={hue.get(p.category) ?? 52} count={count} left={left(p.id)} onTap={() => add(p)} onLong={() => !frozen && setEdit(p)} />
               );
             })}
           </div>
@@ -1521,7 +1548,8 @@ export function TotalRow({ total, items }: { total: number; items: number }) {
 }
 
 /** The POS product tile (approved design): hue-tinted card, two-line name, price + DT, accent count badge. */
-export function Tile({ p, hue, count, onTap, onLong }: { p: Product; hue: number; count: number; onTap: () => void; onLong: () => void }) {
+export function Tile({ p, hue, count, left = null, onTap, onLong }: { p: Product; hue: number; count: number; left?: number | null; onTap: () => void; onLong: () => void }) {
+  const out = !!p.unavailable || (left !== null && left + count <= 0);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const longFired = useRef(false);
   const down = () => {
@@ -1547,14 +1575,19 @@ export function Tile({ p, hue, count, onTap, onLong }: { p: Product; hue: number
       onPointerCancel={up}
       onContextMenu={(e) => e.preventDefault()}
       className="pos-press wt-tile"
-      data-out={p.unavailable ? '1' : undefined}
-      style={css({ background: `oklch(var(--tL) var(--tC) ${hue})`, opacity: p.unavailable ? 0.5 : 1 })}
+      data-out={out ? '1' : undefined}
+      data-left={left ?? undefined}
+      style={css({ background: `oklch(var(--tL) var(--tC) ${hue})`, opacity: out ? 0.5 : 1 })}
     >
       <span style={css({ fontSize: 15, fontWeight: 600, letterSpacing: '-0.012em', lineHeight: 1.22, paddingRight: 28, display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' })}>{p.name}</span>
       <span style={css({ marginTop: 'auto', display: 'flex', alignItems: 'baseline', gap: 3 })}>
         <span style={css({ fontSize: 16.5, fontWeight: 600, fontVariantNumeric: 'tabular-nums', letterSpacing: '-0.01em' })}>{fmt(p.priceMinor)}</span>
         <span style={css({ fontSize: 11, fontWeight: 500, color: 'var(--ink2)' })}>DT</span>
-        {p.unavailable && <span style={css({ marginLeft: 'auto', fontSize: 11.5, fontWeight: 600, color: 'var(--ink2)', letterSpacing: '.01em' })}>Épuisé</span>}
+        {out ? (
+          <span style={css({ marginLeft: 'auto', fontSize: 11.5, fontWeight: 600, color: 'var(--ink2)', letterSpacing: '.01em' })}>Épuisé</span>
+        ) : (
+          left !== null && <span style={css({ marginLeft: 'auto', fontSize: 11.5, fontWeight: 600, color: left <= 3 ? 'var(--accentInk)' : 'var(--ink2)', letterSpacing: '.01em' })}>Reste {Math.max(0, left)}</span>
+        )}
       </span>
       {count > 0 && (
         <span data-badge={p.id} style={css({ position: 'absolute', top: 10, right: 10, minWidth: 26, height: 26, padding: '0 7px', borderRadius: 13, background: 'var(--accent)', color: 'var(--onAccent)', fontSize: 13, fontWeight: 600, display: 'grid', placeItems: 'center', fontVariantNumeric: 'tabular-nums' })}>

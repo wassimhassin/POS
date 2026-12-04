@@ -48,6 +48,7 @@ import { useSettingsCtl } from './useSettingsCtl';
 import { buildPosVm, CLOUD_MODS, initialUi, MODS, occupancy, prepOf, type PosActions, type PosRefs, type PosUi, type PosVM, tillState } from './posVm';
 import { PosView, PosViewCss } from './PosView';
 import { useQrOverlay } from './qrVm';
+import { stockTile, useStockCtl } from './useStockCtl';
 import './pos.css';
 
 /**
@@ -649,6 +650,7 @@ export function PosScreen({ products: initialProducts, business, onUnpaired }: {
           return;
         }
         if (CLOUD_MODS.has(id)) return set({ view: 'ph', phMod: id, phVia: 'Tableau de bord du propriétaire', menuOpen: false });
+        if (id === 'produits') return set({ view: 'stock', menuOpen: false, odDrOpen: false, odScrim: false }); // Phase 2.4G: Gestion des stocks
         set({ view: id === 'tables' ? 'floor' : id === 'commandes' ? 'orders' : 'order', menuOpen: false, odDrOpen: false, odScrim: false, flSel: null, flPick: null });
       };
       if (m.perm && !can(m.perm)) {
@@ -670,6 +672,12 @@ export function PosScreen({ products: initialProducts, business, onUnpaired }: {
         return toast(`${p.name} · épuisé pour aujourd’hui`);
       }
       const l = tillRef.current.lines.find((x) => x.productId === p.id);
+      // Phase 2.4G (design skTile): no sale beyond the branch stock when the oversell policy is on (the gateway checks too).
+      const sk = stockTiles.get(p.id);
+      if (sk?.tracked && gateway?.stock?.blockOversell !== false && (sk.out || sk.full)) {
+        shake(el);
+        return toast(sk.out ? `${p.name} · rupture de stock` : `${p.name} · plus que ${Math.max(0, sk.left + (l?.quantity ?? 0))} en stock, déjà dans la commande`);
+      }
       if (l && l.quantity >= 99) {
         shake(el);
         return toast(`${p.name} · quantité maximale atteinte`);
@@ -1122,9 +1130,32 @@ export function PosScreen({ products: initialProducts, business, onUnpaired }: {
   }, []);
 
   // ------------------------------------------------------------ render
+  // Phase 2.4G: per tracked product, what is left beyond the other orders' reservations and this ticket (design skTile).
+  const stockTiles = useMemo(() => {
+    const m = new Map<string, ReturnType<typeof stockTile>>();
+    const own = till.orderId ? gateway?.orders.find((o) => o.id === till.orderId) : undefined;
+    for (const x of gateway?.stock?.items ?? []) {
+      if (x.tracked) m.set(x.productId, stockTile(x, till.lines.find((l) => l.productId === x.productId)?.quantity ?? 0, own?.lines.find((l) => l.productId === x.productId)?.quantity ?? 0));
+    }
+    return m;
+  }, [gateway?.stock, gateway?.orders, till]);
   const qr = useQrOverlay(gateway?.qr, toast); // Phase 2.4F: customer QR requests (design notification + alert dialog)
+  const stockCtl = useStockCtl({
+    snapshot: gateway?.stock,
+    cats,
+    now,
+    inView: ui.view === 'stock' && !ui.menuOpen,
+    branchName: gateway?.status.branchName ?? '',
+    operatorFirst: operator?.name.split(' ')[0] ?? '—',
+    can,
+    askPin,
+    toast,
+    shake,
+    back: () => set({ menuOpen: true }),
+  });
   const vm: PosVM = {
     ...qr,
+    ...stockCtl,
     ...buildPosVm(
     {
       now,
@@ -1149,6 +1180,7 @@ export function PosScreen({ products: initialProducts, business, onUnpaired }: {
       mainW,
       grants,
       canEditFloor: true,
+      stockTiles,
     },
     ui,
     a,

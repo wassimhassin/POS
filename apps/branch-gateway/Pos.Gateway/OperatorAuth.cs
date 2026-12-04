@@ -40,7 +40,7 @@ public sealed partial class OperatorAuth(GatewayStore store, TimeProvider time, 
     /// authorizes a cash withdrawal or a session closing; the approval's "order id" is then the cash session id.
     /// </summary>
     public static readonly IReadOnlyList<string> ApprovableActions =
-        [StaffPermissions.OrdersCancel, StaffPermissions.Discount, StaffPermissions.Refunds, StaffPermissions.Reports];
+        [StaffPermissions.OrdersCancel, StaffPermissions.Discount, StaffPermissions.Refunds, StaffPermissions.Reports, StaffPermissions.StockAdjust];
 
     private sealed record Session(string TerminalId, string StaffId, DateTimeOffset ExpiresAt);
 

@@ -129,6 +129,9 @@ public static class SyncEventTypes
     /// <summary>Phase 2.4C: the branch floor plan was saved (carries <see cref="SyncEvent.Floor"/>).</summary>
     public const string FloorPublished = "floor_published";
 
+    /// <summary>Phase 2.4G (doc 28): stock movements and the resulting product states (carries <see cref="SyncEvent.Stock"/>).</summary>
+    public const string StockChanged = "stock_changed";
+
     public static readonly IReadOnlySet<string> OrderEvents = new HashSet<string>(StringComparer.Ordinal)
     {
         CreateOrder, AddItem, SetQuantity, Submit, OrderImported, CancelOrder, RecordPayment, SetDiscount, Refund,
@@ -141,7 +144,7 @@ public static class SyncEventTypes
         CashSessionOpened, CashMovement, CashCount, CashSessionClosed,
     };
 
-    public static bool IsKnown(string type) => OrderEvents.Contains(type) || CashEvents.Contains(type) || type == CatalogPublished || type == FloorPublished;
+    public static bool IsKnown(string type) => OrderEvents.Contains(type) || CashEvents.Contains(type) || type == CatalogPublished || type == FloorPublished || type == StockChanged;
 }
 
 public static class SyncOrderStatus
@@ -340,7 +343,8 @@ public sealed record SyncEvent(
     IReadOnlyList<SyncProduct>? Catalog,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] SyncOperator? Operator = null, // Phase 2.2C: who performed it
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] SyncCashSession? CashSession = null, // Phase 2.4B
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] SyncFloor? Floor = null); // Phase 2.4C
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] SyncFloor? Floor = null, // Phase 2.4C
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] SyncStock? Stock = null); // Phase 2.4G
 
 public sealed record SyncBatch(IReadOnlyList<SyncEvent> Events);
 

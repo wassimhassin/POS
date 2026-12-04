@@ -349,7 +349,7 @@ export interface OrderDiscount {
 }
 
 /** Phase 2.2C: operational permissions checked by the gateway. */
-export type StaffPermission = 'orders' | 'orders.cancel' | 'payments' | 'refunds' | 'discount' | 'reports' | 'terminals';
+export type StaffPermission = 'orders' | 'orders.cancel' | 'payments' | 'refunds' | 'discount' | 'reports' | 'terminals' | 'stock.adjust';
 
 export interface OperatorInfo {
   id: string;
@@ -460,7 +460,75 @@ export interface GatewaySnapshot {
   printers?: PrintersSnapshot | null;
   /** Phase 2.4F: customer QR requests (pending and recently decided). */
   qr?: QrRequestsSnapshot | null;
+  /** Phase 2.4G: the branch stock (gateway authority). */
+  stock?: StockSnapshot | null;
 }
+
+// --- Phase 2.4G: stock (doc 28) ---
+
+export type StockStatus = 'ok' | 'low' | 'out' | 'none';
+export type StockKind = 'in' | 'out' | 'adj' | 'sale' | 'inv';
+
+export interface StockItemInfo {
+  productId: string;
+  name: string;
+  category: string;
+  tracked: boolean;
+  quantity: number;
+  threshold: number;
+  unit: string;
+  reserved: number;
+  available: number;
+  status: StockStatus;
+  version: number;
+}
+
+export interface StockMovementInfo {
+  id: string;
+  productId: string;
+  productName: string;
+  kind: StockKind;
+  delta: number;
+  previous: number;
+  next: number;
+  reason: string;
+  note: string | null;
+  byName: string | null;
+  approvedByName: string | null;
+  reference: string | null;
+  at: string;
+}
+
+export interface StockInventoryInfo {
+  id: string;
+  status: 'draft' | 'validated' | 'discarded';
+  scope: string;
+  scopeName: string;
+  counts: Record<string, number>;
+  startedAt: string;
+  startedBy: string | null;
+  closedAt: string | null;
+  validatedBy: string | null;
+  lines: { productId: string; name: string; expected: number; counted: number; diff: number }[];
+  total: number;
+  counted: number;
+}
+
+export interface StockSnapshot {
+  revision: number;
+  blockOversell: boolean;
+  items: StockItemInfo[];
+  movements: StockMovementInfo[];
+  draft: StockInventoryInfo | null;
+  inventories: StockInventoryInfo[];
+}
+
+export interface StockAvailability {
+  revision: number;
+  blockOversell: boolean;
+  items: StockItemInfo[];
+}
+
 
 // --- Phase 2.4F: customer QR ordering (doc 27) ---
 
@@ -510,7 +578,7 @@ export interface QrDecisionResult {
 }
 
 /** The design's refusal reasons (alert dialog); "Autre" asks for a short text. */
-export const QR_REJECT_REASONS = ['Produit indisponible', 'Commande en double', 'Client parti', 'Erreur de saisie'] as const;
+export const QR_REJECT_REASONS = ['Produit indisponible', 'Prix modifié', 'Commande en double', 'Client parti', 'Erreur de saisie'] as const;
 
 export interface OperationResult {
   operationId: string;
@@ -739,6 +807,20 @@ export interface BridgeCommands {
   // Phase 2.4F (doc 27): customer QR requests, decided by the signed-in operator.
   'qr.accept': { request: { requestId: string }; response: QrDecisionResult };
   'qr.reject': { request: { requestId: string; reason: string }; response: QrRequestInfo };
+  // Phase 2.4G (doc 28): stock, applied by the gateway (sensitive changes carry a manager's approval token).
+  'stock.get': { request: Record<string, never>; response: StockSnapshot };
+  'stock.move': {
+    request: { operationId: string; productId: string; kind: 'in' | 'out' | 'adj'; quantity: number; reason: string; note: string | null; approvalToken: string | null };
+    response: StockItemInfo;
+  };
+  'stock.settings': {
+    request: { operationId: string; productId: string; tracked: boolean | null; threshold: number | null; unit: string | null; approvalToken: string | null };
+    response: StockItemInfo;
+  };
+  'stock.inventory.start': { request: { operationId: string; scope: string }; response: StockInventoryInfo };
+  'stock.inventory.count': { request: { inventoryId: string; productId: string; counted: number | null }; response: StockInventoryInfo };
+  'stock.inventory.validate': { request: { operationId: string; inventoryId: string; approvalToken: string | null }; response: StockInventoryInfo };
+  'stock.inventory.discard': { request: { operationId: string; inventoryId: string }; response: StockInventoryInfo };
 }
 
 export type BridgeCommand = keyof BridgeCommands;

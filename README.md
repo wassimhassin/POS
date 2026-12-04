@@ -554,3 +554,16 @@ See [docs/26-WAITER-APP.md](docs/26-WAITER-APP.md).
 - **E2E:** `E2E_QR_SCENARIO=approval|auto|outage|session|layout node tests/e2e/qr.mjs` (one scenario per run; `E2E_SHOTS=<dir>` for screenshots).
 
 See [docs/27-CUSTOMER-QR.md](docs/27-CUSTOMER-QR.md).
+
+## Stock & notifications (Phase 2.4G)
+
+- **What:** optional stock per product and branch (quantity, alert threshold, unit), deducted once when an order is
+  paid, entries / withdrawals / adjustments with mandatory reasons and operator, shared inventories, immutable history.
+- **Till:** Produits & Catégories → the approved "Gestion des stocks" screen; tiles show "Reste N" and "Épuisé";
+  sensitive changes ask a manager's PIN (`stock.adjust`). Waiter phones and the customer QR menu follow availability.
+- **Owner Dashboard:** "Stocks" (approved "Vos stocks" screen: list, inventory, history, product drawer); changes are
+  applied by the branch, "en attente" while it is offline; per-branch oversell policy in Établissements; notification
+  bell with stock alerts and opt-in email for out-of-stock alerts; mobile navigation drawer.
+- **E2E:** `E2E_STOCK_SCENARIO=pos|dashboard|offline node tests/e2e/stock.mjs`.
+
+See [docs/28-STOCK-NOTIFICATIONS.md](docs/28-STOCK-NOTIFICATIONS.md).

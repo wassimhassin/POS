@@ -62,10 +62,11 @@ public sealed partial class GatewayStore
         string now,
         SyncOperator? actor = null,
         SyncCashSession? cashSession = null,
-        SyncFloor? floor = null)
+        SyncFloor? floor = null,
+        SyncStock? stock = null)
     {
         var sequence = Convert.ToInt64(Scalar(connection, tx, "SELECT COALESCE(MAX(sequence), 0) + 1 FROM sync_outbox;"), CultureInfo.InvariantCulture);
-        var e = new SyncEvent(sequence, eventId, type, SyncProtocol.SchemaVersion, now, terminalId, order, printStations, catalog, actor, cashSession, floor);
+        var e = new SyncEvent(sequence, eventId, type, SyncProtocol.SchemaVersion, now, terminalId, order, printStations, catalog, actor, cashSession, floor, stock);
         using var insert = Command(connection, tx, """
             INSERT INTO sync_outbox (sequence, event_id, type, operation_position, payload, created_at)
             VALUES ($seq, $id, $type, $position, $payload, $now);

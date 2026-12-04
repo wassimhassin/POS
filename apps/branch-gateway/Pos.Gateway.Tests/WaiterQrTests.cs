@@ -128,6 +128,13 @@ public sealed partial class WaiterTests
         Assert.Equal(2, _gateway.Count("SELECT COUNT(*) FROM qr_requests WHERE status = 'pending'"));
         Assert.Equal(0, _gateway.Count("SELECT COUNT(*) FROM shared_orders WHERE table_id = 't3'"));
 
+        // Phase 2.4G: a branch price different from the one the customer confirmed is never applied silently.
+        var priced = QrRequest("t3", (Espresso, "Café express", 2_500, 1, null));
+        _gateway.Execute("UPDATE products SET price_minor = 2700 WHERE id = 'p-espresso';");
+        Assert.Equal("price_changed", await FailsAsync(() => _till.Client.AcceptQrAsync(priced)));
+        Assert.Equal(1, _gateway.Count("SELECT COUNT(*) FROM qr_requests WHERE id = $id AND status = 'pending'", ("$id", priced)));
+        _gateway.Execute("UPDATE products SET price_minor = 2500 WHERE id = 'p-espresso';");
+
         // What the customer asked is immutable on the gateway too.
         Assert.ThrowsAny<Exception>(() => _gateway.Execute("UPDATE qr_requests SET total_minor = 0 WHERE id = $id;", ("$id", soldOut)));
     }

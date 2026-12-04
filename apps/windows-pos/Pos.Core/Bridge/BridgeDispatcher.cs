@@ -52,6 +52,7 @@ public sealed partial class BridgeDispatcher
         "order.save", "order.transfer", "order.merge", "order.bill", "order.discard", "floor.save", "till.state.save",
         "prep.order", "prep.status", "printers.save", "printers.delete", "printers.test", "print.alert", "print.bill",
         "qr.accept", "qr.reject",
+        "stock.move", "stock.settings", "stock.inventory.start", "stock.inventory.count", "stock.inventory.validate", "stock.inventory.discard",
     };
 
     private readonly SetupService? _setup;
@@ -378,6 +379,43 @@ public sealed partial class BridgeDispatcher
                 var r = Read<QrRejectPayload>(p);
                 return await Gateway().RejectQrAsync(r.RequestId, r.Reason).ConfigureAwait(false);
             },
+            // --- Phase 2.4G: stock (the gateway checks permissions; sensitive changes carry a manager's approval token). ---
+            ["stock.get"] = async p =>
+            {
+                Read<EmptyPayload>(p);
+                return await Gateway().StockAsync().ConfigureAwait(false);
+            },
+            ["stock.move"] = async p =>
+            {
+                var r = Read<StockMovePayload>(p);
+                return await Gateway().StockMoveAsync(new StockMoveRequest(r.OperationId, r.ProductId, r.Kind, r.Quantity, r.Reason, r.Note, r.ApprovalToken)).ConfigureAwait(false);
+            },
+            ["stock.settings"] = async p =>
+            {
+                var r = Read<StockSettingsPayload>(p);
+                return await Gateway().StockSettingsAsync(new StockSettingsRequest(r.OperationId, r.ProductId, r.Tracked, r.Threshold, r.Unit, r.ApprovalToken))
+                    .ConfigureAwait(false);
+            },
+            ["stock.inventory.start"] = async p =>
+            {
+                var r = Read<StockInventoryStartPayload>(p);
+                return await Gateway().StockInventoryStartAsync(new StockInventoryStartRequest(r.OperationId, r.Scope)).ConfigureAwait(false);
+            },
+            ["stock.inventory.count"] = async p =>
+            {
+                var r = Read<StockInventoryCountPayload>(p);
+                return await Gateway().StockInventoryCountAsync(new StockInventoryCountRequest(r.InventoryId, r.ProductId, r.Counted)).ConfigureAwait(false);
+            },
+            ["stock.inventory.validate"] = async p =>
+            {
+                var r = Read<StockInventoryClosePayload>(p);
+                return await Gateway().StockInventoryValidateAsync(new StockInventoryCloseRequest(r.OperationId, r.InventoryId, r.ApprovalToken)).ConfigureAwait(false);
+            },
+            ["stock.inventory.discard"] = async p =>
+            {
+                var r = Read<StockInventoryClosePayload>(p);
+                return await Gateway().StockInventoryDiscardAsync(new StockInventoryCloseRequest(r.OperationId, r.InventoryId, null)).ConfigureAwait(false);
+            },
             ["printers.registry"] = async p =>
             {
                 Read<EmptyPayload>(p);
@@ -694,6 +732,16 @@ public sealed partial class BridgeDispatcher
     private sealed record PrinterIdPayload(string PrinterId);
 
     private sealed record QrRequestIdPayload(string RequestId);
+
+    private sealed record StockMovePayload(string OperationId, string ProductId, string Kind, int Quantity, string Reason, string? Note, string? ApprovalToken);
+
+    private sealed record StockSettingsPayload(string OperationId, string ProductId, bool? Tracked, int? Threshold, string? Unit, string? ApprovalToken);
+
+    private sealed record StockInventoryStartPayload(string OperationId, string Scope);
+
+    private sealed record StockInventoryCountPayload(string InventoryId, string ProductId, int? Counted);
+
+    private sealed record StockInventoryClosePayload(string OperationId, string InventoryId, string? ApprovalToken);
 
     private sealed record QrRejectPayload(string RequestId, string Reason);
 

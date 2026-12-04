@@ -69,6 +69,7 @@ public sealed class RowLevelSecurityTests(RlsFixture fixture) : IClassFixture<Rl
         "orders", "order_lines", "branch_products", "report_keys", "organization_memberships", "membership_invitations",
         "staff_members", "staff_branch_assignments", "order_payments", "order_refunds", "cash_sessions", "cash_movements", "cash_counts",
         "branch_floors", "branch_qr_settings", "qr_table_codes", "qr_sessions", "qr_submissions",
+        "branch_stock_items", "branch_stock_states", "stock_movements", "stock_commands", "notifications", "notification_reads", "notification_preferences",
     ];
 
     private const string InsufficientPrivilege = "42501";
@@ -427,8 +428,8 @@ public sealed class RowLevelSecurityTests(RlsFixture fixture) : IClassFixture<Rl
         // The functions belong to the schema owner (migrations); only the lookups are SECURITY DEFINER; PUBLIC may call none.
         // 9 tenant/lookup functions + 2 catalog (doc 19) and 2 staff (doc 20) revision trigger functions and the financial
         // immutability trigger function (doc 22), the cash session guard (doc 23) and the closed-order guard (doc 24), not SECURITY DEFINER;
-        // Phase 2.4F: 2 QR lookups (table code, guest session; SECURITY DEFINER) and the QR submission guard.
-        Assert.Equal(19, Cloud.Count("SELECT COUNT(*) FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = 'public' AND p.proname LIKE 'app\\_%' AND p.proowner = (SELECT relowner FROM pg_class WHERE oid = 'public.orders'::regclass)"));
+        // Phase 2.4F: 2 QR lookups (table code, guest session; SECURITY DEFINER) and the QR submission guard; Phase 2.4G: the stock ledger guard.
+        Assert.Equal(20, Cloud.Count("SELECT COUNT(*) FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = 'public' AND p.proname LIKE 'app\\_%' AND p.proowner = (SELECT relowner FROM pg_class WHERE oid = 'public.orders'::regclass)"));
         Assert.Equal(9, Cloud.Count("SELECT COUNT(*) FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = 'public' AND p.proname LIKE 'app\\_%' AND p.prosecdef"));
         Assert.Equal(0, Cloud.Count("SELECT COUNT(*) FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = 'public' AND p.proname LIKE 'app\\_%' AND (p.proacl IS NULL OR EXISTS (SELECT 1 FROM aclexplode(p.proacl) a WHERE a.grantee = 0))"));
         Assert.Equal(1, Cloud.Count("SELECT COUNT(*) FROM \"__EFMigrationsHistory\" WHERE \"MigrationId\" LIKE '%_CloudRowLevelSecurity'"));

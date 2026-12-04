@@ -177,6 +177,26 @@ public static class GatewayApi
             hub.Publish(orders.Discard(Session(http), Actor(http, ops), orderId, request)));
         branch.MapGet("/floor", (FloorService floor) => floor.Get()); // like the order snapshot: the terminal session suffices
 
+        // Phase 2.4G (doc 28): stock. Read by any till; changes attributed to the operator; sensitive ones need stock.adjust
+        // or a manager's single-use approval (action stock.adjust).
+        branch.MapGet("/stock", (StockService stock) => stock.Snapshot());
+        branch.MapGet("/stock/availability", (StockService stock) => stock.Availability());
+        branch.MapPost("/stock/movements", (StockMoveRequest request, HttpContext http, OperatorAuth ops, StockService stock) =>
+            StockCall(http, ops, request.ApprovalToken, (actor, may, approve) => stock.Move(Session(http), actor, may, approve, request)));
+        branch.MapPost("/stock/settings", (StockSettingsRequest request, HttpContext http, OperatorAuth ops, StockService stock) =>
+            StockCall(http, ops, request.ApprovalToken, (actor, may, approve) => stock.Settings(Session(http), actor, may, approve, request)));
+        branch.MapPost("/stock/inventory", (StockInventoryStartRequest request, HttpContext http, OperatorAuth ops, StockService stock) =>
+            stock.StartInventory(Session(http), Actor(http, ops), request));
+        branch.MapPost("/stock/inventory/counts", (StockInventoryCountRequest request, HttpContext http, OperatorAuth ops, StockService stock) =>
+        {
+            Actor(http, ops);
+            return stock.Count(request);
+        });
+        branch.MapPost("/stock/inventory/validate", (StockInventoryCloseRequest request, HttpContext http, OperatorAuth ops, StockService stock) =>
+            StockCall(http, ops, request.ApprovalToken, (actor, may, approve) => stock.ValidateInventory(Session(http), actor, may, approve, request)));
+        branch.MapPost("/stock/inventory/discard", (StockInventoryCloseRequest request, HttpContext http, OperatorAuth ops, StockService stock) =>
+            stock.DiscardInventory(Session(http), Actor(http, ops), request));
+
         // Phase 2.4F (doc 27): customer QR requests. Seen by any till; decided only by staff holding the orders permission (D3).
         branch.MapGet("/qr/requests", (QrService qr) => qr.Snapshot());
         branch.MapPost("/qr/requests/{requestId}/accept", (string requestId, HttpContext http, OperatorAuth ops, QrService qr) =>
@@ -284,6 +304,25 @@ public static class GatewayApi
     }
 
     internal static OperatorRef? Actor(HttpContext http, OperatorAuth ops) => ops.RequireOperator(http, Session(http), StaffPermissions.Orders);
+
+    /// <summary>
+    /// Phase 2.4G: a stock change by the signed-in operator; <c>may</c> = holds stock.adjust (or no branch staff is
+    /// configured); <c>approve</c> consumes a manager's approval inside the stock transaction.
+    /// </summary>
+    private static T StockCall<T>(HttpContext http, OperatorAuth ops, string? token, Func<OperatorRef?, bool, Func<OperatorRef>?, T> run)
+    {
+        var session = Session(http);
+        var actor = Actor(http, ops);
+        var may = !ops.Required || (ops.Current(http, session)?.Permissions.Contains(StaffPermissions.StockAdjust, StringComparer.Ordinal) ?? false);
+        OperatorRef? approver = null;
+        var result = run(actor, may, ops.Required && token is not null ? () => approver = ops.ConsumeApproval(token, session.TerminalId, StaffPermissions.StockAdjust, null) : null);
+        if (approver is not null)
+        {
+            ops.RecordApprovalUsed(session.TerminalId, approver, StaffPermissions.StockAdjust, null); // after commit
+        }
+
+        return result;
+    }
 
     /// <summary>Phase 2.4F (D3): a QR request is decided by an identified staff member holding the orders permission.</summary>
     internal static OperatorRef QrStaff(HttpContext http, OperatorAuth ops)
@@ -502,6 +541,13 @@ public sealed class Broadcaster(IHubContext<OrdersHub> hub, GatewayStore store)
     /// <summary>Phase 2.4D: printers or print alerts changed; tills reload them.</summary>
     public void PrintersChanged(long revision) =>
         _ = hub.Clients.Group(OrdersHub.Group(store.GetIdentity()!.BranchId)).SendAsync(GatewayProtocol.PrintersChangedMethod, new PrintersChangedEvent(revision));
+
+    /// <summary>Phase 2.4G: stock changed (quantities, settings, inventory); tills and phones reload it.</summary>
+    public void StockChanged(long revision)
+    {
+        Notify?.Invoke("stock");
+        _ = hub.Clients.Group(OrdersHub.Group(store.GetIdentity()!.BranchId)).SendAsync(GatewayProtocol.StockChangedMethod, new StockChangedEvent(revision));
+    }
 
     /// <summary>Phase 2.4F: customer QR requests arrived or were decided; tills and phones reload them.</summary>
     public void QrChanged(int pending)

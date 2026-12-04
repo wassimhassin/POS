@@ -191,7 +191,10 @@ public sealed partial class QrService(CloudDb db, SecretKeyRing keys, AuthSettin
         return await db.InTenantAsync(current.OrganizationId, async () =>
         {
             var currency = await db.Businesses.AsNoTracking().Where(b => b.Id == current.BusinessId).Select(b => b.Currency).SingleAsync(ct) ?? "";
-            var products = await MenuProducts(current.BusinessId).ToListAsync(ct);
+            // Phase 2.4G: a tracked product with nothing left at this branch is off the menu (as last reported by its gateway).
+            var tracked = await Stock.StockCloud.TrackedAsync(db, current.BranchId, ct);
+            var products = (await MenuProducts(current.BusinessId).ToListAsync(ct))
+                .Where(p => !tracked.TryGetValue(p.Id.ToString("D"), out var left) || left > 0).ToList();
             var used = products.Select(p => p.CategoryId).ToHashSet();
             var categories = await db.CatalogCategories.AsNoTracking()
                 .Where(c => c.BusinessId == current.BusinessId && c.ArchivedAt == null)
@@ -267,6 +270,19 @@ public sealed partial class QrService(CloudDb db, SecretKeyRing keys, AuthSettin
             if (missing.Count > 0)
             {
                 throw new CloudException(409, QrErrors.ProductUnavailable, "Un article de votre panier n'est plus disponible : retirez-le pour commander.");
+            }
+
+            // Phase 2.4G: never more than the branch has (the gateway re-checks with the units already on orders).
+            var tracked = await Stock.StockCloud.TrackedAsync(db, session.BranchId, ct);
+            foreach (var w in wanted)
+            {
+                if (tracked.TryGetValue(w.Id.ToString("D"), out var left) && w.Quantity > left)
+                {
+                    var name = products.Single(p => p.Id == w.Id).Name;
+                    throw new CloudException(409, QrErrors.ProductUnavailable, left == 0
+                        ? $"« {name} » est en rupture : retirez-le pour commander."
+                        : $"« {name} » : plus que {left} disponible{(left > 1 ? "s" : "")}. Réduisez la quantité pour commander.");
+                }
             }
 
             var currency = (await db.Businesses.AsNoTracking().Where(b => b.Id == session.BusinessId).Select(b => b.Currency).SingleAsync(ct) ?? "").Trim();

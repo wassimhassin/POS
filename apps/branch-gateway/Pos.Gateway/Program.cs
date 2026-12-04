@@ -529,6 +529,11 @@ static async Task<int> RunAsync(GatewayStore store, Cli options, string dataDir,
     }
 #endif
     builder.Services.AddSingleton(orders);
+    // Phase 2.4G (doc 28): stock (gateway authority), checked and deducted inside the order transactions.
+    var stock = new StockService(store, loggerFactory.CreateLogger<StockService>()) { OutboxAppended = syncWorker.Signal };
+    orders.Stock = stock;
+    syncWorker.Stock = stock;
+    builder.Services.AddSingleton(stock);
     // Phase 2.4F (doc 27): customer QR requests, relayed from the cloud (long poll + reports, outbound only).
     var qr = new QrService(store, orders, loggerFactory.CreateLogger<QrService>());
     var qrRelay = new QrRelayWorker(store, qr, int.Parse(options.One("qr-wait") ?? "20", CultureInfo.InvariantCulture), syncOptions.RequestTimeout,
@@ -621,6 +626,11 @@ static async Task<int> RunAsync(GatewayStore store, Cli options, string dataDir,
     }
 
     qr.Changed = broadcaster.QrChanged;
+    stock.Changed = revision =>
+    {
+        broadcaster.StockChanged(revision);
+        qrRelay.Signal();
+    };
     qr.OrderSaved = result => broadcaster.Publish(result);
 
     prep.Changed = PrepMoved;

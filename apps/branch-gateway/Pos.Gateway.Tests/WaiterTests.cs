@@ -304,7 +304,7 @@ public sealed partial class WaiterTests : IAsyncLifetime
         string Verifier(string pin) => Convert.ToHexString(HMACSHA256.HashData(key, Encoding.UTF8.GetBytes($"pos-staff-pin-v1\n{BusinessId}\n{pin}")));
         var members = new (string Id, string Name, string Role, string[] Permissions, string Pin)[]
         {
-            ("11111111-1111-4111-8111-111111111111", "Nadia", "manager", ["orders", "orders.cancel", "payments", "refunds", "discount", "reports", "terminals"], ManagerPin),
+            ("11111111-1111-4111-8111-111111111111", "Nadia", "manager", ["orders", "orders.cancel", "payments", "refunds", "discount", "reports", "terminals", "stock.adjust"], ManagerPin),
             ("22222222-2222-4222-8222-222222222222", "Amine", "serveur", ["orders"], WaiterPin),
             ("33333333-3333-4333-8333-333333333333", "Salma", "caissier", ["payments"], CashierPin),
         };

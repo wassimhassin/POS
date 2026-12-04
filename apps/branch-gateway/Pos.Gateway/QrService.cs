@@ -23,6 +23,12 @@ public sealed partial class QrService(GatewayStore store, OrderService orders, I
     /// </summary>
     public const string TerminalId = "0a51c0de-0000-4000-8000-000000000001";
     public const string TerminalName = "Commande QR client";
+
+    /// <summary>Phase 2.4G: refusals made by the gateway itself in automatic mode (a price that changed).</summary>
+    public static readonly OperatorRef AutoActor = new("qr", TerminalName);
+
+    /// <summary>The reason shown to the customer when the price changed between their order and its acceptance.</summary>
+    public const string PriceChangedReason = "Prix modifié depuis votre commande · commandez à nouveau au prix affiché";
     private static readonly TimeSpan VisibleFor = TimeSpan.FromHours(12);
 
     /// <summary>Requests arrived or were decided (tills and waiter phones reload them).</summary>
@@ -260,13 +266,14 @@ public sealed partial class QrService(GatewayStore store, OrderService orders, I
             RequirePending(pending);
             using var mark = GatewayStore.Command(connection, tx, """
                 UPDATE qr_requests SET status = 'rejected', version = version + 1, reason = $reason, decided_at = $now,
-                    decided_by_id = $by, decided_by_name = $name, decided_via = 'staff'
+                    decided_by_id = $by, decided_by_name = $name, decided_via = $via
                 WHERE id = $id AND status = 'pending';
                 """);
             mark.Parameters.AddWithValue("$reason", why);
             mark.Parameters.AddWithValue("$now", store.Now());
             mark.Parameters.AddWithValue("$by", actor.Id);
             mark.Parameters.AddWithValue("$name", actor.Name);
+            mark.Parameters.AddWithValue("$via", actor.Id == AutoActor.Id ? "auto" : "staff");
             mark.Parameters.AddWithValue("$id", id);
             mark.ExecuteNonQuery();
             tx.Commit();
@@ -489,13 +496,20 @@ public sealed partial class QrService(GatewayStore store, OrderService orders, I
     {
         foreach (var line in request.Lines)
         {
-            using var product = GatewayStore.Command(connection, null, "SELECT is_active, unavailable, qr_enabled FROM products WHERE id = $id;");
+            using var product = GatewayStore.Command(connection, null, "SELECT is_active, unavailable, qr_enabled, price_minor FROM products WHERE id = $id;");
             product.Parameters.AddWithValue("$id", line.ProductId);
             using var r = product.ExecuteReader();
             if (!r.Read() || r.GetInt64(0) != 1 || r.GetInt64(1) != 0 || r.GetInt64(2) != 1)
             {
                 throw new GatewayException(409, "product_unavailable",
                     $"« {line.Name} » n'est plus disponible à la commande QR : refusez la demande (Produit indisponible).");
+            }
+
+            // Phase 2.4G: the customer confirmed this price; a different branch price is never applied silently.
+            if (r.GetInt64(3) != line.UnitPriceMinor)
+            {
+                throw new GatewayException(409, "price_changed",
+                    $"« {line.Name} » : le prix a changé depuis la commande du client. Refusez la demande (Prix modifié) : il commandera au nouveau prix.");
             }
         }
     }

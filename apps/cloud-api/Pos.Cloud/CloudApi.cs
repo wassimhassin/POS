@@ -120,6 +120,7 @@ public static class CloudApi
         // Phase 2.4F (doc 27): customer QR ordering (anonymous guest sessions) and the gateway's QR relay.
         Qr.QrApi.MapPublic(v1);
         Qr.QrApi.MapGateway(v1);
+        Stock.StockApi.MapGateway(v1); // Phase 2.4G
 
         // Cloud users (sessions); separate from the gateway and report-key schemes.
         AuthApi.Map(v1);

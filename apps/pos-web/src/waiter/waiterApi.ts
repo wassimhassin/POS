@@ -1,4 +1,4 @@
-import type { FloorLayout, OperatorInfo, OrderPrepState, Product, QrDecisionResult, QrRequestInfo, QrRequestsSnapshot, SharedOrder } from '../bridge/contracts';
+import type { FloorLayout, OperatorInfo, OrderPrepState, Product, QrDecisionResult, QrRequestInfo, QrRequestsSnapshot, SharedOrder, StockAvailability } from '../bridge/contracts';
 
 /**
  * Phase 2.4E (doc 26): the waiter app's calls to its branch gateway (same origin, over the LAN). The phone is identified
@@ -124,6 +124,8 @@ export const waiterApi = {
   served: (orderId: string) => request<OrderPrepState>('POST', `orders/${encodeURIComponent(orderId)}/served`, { operationId: operationId() }),
   // Phase 2.4F: customer QR requests (decided by the signed-in waiter; the gateway checks the permission).
   qr: () => request<QrRequestsSnapshot>('GET', 'qr/requests'),
+  // Phase 2.4G: stock of tracked products (reloaded on the "stock" and "orders" events).
+  stock: () => request<StockAvailability>('GET', 'stock'),
   qrAccept: (id: string) => request<QrDecisionResult>('POST', `qr/requests/${encodeURIComponent(id)}/accept`),
   qrReject: (id: string, reason: string) => request<QrRequestInfo>('POST', `qr/requests/${encodeURIComponent(id)}/reject`, { reason }),
 };
@@ -131,7 +133,7 @@ export const waiterApi = {
 /** Server-sent events ("orders", "prep", "catalog", "staff", "qr"); the browser reconnects by itself. */
 export function subscribe(onEvent: (name: string) => void, onState: (live: boolean) => void): () => void {
   const es = new EventSource('/waiter/api/events', { withCredentials: true });
-  for (const name of ['hello', 'orders', 'prep', 'catalog', 'staff', 'qr']) {
+  for (const name of ['hello', 'orders', 'prep', 'catalog', 'staff', 'qr', 'stock']) {
     es.addEventListener(name, () => {
       onState(true);
       onEvent(name);

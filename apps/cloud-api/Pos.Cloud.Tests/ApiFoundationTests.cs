@@ -154,7 +154,7 @@ public sealed class ApiFoundationTests : IAsyncLifetime
             var operations = document["paths"]!.AsObject()
                 .SelectMany(p => p.Value!.AsObject().Select(o => (Path: p.Key, Method: o.Key, Operation: o.Value!)))
                 .ToList();
-            Assert.Equal(88, operations.Count); // Phase 2.4B: + branch cash sessions report; Phase 2.4F: + 4 customer QR, 2 gateway QR, 5 owner QR
+            Assert.Equal(97, operations.Count); // Phase 2.4B: + branch cash sessions report; Phase 2.4F: + 4 customer QR, 2 gateway QR, 5 owner QR; Phase 2.4G: + 8 stock/notifications, 1 gateway stock
             Assert.All(operations, o => Assert.StartsWith("/v1/", o.Path, StringComparison.Ordinal));
             Assert.All(operations, o => Assert.NotNull(o.Operation["responses"]!["401"]));
             foreach (var (opPath, method, operation) in operations)

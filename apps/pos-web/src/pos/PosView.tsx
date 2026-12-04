@@ -23,7 +23,9 @@ export const PosViewCss = `.posx-a0:active { transform:scale(.97) !important; }
 .posx-a16:active { background:var(--dangerSoft) !important; }
 .posx-f17:focus { outline:none !important; }
 .posx-a18:active { background:var(--canvas) !important; }
-.posx-h19:hover { box-shadow:var(--shRaised) !important; }`;
+.posx-f19:focus { outline:none !important; box-shadow:inset 0 0 0 2px var(--accent) !important; }
+.posx-a20:active { transform:scale(.93) !important; background:var(--sunken) !important; }
+.posx-h21:hover { box-shadow:var(--shRaised) !important; }`;
 
 export function PosView({ vm }: { vm: PosVM }) {
   return (
@@ -2212,6 +2214,1035 @@ export function PosView({ vm }: { vm: PosVM }) {
           </div>
         </div>
       </section>
+      <section ref={vm.skRef} data-screen-label="Gestion des stocks" aria-label="Gestion des stocks" style={css(`position:absolute;inset:0;z-index:3;background:var(--canvas);display:flex;flex-direction:column;opacity:${vm.skOp};transform:translateX(${vm.skX});visibility:${vm.skVis};pointer-events:${vm.skPE};transition:${vm.skTrans};`)}>
+        <header style={css(`height:70px;flex:none;display:flex;align-items:center;gap:14px;padding:0 28px 0 26px;`)}>
+          <button onClick={vm.toggleMenu} aria-label={vm.menuAria} aria-expanded={vm.menuOpen} style={css(`display:flex;align-items:center;gap:11px;flex:none;height:52px;margin-left:-8px;padding:0 12px 0 8px;border-radius:18px;background:${vm.logoBg};text-align:left;transition:background-color 200ms ease, transform 140ms ease;`)} className="posx-a0">
+            <span style={css(`width:38px;height:38px;border-radius:12px;background:var(--ink);color:var(--canvas);display:grid;place-items:center;font-family:'Newsreader',serif;font-style:italic;font-size:25px;line-height:1;padding-bottom:4px;`)}>
+              {vm.bizMark}
+            </span>
+            <span style={css(`display:flex;flex-direction:column;line-height:1.15;`)}>
+              <span style={css(`font-size:15px;font-weight:600;letter-spacing:-0.01em;`)}>
+                {vm.bizName}
+              </span>
+              <span style={css(`font-size:12px;color:var(--ink2);`)}>
+                {vm.termLabel}
+              </span>
+            </span>
+            <svg width="15" height="15" viewBox="0 0 24 24" style={css(`flex:none;margin-left:5px;fill:var(--ink2);`)}>
+              <rect x="3" y="3" width="7.5" height="7.5" rx="2.2" />
+              <rect x="13.5" y="3" width="7.5" height="7.5" rx="2.2" />
+              <rect x="3" y="13.5" width="7.5" height="7.5" rx="2.2" />
+              <rect x="13.5" y="13.5" width="7.5" height="7.5" rx="2.2" />
+            </svg>
+          </button>
+          <div style={css(`flex:1;`)} />
+          <button data-nwind="1" data-testid="gateway-status" data-state={vm.nwState} onClick={vm.nwTap} aria-label={vm.nwAria} aria-expanded={vm.nwPopOpen} style={css(`height:46px;padding:0 ${vm.nwPadR} 0 14px;border-radius:23px;background:${vm.nwBg};color:${vm.nwColor};display:flex;align-items:center;gap:9px;flex:none;max-width:290px;min-width:0;transition:background-color 320ms ease, color 320ms ease, padding 320ms ease;`)} className="posx-a1">
+            <span style={css(`position:relative;width:18px;height:18px;flex:none;display:grid;place-items:center;`)}>
+              <svg width="18" height="18" viewBox="0 0 24 24" style={css(`fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;animation:${vm.nwSpin};`)}>
+                <path d={vm.nwIcon} />
+              </svg>
+              <span style={css(`position:absolute;right:-3px;bottom:-2px;width:8px;height:8px;border-radius:50%;background:${vm.nwDot};box-shadow:0 0 0 2px ${vm.nwBg};transition:background-color 320ms ease;`)} />
+            </span>
+            {vm.nwHasLabel && (
+              <>
+                <span style={css(`font-size:13px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;`)}>
+                  {vm.nwLabel}
+                </span>
+              </>
+            )}
+          </button>
+          <div style={css(`display:flex;flex-direction:column;align-items:flex-end;line-height:1.2;margin-right:6px;`)}>
+            <span style={css(`font-size:16px;font-weight:600;font-variant-numeric:tabular-nums;letter-spacing:-0.01em;`)}>
+              {vm.clock}
+            </span>
+            <span style={css(`font-size:12px;color:var(--ink2);`)}>
+              {vm.dateLabel}
+            </span>
+          </div>
+          <button onClick={vm.toggleTheme} aria-label={vm.themeLabel} style={css(`width:46px;height:46px;border-radius:23px;background:var(--sunken);display:grid;place-items:center;flex:none;transition:transform 160ms ease;`)} className="posx-a2">
+            {vm.isLight && (
+              <>
+                <span style={css(`width:18px;height:18px;border-radius:50%;box-shadow:inset 5px -3px 0 0 var(--ink);transform:rotate(-15deg);`)} />
+              </>
+            )}
+            {vm.isDark && (
+              <>
+                <span style={css(`width:10px;height:10px;border-radius:50%;background:var(--ink);box-shadow:0 0 0 3px var(--sunken), 0 0 0 5px var(--ink);`)} />
+              </>
+            )}
+          </button>
+          <button onClick={vm.openSwitch} aria-label={vm.chipAria} style={css(`display:flex;align-items:center;gap:10px;padding:4px 14px 4px 4px;border-radius:24px;background:var(--sunken);flex:none;text-align:left;transition:transform 140ms ease;`)} className="posx-a3">
+            <span style={css(`width:38px;height:38px;border-radius:50%;background:var(--ink);color:var(--canvas);display:grid;place-items:center;font-size:13px;font-weight:600;letter-spacing:.02em;`)}>
+              {vm.sesInitials}
+            </span>
+            <span style={css(`display:flex;flex-direction:column;line-height:1.15;`)}>
+              <span style={css(`font-size:13.5px;font-weight:600;`)}>
+                {vm.sesFirst}
+              </span>
+              <span style={css(`font-size:11.5px;color:var(--ink2);`)}>
+                {vm.sesRole}
+              </span>
+            </span>
+          </button>
+        </header>
+        <div data-sktitle="1" style={css(`flex:none;display:flex;align-items:center;gap:14px;padding:2px 24px 12px 24px;min-width:0;`)}>
+          <button onClick={vm.skBack} aria-label="Retour à Produits & Catégories" style={css(`height:48px;padding:0 14px 0 10px;border-radius:16px;background:var(--sunken);display:flex;align-items:center;gap:6px;font-size:13.5px;font-weight:600;color:var(--ink2);flex:none;white-space:nowrap;`)} className="posx-a1">
+            <svg width="16" height="16" viewBox="0 0 24 24" style={css(`fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round;`)}>
+              <path d="M15 6l-6 6 6 6" />
+            </svg>
+            {"Produits"}
+          </button>
+          <div style={css(`display:flex;align-items:baseline;gap:14px;flex:1;min-width:0;`)}>
+            <h1 style={css(`margin:0;font-family:'Newsreader',serif;font-weight:400;font-size:42px;line-height:1;letter-spacing:-0.025em;white-space:nowrap;`)}>
+              {"Stocks"}
+            </h1>
+            <span style={css(`font-family:'Newsreader',serif;font-style:italic;font-size:19px;color:var(--ink2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;`)}>
+              {vm.skSum}
+            </span>
+          </div>
+          <span style={css(`display:flex;align-items:center;gap:7px;height:32px;padding:0 12px;border-radius:11px;background:var(--sunken);font-size:12.5px;font-weight:600;color:var(--ink2);white-space:nowrap;flex:none;`)}>
+            <svg width="14" height="14" viewBox="0 0 24 24" style={css(`fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;`)}>
+              <path d="M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0 1 13 0c0 5.4-6.5 11-6.5 11z" />
+              <path d="M12 7.5a2.5 2.5 0 1 1 0 5a2.5 2.5 0 1 1 0-5z" />
+            </svg>
+            {vm.skBranchTxt}
+          </span>
+          {vm.skShowQ && (
+            <>
+              <label style={css(`position:relative;display:flex;align-items:center;width:300px;height:52px;border-radius:18px;background:var(--sunken);flex:none;box-shadow:${vm.skQRing};transition:box-shadow 200ms ease;`)}>
+                <svg width="18" height="18" viewBox="0 0 24 24" style={css(`position:absolute;left:16px;fill:none;stroke:var(--ink2);stroke-width:2;stroke-linecap:round;`)}>
+                  <path d="M10.5 4a6.5 6.5 0 1 1 0 13a6.5 6.5 0 1 1 0-13zM15.5 15.5L20 20" />
+                </svg>
+                <input data-skq-in="1" value={vm.skQv} onChange={vm.skOnQ} placeholder={vm.skQPh} aria-label="Rechercher" style={css(`width:100%;height:52px;padding:0 48px 0 46px;font-size:15px;font-weight:500;background:transparent;`)} className="posx-f17" />
+                {vm.skHasQ && (
+                  <>
+                    <button onClick={vm.skClearQ} aria-label="Effacer la recherche" style={css(`position:absolute;right:6px;width:40px;height:40px;border-radius:13px;display:grid;place-items:center;color:var(--ink2);`)} className="posx-a18">
+                      <svg width="15" height="15" viewBox="0 0 24 24" style={css(`fill:none;stroke:currentColor;stroke-width:2.4;stroke-linecap:round;`)}>
+                        <path d="M6 6l12 12M18 6L6 18" />
+                      </svg>
+                    </button>
+                  </>
+                )}
+              </label>
+            </>
+          )}
+        </div>
+        <div style={css(`position:relative;z-index:6;flex:none;display:flex;align-items:center;gap:8px;padding:0 24px 14px 24px;min-width:0;`)}>
+          <div data-sktabs="1" role="tablist" style={css(`position:relative;display:grid;grid-template-columns:repeat(3, minmax(0, 1fr));width:470px;height:52px;padding:4px;border-radius:18px;background:var(--sunken);flex:none;`)}>
+            <span aria-hidden="true" style={css(`position:absolute;top:4px;bottom:4px;left:calc(4px + ${vm.skTabI} * (100% - 8px) / 3);width:calc((100% - 8px) / 3);border-radius:14px;background:var(--raised);box-shadow:var(--shTile);transition:left 380ms cubic-bezier(.3,.9,.25,1);`)} />
+            {vm.skTabs.map((t, i31) => (
+              <Fragment key={i31}>
+                <button role="tab" aria-selected={t.on} onClick={t.tap} style={css(`position:relative;border-radius:14px;display:flex;align-items:center;justify-content:center;gap:7px;font-size:14.5px;font-weight:600;color:${t.color};white-space:nowrap;transition:color 200ms ease;`)}>
+                  {t.name}
+                  {t.dot && (
+                    <>
+                      <span aria-label="brouillon en cours" style={css(`width:7px;height:7px;border-radius:50%;background:var(--accent);`)} />
+                    </>
+                  )}
+                </button>
+              </Fragment>
+            ))}
+          </div>
+          <span style={css(`flex:1;`)} />
+          {vm.skIsO && (
+            <>
+              <div style={css(`display:flex;align-items:center;gap:8px;flex:0 1 auto;min-width:0;flex-wrap:wrap;justify-content:flex-end;`)}>
+                {vm.skChipF.map((c, i32) => (
+                  <Fragment key={i32}>
+                    <button onClick={c.tap} aria-pressed={c.on} style={css(`height:52px;padding:0 8px 0 15px;border-radius:17px;background:${c.bg};color:${c.color};box-shadow:${c.ring};display:flex;align-items:center;gap:8px;font-size:14px;font-weight:600;white-space:nowrap;transition:background-color 180ms ease, box-shadow 180ms ease;`)} className="posx-a3">
+                      {c.label}
+                      <span style={css(`min-width:28px;height:30px;padding:0 8px;border-radius:10px;background:${c.nBg};color:${c.nColor};display:grid;place-items:center;font-size:12.5px;font-variant-numeric:tabular-nums;transition:background-color 200ms ease;`)}>
+                        {c.n}
+                      </span>
+                    </button>
+                  </Fragment>
+                ))}
+                <div style={css(`position:relative;flex:none;`)}>
+                  <button onClick={vm.skCatChip.tap} aria-expanded={vm.skCatChip.open} style={css(`height:52px;padding:0 14px 0 16px;border-radius:17px;background:${vm.skCatChip.bg};color:${vm.skCatChip.color};box-shadow:${vm.skCatChip.ring};display:flex;align-items:center;gap:8px;font-size:14px;font-weight:600;white-space:nowrap;`)} className="posx-a3">
+                    {vm.skCatChip.label}
+                    <svg width="14" height="14" viewBox="0 0 24 24" style={css(`flex:none;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round;transform:rotate(${vm.skCatChip.rot});transition:transform 260ms ease;`)}>
+                      <path d="M6 9l6 6 6-6" />
+                    </svg>
+                  </button>
+                  {vm.skCatChip.open && (
+                    <>
+                      <div data-skpop="1" style={css(`position:absolute;top:60px;right:0;min-width:240px;padding:6px;border-radius:20px;background:var(--raised);box-shadow:var(--shSheet);display:flex;flex-direction:column;gap:2px;`)}>
+                        {vm.skCatChip.opts.map((o, i33) => (
+                          <Fragment key={i33}>
+                            <button onClick={o.tap} style={css(`height:50px;padding:0 12px 0 14px;border-radius:14px;display:flex;align-items:center;gap:10px;font-size:14.5px;font-weight:${o.fw};background:${o.bg};text-align:left;white-space:nowrap;`)} className="posx-a7">
+                              <span style={css(`flex:1;`)}>
+                                {o.label}
+                              </span>
+                              <svg width="16" height="16" viewBox="0 0 24 24" style={css(`flex:none;fill:none;stroke:var(--accent);stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round;opacity:${o.ck};`)}>
+                                <path d="M5 12.5l4.5 4.5L19 7.5" />
+                              </svg>
+                            </button>
+                          </Fragment>
+                        ))}
+                      </div>
+                    </>
+                  )}
+                </div>
+              </div>
+            </>
+          )}
+          {vm.skIsI && (
+            <>
+              {vm.skinv.has && (
+                <>
+                  <div style={css(`display:flex;align-items:center;gap:8px;`)}>
+                    {vm.skinv.filters.map((c, i34) => (
+                      <Fragment key={i34}>
+                        <button onClick={c.tap} style={css(`height:52px;padding:0 8px 0 15px;border-radius:17px;background:${c.bg};color:${c.color};box-shadow:${c.ring};display:flex;align-items:center;gap:8px;font-size:14px;font-weight:600;white-space:nowrap;`)} className="posx-a3">
+                          {c.label}
+                          <span style={css(`min-width:28px;height:30px;padding:0 8px;border-radius:10px;background:${c.nBg};display:grid;place-items:center;font-size:12.5px;color:var(--ink2);font-variant-numeric:tabular-nums;`)}>
+                            {c.n}
+                          </span>
+                        </button>
+                      </Fragment>
+                    ))}
+                  </div>
+                </>
+              )}
+            </>
+          )}
+          {vm.skIsH && (
+            <>
+              <div style={css(`display:flex;align-items:center;gap:8px;`)}>
+                {vm.skHChips.map((c, i35) => (
+                  <Fragment key={i35}>
+                    <div style={css(`position:relative;flex:none;`)}>
+                      <button onClick={c.tap} aria-expanded={c.open} style={css(`height:52px;padding:0 14px 0 16px;border-radius:17px;background:${c.bg};color:${c.color};box-shadow:${c.ring};display:flex;align-items:center;gap:8px;font-size:14px;font-weight:600;white-space:nowrap;`)} className="posx-a3">
+                        {c.label}
+                        <svg width="14" height="14" viewBox="0 0 24 24" style={css(`flex:none;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round;transform:rotate(${c.rot});transition:transform 260ms ease;`)}>
+                          <path d="M6 9l6 6 6-6" />
+                        </svg>
+                      </button>
+                      {c.open && (
+                        <>
+                          <div data-skpop="1" style={css(`position:absolute;top:60px;right:0;min-width:230px;padding:6px;border-radius:20px;background:var(--raised);box-shadow:var(--shSheet);display:flex;flex-direction:column;gap:2px;`)}>
+                            {c.opts.map((o, i36) => (
+                              <Fragment key={i36}>
+                                <button onClick={o.tap} style={css(`height:50px;padding:0 12px 0 14px;border-radius:14px;display:flex;align-items:center;gap:10px;font-size:14.5px;font-weight:${o.fw};background:${o.bg};text-align:left;white-space:nowrap;`)} className="posx-a7">
+                                  <span style={css(`flex:1;`)}>
+                                    {o.label}
+                                  </span>
+                                  <svg width="16" height="16" viewBox="0 0 24 24" style={css(`flex:none;fill:none;stroke:var(--accent);stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round;opacity:${o.ck};`)}>
+                                    <path d="M5 12.5l4.5 4.5L19 7.5" />
+                                  </svg>
+                                </button>
+                              </Fragment>
+                            ))}
+                          </div>
+                        </>
+                      )}
+                    </div>
+                  </Fragment>
+                ))}
+              </div>
+            </>
+          )}
+        </div>
+        {vm.skPopOpen && (
+          <>
+            <div onClick={vm.skPopClose} style={css(`position:absolute;inset:0;z-index:5;`)} />
+          </>
+        )}
+        <div style={css(`flex:1;min-height:0;display:flex;flex-direction:column;padding:0 24px;`)}>
+          {vm.skIsO && (
+            <>
+              <div style={css(`flex:none;display:grid;grid-template-columns:minmax(0, 1fr) 190px 110px 170px 16px;gap:14px;padding:0 16px 8px 16px;font-size:10.5px;font-weight:600;letter-spacing:.16em;text-transform:uppercase;color:var(--ink2);`)}>
+                <span>
+                  {"Produit"}
+                </span>
+                <span style={css(`text-align:right;`)}>
+                  {"Disponible"}
+                </span>
+                <span style={css(`text-align:right;`)}>
+                  {"Seuil"}
+                </span>
+                <span>
+                  {"Statut"}
+                </span>
+                <span />
+              </div>
+            </>
+          )}
+          {vm.skIsH && (
+            <>
+              <div style={css(`flex:none;display:grid;grid-template-columns:132px minmax(0, 1fr) 120px minmax(0, 1.1fr) 200px;gap:14px;padding:0 16px 8px 16px;font-size:10.5px;font-weight:600;letter-spacing:.16em;text-transform:uppercase;color:var(--ink2);`)}>
+                <span>
+                  {"Date"}
+                </span>
+                <span>
+                  {"Produit"}
+                </span>
+                <span>
+                  {"Type"}
+                </span>
+                <span>
+                  {"Motif · opérateur"}
+                </span>
+                <span style={css(`text-align:right;`)}>
+                  {"Avant → après"}
+                </span>
+              </div>
+            </>
+          )}
+          {vm.skIsI && (
+            <>
+              {vm.skinv.has && (
+                <>
+                  <div style={css(`flex:none;display:flex;align-items:center;gap:16px;padding:0 4px 12px 4px;`)}>
+                    <span style={css(`display:flex;flex-direction:column;gap:2px;min-width:0;flex:1;`)}>
+                      <span style={css(`display:flex;align-items:baseline;gap:10px;`)}>
+                        <span style={css(`font-family:'Newsreader',serif;font-size:24px;letter-spacing:-0.01em;`)}>
+                          {"Inventaire "}
+                          {vm.skinv.id}
+                        </span>
+                        <span style={css(`font-size:13px;font-weight:600;color:var(--accentInk);`)}>
+                          {vm.skinv.diffN}
+                        </span>
+                      </span>
+                      <span style={css(`font-size:12.5px;color:var(--ink2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;`)}>
+                        {vm.skinv.meta}
+                      </span>
+                    </span>
+                    <span style={css(`display:flex;flex-direction:column;align-items:flex-end;gap:6px;width:220px;flex:none;`)}>
+                      <span style={css(`font-size:13px;font-weight:600;font-variant-numeric:tabular-nums;`)}>
+                        {vm.skinv.prog}
+                      </span>
+                      <span style={css(`width:100%;height:6px;border-radius:3px;background:var(--sunken);overflow:hidden;`)}>
+                        <span style={css(`display:block;height:100%;width:${vm.skinv.progW};border-radius:3px;background:var(--accent);transition:width 420ms cubic-bezier(.3,.9,.25,1);`)} />
+                      </span>
+                    </span>
+                  </div>
+                  <div style={css(`flex:none;display:grid;grid-template-columns:minmax(0, 1fr) 110px 232px 120px;gap:14px;padding:0 16px 8px 16px;font-size:10.5px;font-weight:600;letter-spacing:.16em;text-transform:uppercase;color:var(--ink2);`)}>
+                    <span>
+                      {"Produit"}
+                    </span>
+                    <span style={css(`text-align:right;`)}>
+                      {"Théorique"}
+                    </span>
+                    <span style={css(`text-align:center;`)}>
+                      {"Compté"}
+                    </span>
+                    <span style={css(`text-align:right;`)}>
+                      {"Écart"}
+                    </span>
+                  </div>
+                </>
+              )}
+            </>
+          )}
+          <div ref={vm.skListRef} style={css(`flex:1;min-height:0;overflow-y:auto;padding:0 0 18px 0;display:flex;flex-direction:column;gap:4px;`)}>
+            {vm.skIsO && (
+              <>
+                {vm.skRows.map((r, i37) => (
+                  <Fragment key={i37}>
+                    <div role="button" tabIndex={0} data-skrow={r.pid} onClick={r.open} aria-label={r.aria} style={css(`flex:none;display:grid;grid-template-columns:minmax(0, 1fr) 190px 110px 170px 16px;gap:14px;align-items:center;min-height:66px;padding:6px 16px;border-radius:20px;background:${r.bg};cursor:pointer;user-select:none;-webkit-user-select:none;transition:background-color 240ms ease;`)} className="posx-a7">
+                      <span style={css(`display:flex;align-items:center;gap:12px;min-width:0;`)}>
+                        <span style={css(`width:10px;height:10px;border-radius:50%;flex:none;background:${r.dot};`)} />
+                        <span style={css(`display:flex;flex-direction:column;gap:2px;min-width:0;`)}>
+                          <span style={css(`font-size:15.5px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;`)}>
+                            {r.name}
+                          </span>
+                          <span style={css(`font-size:12.5px;color:var(--ink2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;`)}>
+                            {r.sub}
+                          </span>
+                        </span>
+                      </span>
+                      <span style={css(`display:flex;align-items:baseline;justify-content:flex-end;gap:6px;`)}>
+                        {r.tracked && (
+                          <>
+                            <span style={css(`font-family:'Newsreader',serif;font-size:27px;line-height:1;letter-spacing:-0.015em;color:${r.qColor};font-variant-numeric:tabular-nums lining-nums;`)}>
+                              {r.qty}
+                            </span>
+                            <span style={css(`font-size:12.5px;color:var(--ink2);width:64px;`)}>
+                              {r.unit}
+                            </span>
+                          </>
+                        )}
+                        {r.untracked && (
+                          <>
+                            <span style={css(`font-size:15px;color:var(--ink3);width:64px;`)}>
+                              {"—"}
+                            </span>
+                          </>
+                        )}
+                      </span>
+                      <span style={css(`text-align:right;font-size:14px;color:var(--ink2);font-variant-numeric:tabular-nums;`)}>
+                        {r.min}
+                      </span>
+                      <span>
+                        <span style={css(`display:inline-flex;align-items:center;gap:7px;height:28px;padding:0 11px 0 9px;border-radius:10px;background:${r.stBg};color:${r.stColor};font-size:12.5px;font-weight:600;white-space:nowrap;transition:background-color 260ms ease, color 260ms ease;`)}>
+                          <span style={css(`width:7px;height:7px;border-radius:50%;background:currentColor;`)} />
+                          {r.st}
+                        </span>
+                      </span>
+                      <svg width="16" height="16" viewBox="0 0 24 24" style={css(`justify-self:end;fill:none;stroke:var(--ink2);stroke-width:2;stroke-linecap:round;stroke-linejoin:round;`)}>
+                        <path d="M9 6l6 6-6 6" />
+                      </svg>
+                    </div>
+                  </Fragment>
+                ))}
+                {vm.skEmpty && (
+                  <>
+                    <div data-skempty="1" style={css(`flex:1;min-height:260px;display:grid;place-items:center;`)}>
+                      <div style={css(`display:flex;flex-direction:column;align-items:center;gap:8px;text-align:center;max-width:420px;`)}>
+                        <span style={css(`font-family:'Newsreader',serif;font-size:30px;`)}>
+                          {vm.skEmptyT}
+                        </span>
+                        <span style={css(`font-size:14px;line-height:1.45;color:var(--ink2);`)}>
+                          {vm.skEmptyS}
+                        </span>
+                      </div>
+                    </div>
+                  </>
+                )}
+              </>
+            )}
+            {vm.skIsH && (
+              <>
+                {vm.skhrows.map((h, i38) => (
+                  <Fragment key={i38}>
+                    <div role="button" tabIndex={0} data-skrow={h.id} onClick={h.open} style={css(`flex:none;display:grid;grid-template-columns:132px minmax(0, 1fr) 120px minmax(0, 1.1fr) 200px;gap:14px;align-items:center;min-height:62px;padding:6px 16px;border-radius:18px;cursor:pointer;box-shadow:0 1px 0 var(--line);`)} className="posx-a7">
+                      <span style={css(`font-size:13px;color:var(--ink2);font-variant-numeric:tabular-nums;white-space:nowrap;`)}>
+                        {h.when}
+                      </span>
+                      <span style={css(`font-size:15px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;`)}>
+                        {h.name}
+                      </span>
+                      <span>
+                        <span style={css(`display:inline-flex;align-items:center;height:26px;padding:0 10px;border-radius:9px;background:${h.tBg};color:${h.tColor};font-size:12px;font-weight:600;white-space:nowrap;`)}>
+                          {h.type}
+                        </span>
+                      </span>
+                      <span style={css(`display:flex;flex-direction:column;gap:1px;min-width:0;`)}>
+                        <span style={css(`font-size:13.5px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;`)}>
+                          {h.reason}
+                        </span>
+                        <span style={css(`font-size:12px;color:var(--ink2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;`)}>
+                          {h.by}
+                        </span>
+                      </span>
+                      <span style={css(`display:flex;align-items:baseline;justify-content:flex-end;gap:8px;font-variant-numeric:tabular-nums;`)}>
+                        <span style={css(`font-size:14px;color:var(--ink2);`)}>
+                          {h.prev}
+                        </span>
+                        <span style={css(`font-size:14.5px;font-weight:700;color:${h.dColor};`)}>
+                          {h.delta}
+                        </span>
+                        <span style={css(`font-size:12px;color:var(--ink3);`)}>
+                          {"→"}
+                        </span>
+                        <span style={css(`font-family:'Newsreader',serif;font-size:21px;line-height:1;`)}>
+                          {h.next}
+                        </span>
+                        <span style={css(`font-size:11.5px;color:var(--ink2);`)}>
+                          {h.unit}
+                        </span>
+                      </span>
+                    </div>
+                  </Fragment>
+                ))}
+                {vm.skHEmpty && (
+                  <>
+                    <div data-skempty="1" style={css(`flex:1;min-height:260px;display:grid;place-items:center;`)}>
+                      <div style={css(`display:flex;flex-direction:column;align-items:center;gap:8px;text-align:center;max-width:420px;`)}>
+                        <span style={css(`font-family:'Newsreader',serif;font-size:30px;`)}>
+                          {"Aucun mouvement"}
+                        </span>
+                        <span style={css(`font-size:14px;line-height:1.45;color:var(--ink2);`)}>
+                          {"Aucun mouvement ne correspond à ces filtres."}
+                        </span>
+                      </div>
+                    </div>
+                  </>
+                )}
+                <span style={css(`padding:10px 16px 0;font-size:12.5px;color:var(--ink2);`)}>
+                  {vm.skHMore}
+                </span>
+              </>
+            )}
+            {vm.skIsI && (
+              <>
+                {vm.skinv.none && (
+                  <>
+                    <div data-skrow="start" style={css(`display:grid;grid-template-columns:minmax(0, 1fr) minmax(0, 1fr);gap:32px;align-items:start;padding:8px 4px 0;`)}>
+                      <div style={css(`display:flex;flex-direction:column;gap:14px;`)}>
+                        <span style={css(`font-family:'Newsreader',serif;font-size:34px;line-height:1.1;letter-spacing:-0.02em;`)}>
+                          {"Inventaire physique"}
+                        </span>
+                        <span style={css(`font-size:14.5px;line-height:1.5;color:var(--ink2);text-wrap:pretty;max-width:460px;`)}>
+                          {"Comptez les quantités réelles en rayon. Les écarts ne sont appliqués qu’après votre vérification ; un brouillon peut être repris à tout moment."}
+                        </span>
+                        <span style={css(`font-size:13px;font-weight:600;padding-top:4px;`)}>
+                          {"Périmètre"}
+                        </span>
+                        <div style={css(`display:flex;flex-wrap:wrap;gap:8px;`)}>
+                          {vm.skinv.scopes.map((c, i39) => (
+                            <Fragment key={i39}>
+                              <button onClick={c.tap} style={css(`height:48px;padding:0 16px;border-radius:16px;background:${c.bg};color:${c.color};box-shadow:${c.ring};font-size:14px;font-weight:600;white-space:nowrap;display:flex;align-items:center;transition:background-color 180ms ease, box-shadow 180ms ease;`)} className="posx-a3">
+                                {c.label}
+                              </button>
+                            </Fragment>
+                          ))}
+                        </div>
+                        <button onClick={vm.skInvStart} style={css(`align-self:flex-start;margin-top:6px;height:60px;padding:0 26px 0 22px;border-radius:19px;background:var(--accent);color:var(--onAccent);box-shadow:0 12px 26px -14px var(--accent);display:flex;align-items:center;gap:10px;font-size:15.5px;font-weight:600;`)} className="posx-a0">
+                          <svg width="18" height="18" viewBox="0 0 24 24" style={css(`fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;`)}>
+                            <path d="M8 4.5h8M6 6.5h12v14H6z" />
+                            <path d="M9 11l2 2 4-4M9 16.5h6" />
+                          </svg>
+                          {"Démarrer l’inventaire"}
+                        </button>
+                      </div>
+                      <div style={css(`display:flex;flex-direction:column;`)}>
+                        <span style={css(`font-size:15px;font-weight:600;padding-bottom:6px;`)}>
+                          {"Inventaires précédents"}
+                        </span>
+                        {vm.skinv.hist.map((h, i40) => (
+                          <Fragment key={i40}>
+                            <div role="button" tabIndex={0} onClick={h.open} style={css(`display:flex;align-items:center;gap:14px;min-height:66px;padding:0 10px;border-radius:16px;cursor:pointer;box-shadow:0 1px 0 var(--line);`)} className="posx-a7">
+                              <span style={css(`display:flex;flex-direction:column;gap:2px;flex:1;min-width:0;`)}>
+                                <span style={css(`font-family:'Newsreader',serif;font-size:19px;font-variant-numeric:tabular-nums lining-nums;`)}>
+                                  {h.id}
+                                </span>
+                                <span style={css(`font-size:12.5px;color:var(--ink2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;`)}>
+                                  {h.when}
+                                  {" · "}
+                                  {h.who}
+                                </span>
+                              </span>
+                              <span style={css(`height:26px;padding:0 10px;border-radius:9px;background:${h.nBg};color:${h.nColor};font-size:12px;font-weight:600;display:flex;align-items:center;white-space:nowrap;`)}>
+                                {h.n}
+                              </span>
+                              <svg width="16" height="16" viewBox="0 0 24 24" style={css(`fill:none;stroke:var(--ink2);stroke-width:2;stroke-linecap:round;stroke-linejoin:round;`)}>
+                                <path d="M9 6l6 6-6 6" />
+                              </svg>
+                            </div>
+                          </Fragment>
+                        ))}
+                        {vm.skinv.noHist && (
+                          <>
+                            <span style={css(`padding:12px 0;font-size:13.5px;color:var(--ink2);`)}>
+                              {"Aucun inventaire validé pour cette branche."}
+                            </span>
+                          </>
+                        )}
+                      </div>
+                    </div>
+                  </>
+                )}
+                {vm.skinv.has && (
+                  <>
+                    {vm.skinv.rows.map((r, i41) => (
+                      <Fragment key={i41}>
+                        <div data-skrow={r.pid} style={css(`flex:none;display:grid;grid-template-columns:minmax(0, 1fr) 110px 232px 120px;gap:14px;align-items:center;min-height:68px;padding:4px 16px;border-radius:18px;box-shadow:0 1px 0 var(--line);`)}>
+                          <span style={css(`display:flex;flex-direction:column;gap:2px;min-width:0;`)}>
+                            <span style={css(`font-size:15px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;`)}>
+                              {r.name}
+                            </span>
+                            <span style={css(`font-size:12.5px;color:var(--ink2);`)}>
+                              {r.sub}
+                            </span>
+                          </span>
+                          <span style={css(`text-align:right;font-size:16px;color:var(--ink2);font-variant-numeric:tabular-nums;`)}>
+                            {r.exp}
+                          </span>
+                          <span style={css(`display:flex;align-items:center;justify-content:center;gap:6px;`)}>
+                            <button onClick={r.dec} aria-label="Moins" style={css(`width:52px;height:52px;border-radius:16px;background:var(--sunken);display:grid;place-items:center;flex:none;`)} className="posx-a2">
+                              <svg width="16" height="16" viewBox="0 0 24 24" style={css(`fill:none;stroke:currentColor;stroke-width:2.4;stroke-linecap:round;`)}>
+                                <path d="M6 12h12" />
+                              </svg>
+                            </button>
+                            <input inputMode="numeric" value={r.val} onChange={r.onIn} placeholder={r.ph} aria-label={r.aria} style={css(`width:100px;height:52px;border-radius:16px;background:var(--raised);box-shadow:${r.inRing};text-align:center;font-family:'Newsreader',serif;font-size:24px;font-variant-numeric:tabular-nums lining-nums;transition:box-shadow 180ms ease;`)} className="posx-f19" />
+                            <button onClick={r.inc} aria-label="Plus" style={css(`width:52px;height:52px;border-radius:16px;background:var(--sunken);display:grid;place-items:center;flex:none;`)} className="posx-a2">
+                              <svg width="16" height="16" viewBox="0 0 24 24" style={css(`fill:none;stroke:currentColor;stroke-width:2.4;stroke-linecap:round;`)}>
+                                <path d="M12 6v12M6 12h12" />
+                              </svg>
+                            </button>
+                          </span>
+                          <span style={css(`text-align:right;font-size:14.5px;font-weight:700;color:${r.dColor};font-variant-numeric:tabular-nums;white-space:nowrap;transition:color 200ms ease;`)}>
+                            {r.diff}
+                          </span>
+                        </div>
+                      </Fragment>
+                    ))}
+                    {vm.skinv.empty && (
+                      <>
+                        <div data-skempty="1" style={css(`min-height:200px;display:grid;place-items:center;font-size:14px;color:var(--ink2);`)}>
+                          {"Aucun produit dans ce filtre."}
+                        </div>
+                      </>
+                    )}
+                  </>
+                )}
+              </>
+            )}
+          </div>
+          {vm.skIsI && (
+            <>
+              {vm.skinv.has && (
+                <>
+                  <div style={css(`flex:none;display:flex;align-items:center;gap:10px;padding:12px 0 20px;box-shadow:0 -1px 0 var(--line);`)}>
+                    <button onClick={vm.skInvAskDiscard} style={css(`height:60px;padding:0 20px;border-radius:19px;color:var(--dangerInk);font-size:15px;font-weight:600;display:flex;align-items:center;justify-content:center;`)} className="posx-a16">
+                      {"Abandonner"}
+                    </button>
+                    <span style={css(`flex:1;`)} />
+                    <button data-sksave="1" onClick={vm.skInvSave} style={css(`height:60px;padding:0 22px;border-radius:19px;background:var(--sunken);font-size:15px;font-weight:600;display:flex;align-items:center;justify-content:center;gap:8px;`)} className="posx-a0">
+                      <svg width="17" height="17" viewBox="0 0 24 24" style={css(`fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round;`)}>
+                        <path d="M5 4.5h11l3 3v12H5z" />
+                        <path d="M8 4.5v5h7v-5M8 19.5v-5h8v5" />
+                      </svg>
+                      {"Enregistrer le brouillon"}
+                    </button>
+                    <button onClick={vm.skInvReview} style={css(`height:60px;padding:0 26px;border-radius:19px;background:var(--accent);color:var(--onAccent);box-shadow:0 12px 26px -14px var(--accent);font-size:15.5px;font-weight:600;display:flex;align-items:center;justify-content:center;gap:8px;`)} className="posx-a0">
+                      {"Vérifier les écarts"}
+                      <svg width="17" height="17" viewBox="0 0 24 24" style={css(`fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round;`)}>
+                        <path d="M9 6l6 6-6 6" />
+                      </svg>
+                    </button>
+                  </div>
+                </>
+              )}
+            </>
+          )}
+        </div>
+        <div style={css(`position:absolute;inset:0;z-index:20;pointer-events:${vm.skDrPE};visibility:${vm.skDrVis};`)}>
+          <div onClick={vm.skClose} style={css(`position:absolute;inset:0;background:var(--scrim);opacity:${vm.skDrScrimOp};transition:opacity 260ms ease;`)} />
+          <aside ref={vm.skDrRef} role="dialog" aria-label={vm.sksdr.name} style={css(`position:absolute;top:10px;right:10px;bottom:10px;width:470px;border-radius:26px;background:var(--surface);box-shadow:var(--shSheet);display:flex;flex-direction:column;overflow:hidden;`)}>
+            <div data-skd="h" style={css(`flex:none;display:flex;align-items:flex-start;gap:12px;padding:20px 14px 10px 22px;`)}>
+              <div style={css(`flex:1;min-width:0;display:flex;flex-direction:column;gap:6px;`)}>
+                <span style={css(`font-size:10.5px;font-weight:600;letter-spacing:.16em;text-transform:uppercase;color:var(--ink2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;`)}>
+                  {vm.sksdr.kicker}
+                </span>
+                <span style={css(`font-family:'Newsreader',serif;font-size:32px;line-height:1.05;letter-spacing:-0.02em;`)}>
+                  {vm.sksdr.name}
+                </span>
+              </div>
+              <button onClick={vm.skClose} aria-label="Fermer" style={css(`width:48px;height:48px;border-radius:16px;background:var(--sunken);display:grid;place-items:center;flex:none;`)} className="posx-a13">
+                <svg width="18" height="18" viewBox="0 0 24 24" style={css(`fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;`)}>
+                  <path d="M6 6l12 12M18 6L6 18" />
+                </svg>
+              </button>
+            </div>
+            <div style={css(`flex:1;min-height:0;overflow-y:auto;padding:4px 22px 22px;display:flex;flex-direction:column;gap:20px;`)}>
+              <div data-skd="1" style={css(`display:flex;align-items:flex-end;justify-content:space-between;gap:12px;`)}>
+                <span style={css(`display:flex;flex-direction:column;gap:6px;`)}>
+                  <span style={css(`display:flex;align-items:baseline;gap:8px;`)}>
+                    <span data-skqbig="1" style={css(`display:inline-block;font-family:'Newsreader',serif;font-size:64px;line-height:.9;letter-spacing:-0.035em;font-variant-numeric:tabular-nums lining-nums;`)}>
+                      {vm.sksdr.qty}
+                    </span>
+                    <span style={css(`font-size:16px;font-weight:600;color:var(--ink2);`)}>
+                      {vm.sksdr.unit}
+                    </span>
+                  </span>
+                  <span style={css(`font-size:12.5px;color:var(--ink2);`)}>
+                    {vm.sksdr.minTxt}
+                  </span>
+                </span>
+                <span style={css(`display:inline-flex;align-items:center;gap:7px;height:30px;padding:0 12px 0 10px;border-radius:10px;background:${vm.sksdr.stBg};color:${vm.sksdr.stColor};font-size:13px;font-weight:600;white-space:nowrap;transition:background-color 260ms ease, color 260ms ease;`)}>
+                  <span style={css(`width:7px;height:7px;border-radius:50%;background:currentColor;`)} />
+                  {vm.sksdr.st}
+                </span>
+              </div>
+              <div data-skd="2" style={css(`display:grid;grid-template-columns:repeat(3, minmax(0, 1fr));gap:8px;opacity:${vm.sksdr.actOp};transition:opacity 220ms ease;`)}>
+                <button onClick={vm.skActIn} style={css(`height:64px;border-radius:19px;background:var(--okSoft);color:var(--ok);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;font-size:13.5px;font-weight:600;`)} className="posx-a3">
+                  <svg width="18" height="18" viewBox="0 0 24 24" style={css(`fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;`)}>
+                    <path d="M12 5v14M5 12h14" />
+                  </svg>
+                  {"Entrée"}
+                </button>
+                <button onClick={vm.skActOut} style={css(`height:64px;border-radius:19px;background:var(--dangerSoft);color:var(--dangerInk);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;font-size:13.5px;font-weight:600;`)} className="posx-a3">
+                  <svg width="18" height="18" viewBox="0 0 24 24" style={css(`fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;`)}>
+                    <path d="M5 12h14" />
+                  </svg>
+                  {"Sortie"}
+                </button>
+                <button onClick={vm.skActAdj} style={css(`height:64px;border-radius:19px;background:var(--sunken);color:var(--ink);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;font-size:13.5px;font-weight:600;`)} className="posx-a3">
+                  <svg width="18" height="18" viewBox="0 0 24 24" style={css(`fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;`)}>
+                    <path d="M4 7h10M18 7h2M4 17h4M12 17h8" />
+                    <path d="M16 5v4M10 15v4" />
+                  </svg>
+                  {"Ajuster"}
+                </button>
+              </div>
+              <div data-skd="3" style={css(`display:flex;flex-direction:column;border-radius:20px;background:var(--canvas);padding:4px 16px;`)}>
+                <div role="switch" tabIndex={0} aria-checked={vm.sksdr.tracked} onClick={vm.skToggleTrack} style={css(`display:flex;align-items:center;gap:14px;min-height:64px;cursor:pointer;`)}>
+                  <span style={css(`flex:1;min-width:0;display:flex;flex-direction:column;gap:2px;`)}>
+                    <span style={css(`font-size:14.5px;font-weight:600;`)}>
+                      {"Suivi du stock"}
+                    </span>
+                    <span style={css(`font-size:12.5px;color:var(--ink2);`)}>
+                      {"Déduit des ventes, rupture visible en caisse"}
+                    </span>
+                  </span>
+                  <span style={css(`position:relative;width:52px;height:30px;border-radius:15px;background:${vm.sksdr.track};flex:none;transition:background-color 220ms ease;`)}>
+                    <span style={css(`position:absolute;top:3px;left:3px;width:24px;height:24px;border-radius:50%;background:#FFF9F3;box-shadow:0 1px 3px rgba(0,0,0,.2);transform:translateX(${vm.sksdr.knob});transition:transform 260ms cubic-bezier(.3,1.3,.5,1);`)} />
+                  </span>
+                </div>
+                {vm.sksdr.tracked && (
+                  <>
+                    <div style={css(`display:flex;align-items:center;gap:12px;min-height:64px;box-shadow:0 -1px 0 var(--line);`)}>
+                      <span style={css(`flex:1;min-width:0;display:flex;flex-direction:column;gap:2px;`)}>
+                        <span style={css(`font-size:14.5px;font-weight:600;`)}>
+                          {"Seuil d’alerte"}
+                        </span>
+                        <span style={css(`font-size:12.5px;color:var(--ink2);`)}>
+                          {"Stock faible à partir de"}
+                        </span>
+                      </span>
+                      <button onClick={vm.skMinDec} aria-label="Diminuer le seuil" style={css(`width:48px;height:48px;border-radius:15px;background:var(--sunken);display:grid;place-items:center;`)} className="posx-a2">
+                        <svg width="15" height="15" viewBox="0 0 24 24" style={css(`fill:none;stroke:currentColor;stroke-width:2.4;stroke-linecap:round;`)}>
+                          <path d="M6 12h12" />
+                        </svg>
+                      </button>
+                      <span style={css(`width:44px;text-align:center;font-family:'Newsreader',serif;font-size:24px;font-variant-numeric:tabular-nums lining-nums;`)}>
+                        {vm.sksdr.min}
+                      </span>
+                      <button onClick={vm.skMinInc} aria-label="Augmenter le seuil" style={css(`width:48px;height:48px;border-radius:15px;background:var(--sunken);display:grid;place-items:center;`)} className="posx-a2">
+                        <svg width="15" height="15" viewBox="0 0 24 24" style={css(`fill:none;stroke:currentColor;stroke-width:2.4;stroke-linecap:round;`)}>
+                          <path d="M12 6v12M6 12h12" />
+                        </svg>
+                      </button>
+                    </div>
+                    <div style={css(`display:flex;flex-direction:column;gap:10px;padding:14px 0;box-shadow:0 -1px 0 var(--line);`)}>
+                      <span style={css(`font-size:14.5px;font-weight:600;`)}>
+                        {"Unité"}
+                      </span>
+                      <div style={css(`display:flex;flex-wrap:wrap;gap:6px;`)}>
+                        {vm.sksdr.units.map((u, i42) => (
+                          <Fragment key={i42}>
+                            <button onClick={u.tap} aria-pressed={u.on} style={css(`height:44px;padding:0 14px;border-radius:14px;background:${u.bg};color:${u.color};box-shadow:${u.ring};font-size:13.5px;font-weight:600;display:flex;align-items:center;transition:background-color 160ms ease, box-shadow 160ms ease;`)} className="posx-a1">
+                              {u.label}
+                            </button>
+                          </Fragment>
+                        ))}
+                      </div>
+                    </div>
+                  </>
+                )}
+              </div>
+              <div data-skd="4" style={css(`display:flex;flex-direction:column;`)}>
+                <span style={css(`font-size:15px;font-weight:600;padding-bottom:4px;`)}>
+                  {"Mouvements récents"}
+                </span>
+                {vm.sksdr.movs.map((m, i43) => (
+                  <Fragment key={i43}>
+                    <div style={css(`display:flex;align-items:center;gap:12px;min-height:58px;box-shadow:${m.sep};`)}>
+                      <span style={css(`flex:1;min-width:0;display:flex;flex-direction:column;gap:2px;`)}>
+                        <span style={css(`font-size:14px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;`)}>
+                          {m.label}
+                        </span>
+                        <span style={css(`font-size:12px;color:var(--ink2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;`)}>
+                          {m.time}
+                          {" · "}
+                          {m.by}
+                        </span>
+                      </span>
+                      <span style={css(`font-size:14.5px;font-weight:700;color:${m.dColor};font-variant-numeric:tabular-nums;`)}>
+                        {m.delta}
+                      </span>
+                      <span style={css(`width:52px;text-align:right;font-size:13px;color:var(--ink2);font-variant-numeric:tabular-nums;`)}>
+                        {m.next}
+                      </span>
+                    </div>
+                  </Fragment>
+                ))}
+                {vm.sksdr.noMovs && (
+                  <>
+                    <span style={css(`padding:10px 0;font-size:13.5px;color:var(--ink2);`)}>
+                      {"Aucun mouvement enregistré."}
+                    </span>
+                  </>
+                )}
+              </div>
+              <span data-skd="5" style={css(`font-size:12.5px;line-height:1.5;color:var(--ink2);text-wrap:pretty;`)}>
+                {vm.sksdr.note}
+              </span>
+            </div>
+          </aside>
+        </div>
+        <div style={css(`position:absolute;inset:0;z-index:24;pointer-events:${vm.skMvPE};visibility:${vm.skMvVis};`)}>
+          <div onClick={vm.skCloseMv} style={css(`position:absolute;inset:0;`)} />
+          <aside ref={vm.skMvRef} role="dialog" aria-label={vm.skmv.title} style={css(`position:absolute;top:10px;right:10px;bottom:10px;width:470px;border-radius:26px;background:var(--surface);box-shadow:var(--shSheet);display:flex;flex-direction:column;overflow:hidden;`)}>
+            <div style={css(`flex:none;display:flex;align-items:flex-start;gap:12px;padding:18px 14px 10px 22px;`)}>
+              <button onClick={vm.skCloseMv} aria-label="Retour" style={css(`width:44px;height:44px;border-radius:14px;background:var(--sunken);display:grid;place-items:center;flex:none;`)} className="posx-a13">
+                <svg width="17" height="17" viewBox="0 0 24 24" style={css(`fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round;`)}>
+                  <path d="M15 6l-6 6 6 6" />
+                </svg>
+              </button>
+              <div style={css(`flex:1;min-width:0;display:flex;flex-direction:column;gap:4px;`)}>
+                <span style={css(`font-size:10.5px;font-weight:600;letter-spacing:.16em;text-transform:uppercase;color:var(--ink2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;`)}>
+                  {vm.skmv.kicker}
+                </span>
+                <span style={css(`font-family:'Newsreader',serif;font-size:28px;line-height:1.05;letter-spacing:-0.015em;`)}>
+                  {vm.skmv.title}
+                </span>
+              </div>
+            </div>
+            <div style={css(`flex:1;min-height:0;overflow-y:auto;padding:4px 22px 14px;display:flex;flex-direction:column;gap:14px;`)}>
+              <div style={css(`position:relative;display:grid;grid-template-columns:repeat(3, minmax(0, 1fr));height:50px;padding:4px;border-radius:17px;background:var(--sunken);flex:none;`)}>
+                <span aria-hidden="true" style={css(`position:absolute;top:4px;bottom:4px;left:calc(4px + ${vm.skmv.kindI} * (100% - 8px) / 3);width:calc((100% - 8px) / 3);border-radius:13px;background:var(--raised);box-shadow:var(--shTile);transition:left 360ms cubic-bezier(.3,.9,.25,1);`)} />
+                {vm.skmv.kinds.map((k, i44) => (
+                  <Fragment key={i44}>
+                    <button onClick={k.tap} aria-pressed={k.on} style={css(`position:relative;border-radius:13px;display:flex;align-items:center;justify-content:center;font-size:14px;font-weight:600;color:${k.color};transition:color 200ms ease;`)}>
+                      {k.label}
+                    </button>
+                  </Fragment>
+                ))}
+              </div>
+              <div data-skmvb="1" style={css(`display:flex;align-items:flex-end;justify-content:space-between;gap:12px;`)}>
+                <span style={css(`display:flex;flex-direction:column;gap:4px;`)}>
+                  <span style={css(`font-size:12.5px;font-weight:600;color:var(--ink2);`)}>
+                    {vm.skmv.label}
+                  </span>
+                  <span data-skqv="1" style={css(`display:flex;align-items:baseline;gap:6px;`)}>
+                    <span style={css(`font-family:'Newsreader',serif;font-size:54px;line-height:.95;letter-spacing:-0.03em;color:${vm.skmv.qColor};font-variant-numeric:tabular-nums lining-nums;transition:color 160ms ease;`)}>
+                      {vm.skmv.qty}
+                    </span>
+                    <span style={css(`width:2px;height:40px;background:var(--accent);animation:caret 1s steps(1) infinite;`)} />
+                    <span style={css(`font-size:14px;font-weight:600;color:var(--ink2);`)}>
+                      {vm.skmv.unit}
+                    </span>
+                  </span>
+                </span>
+                <span data-skres="1" style={css(`display:flex;flex-direction:column;align-items:flex-end;gap:5px;padding-bottom:4px;`)}>
+                  <span style={css(`display:flex;align-items:baseline;gap:7px;font-variant-numeric:tabular-nums;`)}>
+                    <span style={css(`font-size:14px;color:var(--ink2);`)}>
+                      {vm.skmv.cur}
+                    </span>
+                    <span style={css(`font-size:14.5px;font-weight:700;color:${vm.skmv.dColor};`)}>
+                      {vm.skmv.delta}
+                    </span>
+                    <span style={css(`font-size:12px;color:var(--ink3);`)}>
+                      {"→"}
+                    </span>
+                    <span style={css(`font-family:'Newsreader',serif;font-size:28px;line-height:1;`)}>
+                      {vm.skmv.next}
+                    </span>
+                    <span style={css(`font-size:12px;color:var(--ink2);`)}>
+                      {vm.skmv.nUnit}
+                    </span>
+                  </span>
+                  {vm.skmv.hasNSt && (
+                    <>
+                      <span style={css(`display:inline-flex;align-items:center;gap:6px;height:24px;padding:0 9px;border-radius:8px;background:${vm.skmv.nBg};color:${vm.skmv.nColor};font-size:11.5px;font-weight:600;transition:background-color 220ms ease, color 220ms ease;`)}>
+                        <span style={css(`width:6px;height:6px;border-radius:50%;background:currentColor;`)} />
+                        {vm.skmv.nSt}
+                      </span>
+                    </>
+                  )}
+                </span>
+              </div>
+              {vm.skmv.hasErr && (
+                <>
+                  <div role="alert" style={css(`padding:10px 14px;border-radius:14px;background:var(--dangerSoft);color:var(--dangerInk);font-size:13px;font-weight:500;`)}>
+                    {vm.skmv.err}
+                  </div>
+                </>
+              )}
+              <div data-skmvb="2" style={css(`display:grid;grid-template-columns:repeat(3, minmax(0, 1fr));gap:6px;`)}>
+                {vm.skmv.keys.map((k, i45) => (
+                  <Fragment key={i45}>
+                    <button onClick={k.tap} aria-label={k.aria} style={css(`height:54px;border-radius:16px;background:var(--raised);box-shadow:var(--shTile);font-size:21px;font-weight:500;color:${k.color};display:grid;place-items:center;transition:transform 90ms ease;`)} className="posx-a20">
+                      {k.label}
+                    </button>
+                  </Fragment>
+                ))}
+              </div>
+              <div data-skmvb="3" style={css(`display:flex;flex-direction:column;gap:8px;`)}>
+                <span style={css(`font-size:13.5px;font-weight:600;`)}>
+                  {"Motif "}
+                  <span style={css(`font-weight:500;color:var(--ink2);`)}>
+                    {"· obligatoire"}
+                  </span>
+                </span>
+                <div data-skrs="1" style={css(`display:flex;flex-wrap:wrap;gap:6px;`)}>
+                  {vm.skmv.reasons.map((r, i46) => (
+                    <Fragment key={i46}>
+                      <button onClick={r.tap} style={css(`height:44px;padding:0 14px 0 11px;border-radius:22px;background:${r.bg};color:${r.color};box-shadow:${r.ring};display:flex;align-items:center;gap:6px;font-size:13.5px;font-weight:500;white-space:nowrap;transition:background-color 160ms ease, box-shadow 160ms ease;`)} className="posx-a1">
+                        <span style={css(`width:${r.ckW};height:16px;overflow:hidden;display:flex;align-items:center;transition:width 220ms cubic-bezier(.3,.9,.25,1);`)}>
+                          <svg width="16" height="16" viewBox="0 0 24 24" style={css(`flex:none;fill:none;stroke:currentColor;stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round;`)}>
+                            <path d="M5 12.5l4.5 4.5L19 7.5" />
+                          </svg>
+                        </span>
+                        {r.label}
+                      </button>
+                    </Fragment>
+                  ))}
+                </div>
+                <input data-sknote="1" value={vm.skmv.note} onChange={vm.skMvNote} placeholder={vm.skmv.notePh} aria-label="Note" style={css(`width:100%;height:52px;border-radius:16px;background:var(--sunken);box-shadow:${vm.skmv.noteRing};padding:0 15px;font-size:14.5px;font-weight:500;transition:box-shadow 180ms ease;`)} className="posx-f15" />
+              </div>
+              <span style={css(`font-size:12px;color:var(--ink2);`)}>
+                {vm.skmv.meta}
+              </span>
+            </div>
+            <div style={css(`flex:none;display:flex;flex-direction:column;gap:8px;padding:10px 14px 14px;box-shadow:0 -1px 0 var(--line);`)}>
+              {vm.skmv.sens && (
+                <>
+                  <span style={css(`display:flex;align-items:center;gap:8px;padding:0 6px;font-size:12.5px;color:var(--accentInk);`)}>
+                    <svg width="14" height="14" viewBox="0 0 24 24" style={css(`flex:none;fill:none;stroke:currentColor;stroke-width:2.1;stroke-linecap:round;stroke-linejoin:round;`)}>
+                      <path d="M6 11h12v9H6zM8.5 11V8a3.5 3.5 0 0 1 7 0v3" />
+                    </svg>
+                    {vm.skmv.sensTxt}
+                  </span>
+                </>
+              )}
+              <button onClick={vm.skMvOk} style={css(`height:60px;border-radius:19px;background:${vm.skmv.okBg};color:${vm.skmv.okColor};box-shadow:${vm.skmv.okShadow};display:flex;align-items:center;justify-content:center;gap:8px;font-size:15.5px;font-weight:600;transition:background-color 200ms ease, color 200ms ease;`)} className="posx-a14">
+                {vm.skmv.ok}
+              </button>
+            </div>
+          </aside>
+        </div>
+        <div style={css(`position:absolute;inset:0;z-index:30;pointer-events:${vm.skrv.pe};visibility:${vm.skrv.vis};`)}>
+          <div onClick={vm.skRvClose} style={css(`position:absolute;inset:0;background:var(--scrim);opacity:${vm.skrv.scrim};transition:opacity 260ms ease;`)} />
+          <div ref={vm.skRvRef} role="alertdialog" aria-label={vm.skrv.title} style={css(`position:absolute;left:50%;top:50%;width:620px;margin-left:-310px;transform:translateY(-50%);max-height:640px;border-radius:28px;background:var(--surface);box-shadow:var(--shSheet);padding:26px 26px 20px;display:flex;flex-direction:column;gap:16px;`)}>
+            <span style={css(`font-family:'Newsreader',serif;font-size:30px;line-height:1.1;letter-spacing:-0.015em;`)}>
+              {vm.skrv.title}
+            </span>
+            {vm.skrv.isReview && (
+              <>
+                <span style={css(`font-size:13.5px;font-weight:600;color:var(--ink2);`)}>
+                  {vm.skrv.sum}
+                </span>
+                <div style={css(`flex:1;min-height:0;max-height:300px;overflow-y:auto;display:flex;flex-direction:column;`)}>
+                  {vm.skrv.lines.map((l, i47) => (
+                    <Fragment key={i47}>
+                      <div style={css(`display:flex;align-items:center;gap:12px;min-height:52px;box-shadow:0 1px 0 var(--line);font-variant-numeric:tabular-nums;`)}>
+                        <span style={css(`flex:1;min-width:0;font-size:14.5px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;`)}>
+                          {l.name}
+                        </span>
+                        <span style={css(`font-size:14px;color:var(--ink2);`)}>
+                          {l.exp}
+                        </span>
+                        <span style={css(`font-size:12px;color:var(--ink3);`)}>
+                          {"→"}
+                        </span>
+                        <span style={css(`font-family:'Newsreader',serif;font-size:21px;`)}>
+                          {l.cnt}
+                        </span>
+                        <span style={css(`font-size:12px;color:var(--ink2);width:64px;`)}>
+                          {l.unit}
+                        </span>
+                        <span style={css(`width:56px;text-align:right;font-size:14.5px;font-weight:700;color:${l.dColor};`)}>
+                          {l.diff}
+                        </span>
+                      </div>
+                    </Fragment>
+                  ))}
+                  {vm.skrv.noDiff && (
+                    <>
+                      <span style={css(`padding:14px 0;font-size:14px;color:var(--ok);font-weight:600;`)}>
+                        {"Aucun écart · toutes les quantités comptées sont conformes."}
+                      </span>
+                    </>
+                  )}
+                </div>
+                <div style={css(`display:flex;gap:10px;align-items:flex-start;padding:12px 14px;border-radius:16px;background:var(--accentSoft);color:var(--accentInk);font-size:13px;line-height:1.45;`)}>
+                  <svg width="16" height="16" viewBox="0 0 24 24" style={css(`flex:none;margin-top:1px;fill:none;stroke:currentColor;stroke-width:2.1;stroke-linecap:round;stroke-linejoin:round;`)}>
+                    <path d="M6 11h12v9H6zM8.5 11V8a3.5 3.5 0 0 1 7 0v3" />
+                  </svg>
+                  <span style={css(`text-wrap:pretty;`)}>
+                    {vm.skrv.warn}
+                  </span>
+                </div>
+                <div style={css(`display:flex;gap:10px;`)}>
+                  <button onClick={vm.skRvClose} style={css(`height:60px;padding:0 24px;border-radius:19px;background:var(--sunken);font-size:15px;font-weight:600;display:flex;align-items:center;justify-content:center;`)} className="posx-a0">
+                    {"Continuer le comptage"}
+                  </button>
+                  <button onClick={vm.skInvConfirm} style={css(`flex:1;height:60px;border-radius:19px;background:var(--accent);color:var(--onAccent);box-shadow:0 12px 26px -14px var(--accent);font-size:15.5px;font-weight:600;display:flex;align-items:center;justify-content:center;gap:8px;`)} className="posx-a14">
+                    {vm.skrv.ok}
+                  </button>
+                </div>
+              </>
+            )}
+            {vm.skrv.isDiscard && (
+              <>
+                <span style={css(`font-size:14px;line-height:1.5;color:var(--ink2);`)}>
+                  {vm.skrv.discardTxt}
+                </span>
+                <div style={css(`display:flex;gap:10px;`)}>
+                  <button onClick={vm.skRvClose} style={css(`height:60px;padding:0 24px;border-radius:19px;background:var(--sunken);font-size:15px;font-weight:600;display:flex;align-items:center;justify-content:center;`)} className="posx-a0">
+                    {"Retour"}
+                  </button>
+                  <button onClick={vm.skInvDiscard} style={css(`flex:1;height:60px;border-radius:19px;background:var(--danger);color:#FFF9F3;font-size:15.5px;font-weight:600;display:flex;align-items:center;justify-content:center;`)} className="posx-a14">
+                    {"Abandonner l’inventaire"}
+                  </button>
+                </div>
+              </>
+            )}
+          </div>
+        </div>
+        <div style={css(`position:absolute;inset:0;z-index:30;pointer-events:${vm.skih.pe};visibility:${vm.skih.vis};`)}>
+          <div onClick={vm.skIhClose} style={css(`position:absolute;inset:0;background:var(--scrim);opacity:${vm.skih.scrim};transition:opacity 260ms ease;`)} />
+          <div ref={vm.skIhRef} role="dialog" aria-label={vm.skih.title} style={css(`position:absolute;left:50%;top:50%;width:600px;margin-left:-300px;transform:translateY(-50%);max-height:640px;border-radius:28px;background:var(--surface);box-shadow:var(--shSheet);padding:24px 26px 20px;display:flex;flex-direction:column;gap:16px;`)}>
+            <div style={css(`display:flex;align-items:flex-start;gap:12px;`)}>
+              <span style={css(`flex:1;display:flex;flex-direction:column;gap:4px;`)}>
+                <span style={css(`font-size:10.5px;font-weight:600;letter-spacing:.16em;text-transform:uppercase;color:var(--ink2);`)}>
+                  {"Inventaire validé · lecture seule"}
+                </span>
+                <span style={css(`font-family:'Newsreader',serif;font-size:30px;line-height:1.1;letter-spacing:-0.015em;`)}>
+                  {vm.skih.title}
+                </span>
+              </span>
+              <button onClick={vm.skIhClose} aria-label="Fermer" style={css(`width:48px;height:48px;border-radius:16px;background:var(--sunken);display:grid;place-items:center;flex:none;`)} className="posx-a13">
+                <svg width="18" height="18" viewBox="0 0 24 24" style={css(`fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;`)}>
+                  <path d="M6 6l12 12M18 6L6 18" />
+                </svg>
+              </button>
+            </div>
+            <div style={css(`display:grid;grid-template-columns:repeat(2, minmax(0, 1fr));gap:12px 16px;`)}>
+              {vm.skih.facts.map((f, i48) => (
+                <Fragment key={i48}>
+                  <span style={css(`display:flex;flex-direction:column;gap:2px;min-width:0;`)}>
+                    <span style={css(`font-size:12px;color:var(--ink2);`)}>
+                      {f.k}
+                    </span>
+                    <span style={css(`font-size:14.5px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;`)}>
+                      {f.v}
+                    </span>
+                  </span>
+                </Fragment>
+              ))}
+            </div>
+            <div style={css(`flex:1;min-height:0;max-height:300px;overflow-y:auto;display:flex;flex-direction:column;`)}>
+              <span style={css(`font-size:15px;font-weight:600;padding-bottom:4px;`)}>
+                {"Écarts appliqués"}
+              </span>
+              {vm.skih.lines.map((l, i49) => (
+                <Fragment key={i49}>
+                  <div style={css(`display:flex;align-items:center;gap:12px;min-height:50px;box-shadow:0 1px 0 var(--line);font-variant-numeric:tabular-nums;`)}>
+                    <span style={css(`flex:1;min-width:0;font-size:14.5px;font-weight:600;`)}>
+                      {l.name}
+                    </span>
+                    <span style={css(`font-size:14px;color:var(--ink2);`)}>
+                      {l.exp}
+                    </span>
+                    <span style={css(`font-size:12px;color:var(--ink3);`)}>
+                      {"→"}
+                    </span>
+                    <span style={css(`font-family:'Newsreader',serif;font-size:20px;`)}>
+                      {l.cnt}
+                    </span>
+                    <span style={css(`width:56px;text-align:right;font-size:14.5px;font-weight:700;color:${l.dColor};`)}>
+                      {l.diff}
+                    </span>
+                  </div>
+                </Fragment>
+              ))}
+              {vm.skih.noLines && (
+                <>
+                  <span style={css(`padding:12px 0;font-size:14px;color:var(--ok);font-weight:600;`)}>
+                    {"Aucun écart · stock conforme."}
+                  </span>
+                </>
+              )}
+            </div>
+          </div>
+        </div>
+      </section>
       <section ref={vm.phRef} data-screen-label="Module à venir" aria-label={vm.ph.name} style={css(`position:absolute;inset:0;z-index:3;background:var(--canvas);display:flex;flex-direction:column;opacity:${vm.phOp};transform:translateX(${vm.phX});visibility:${vm.phVis};pointer-events:${vm.phPE};transition:${vm.phTrans};`)}>
         <header style={css(`height:70px;flex:none;display:flex;align-items:center;gap:14px;padding:0 28px 0 26px;`)}>
           <button onClick={vm.toggleMenu} aria-label={vm.menuAria} aria-expanded={vm.menuOpen} style={css(`display:flex;align-items:center;gap:11px;flex:none;height:52px;margin-left:-8px;padding:0 12px 0 8px;border-radius:18px;background:${vm.logoBg};text-align:left;transition:background-color 200ms ease, transform 140ms ease;`)} className="posx-a0">
@@ -2404,8 +3435,8 @@ export function PosView({ vm }: { vm: PosVM }) {
           <aside aria-label="Sections des paramètres" style={css(`width:var(--st-aside, 272px);flex:none;border-radius:26px;background:var(--sunken);display:flex;flex-direction:column;min-height:0;padding:8px;`)}>
             <nav style={css(`position:relative;display:flex;flex-direction:column;gap:2px;`)}>
               <span aria-hidden="true" style={css(`position:absolute;left:0;right:0;top:${vm.stThumbY}px;height:52px;border-radius:17px;background:var(--raised);box-shadow:var(--shTile);pointer-events:none;transition:top 380ms cubic-bezier(.3,.9,.25,1);`)} />
-              {vm.stNav.map((n, i31) => (
-                <Fragment key={i31}>
+              {vm.stNav.map((n, i50) => (
+                <Fragment key={i50}>
                   <button data-stnav={n.id} onClick={n.tap} aria-current={n.cur} style={css(`position:relative;flex:none;height:52px;border-radius:17px;display:flex;align-items:center;gap:12px;padding:0 14px 0 13px;text-align:left;color:${n.color};transition:color 200ms ease, transform 140ms ease;`)} className="posx-a14">
                     <svg width="20" height="20" viewBox="0 0 24 24" style={css(`flex:none;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;`)}>
                       <path d={n.d1} />
@@ -2424,8 +3455,8 @@ export function PosView({ vm }: { vm: PosVM }) {
               <span style={css(`font-size:10.5px;font-weight:600;letter-spacing:.16em;text-transform:uppercase;color:var(--ink2);`)}>
                 {"Portée des réglages"}
               </span>
-              {vm.stScopes.map((c, i32) => (
-                <Fragment key={i32}>
+              {vm.stScopes.map((c, i51) => (
+                <Fragment key={i51}>
                   <span style={css(`display:flex;align-items:center;gap:9px;font-size:12.5px;color:var(--ink2);min-width:0;`)}>
                     <svg width="14" height="14" viewBox="0 0 24 24" style={css(`flex:none;fill:none;stroke:var(--ink);stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round;`)}>
                       <path d={c.d} />
@@ -2500,8 +3531,8 @@ export function PosView({ vm }: { vm: PosVM }) {
                       <span />
                     </div>
                     <div data-stg="l" style={css(`display:flex;flex-direction:column;gap:4px;`)}>
-                      {vm.prRows.map((p, i33) => (
-                        <Fragment key={i33}>
+                      {vm.prRows.map((p, i52) => (
+                        <Fragment key={i52}>
                           <div role="button" tabIndex={0} data-prrow={p.id} onClick={p.open} aria-label={p.aria} style={css(`display:grid;grid-template-columns:var(--pr-cols, 48px minmax(0, 1fr) 220px 184px 124px 60px 16px);gap:12px;align-items:center;height:76px;padding:0 14px 0 12px;border-radius:20px;background:${p.bg};cursor:pointer;user-select:none;-webkit-user-select:none;transition:background-color 260ms ease;`)} className="posx-a7">
                             <span style={css(`position:relative;width:48px;height:48px;border-radius:15px;background:var(--sunken);color:${p.nameColor};display:grid;place-items:center;`)}>
                               <svg width="22" height="22" viewBox="0 0 24 24" style={css(`fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;`)}>
@@ -2520,8 +3551,8 @@ export function PosView({ vm }: { vm: PosVM }) {
                               </span>
                             </div>
                             <div style={css(`display:flex;flex-wrap:wrap;gap:5px;min-width:0;`)}>
-                              {p.dests.map((d, i34) => (
-                                <Fragment key={i34}>
+                              {p.dests.map((d, i53) => (
+                                <Fragment key={i53}>
                                   <span style={css(`height:26px;padding:0 9px;border-radius:9px;background:var(--sunken);font-size:12px;font-weight:600;display:flex;align-items:center;color:${p.destColor};`)}>
                                     {d.label}
                                   </span>
@@ -2701,8 +3732,8 @@ export function PosView({ vm }: { vm: PosVM }) {
                     <span style={css(`padding:0 2px;font-size:10.5px;font-weight:600;letter-spacing:.16em;text-transform:uppercase;color:var(--ink2);`)}>
                       {"Accès accordés"}
                     </span>
-                    {vm.grants.map((g, i35) => (
-                      <Fragment key={i35}>
+                    {vm.grants.map((g, i54) => (
+                      <Fragment key={i54}>
                         <div data-grant={g.perm} style={css(`display:flex;align-items:center;gap:10px;min-height:52px;border-radius:15px;background:var(--surface);padding:4px 4px 4px 12px;`)}>
                           <span style={css(`width:24px;height:24px;border-radius:50%;background:var(--okSoft);color:var(--ok);display:grid;place-items:center;flex:none;`)}>
                             <svg width="13" height="13" viewBox="0 0 24 24" style={css(`fill:none;stroke:currentColor;stroke-width:3;stroke-linecap:round;stroke-linejoin:round;`)}>
@@ -2747,9 +3778,9 @@ export function PosView({ vm }: { vm: PosVM }) {
             </div>
           </div>
           <div style={css(`flex:1;min-width:0;display:grid;grid-template-columns:repeat(2, minmax(0, 1fr));grid-template-rows:repeat(4, minmax(0, 1fr));gap:12px;`)}>
-            {vm.mods.map((m, i36) => (
-              <Fragment key={i36}>
-                <button data-mod={m.id} onClick={m.tap} aria-label={m.aria} style={css(`position:relative;min-width:0;border-radius:24px;background:${m.bg};color:${m.color};box-shadow:${m.shadow};display:flex;align-items:center;gap:18px;padding:0 22px 0 20px;text-align:left;overflow:hidden;transition:box-shadow 220ms ease, background-color 220ms ease, transform 150ms cubic-bezier(.2,.8,.2,1);`)} className="posx-h19 posx-a11">
+            {vm.mods.map((m, i55) => (
+              <Fragment key={i55}>
+                <button data-mod={m.id} onClick={m.tap} aria-label={m.aria} style={css(`position:relative;min-width:0;border-radius:24px;background:${m.bg};color:${m.color};box-shadow:${m.shadow};display:flex;align-items:center;gap:18px;padding:0 22px 0 20px;text-align:left;overflow:hidden;transition:box-shadow 220ms ease, background-color 220ms ease, transform 150ms cubic-bezier(.2,.8,.2,1);`)} className="posx-h21 posx-a11">
                   <span style={css(`width:62px;height:62px;border-radius:20px;flex:none;background:${m.chipBg};color:${m.chipInk};display:grid;place-items:center;`)}>
                     <svg width="26" height="26" viewBox="0 0 24 24" style={css(`fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;`)}>
                       <path d={m.d1} />
@@ -2844,8 +3875,8 @@ export function PosView({ vm }: { vm: PosVM }) {
                 </button>
               </div>
               <div style={css(`flex:1;min-height:0;overflow-y:auto;padding:6px 30px 18px;display:flex;flex-direction:column;gap:22px;`)}>
-                {vm.sh.groups.map((g, i37) => (
-                  <Fragment key={i37}>
+                {vm.sh.groups.map((g, i56) => (
+                  <Fragment key={i56}>
                     <div data-group={g.id} style={css(`display:flex;flex-direction:column;gap:10px;`)}>
                       <div style={css(`display:flex;align-items:baseline;gap:10px;`)}>
                         <span style={css(`font-size:15px;font-weight:600;`)}>
@@ -2856,8 +3887,8 @@ export function PosView({ vm }: { vm: PosVM }) {
                         </span>
                       </div>
                       <div style={css(`display:flex;flex-wrap:wrap;gap:8px;`)}>
-                        {g.opts.map((o, i38) => (
-                          <Fragment key={i38}>
+                        {g.opts.map((o, i57) => (
+                          <Fragment key={i57}>
                             <button onClick={o.tap} aria-pressed={o.on} style={css(`min-height:48px;padding:0 16px;border-radius:14px;background:${o.bg};color:${o.color};box-shadow:${o.ring};display:flex;align-items:center;gap:8px;font-size:14.5px;font-weight:500;transition:background-color 160ms ease, box-shadow 160ms ease, color 160ms ease, transform 120ms ease;`)} className="posx-a1">
                               <span>
                                 {o.label}
@@ -2886,8 +3917,8 @@ export function PosView({ vm }: { vm: PosVM }) {
                     </span>
                   </div>
                   <div style={css(`display:flex;flex-wrap:wrap;gap:8px;`)}>
-                    {vm.sh.chips.map((o, i39) => (
-                      <Fragment key={i39}>
+                    {vm.sh.chips.map((o, i58) => (
+                      <Fragment key={i58}>
                         <button onClick={o.tap} aria-pressed={o.on} style={css(`min-height:44px;padding:0 15px;border-radius:22px;background:${o.bg};color:${o.color};box-shadow:${o.ring};font-size:14px;font-weight:500;transition:background-color 160ms ease, box-shadow 160ms ease, color 160ms ease, transform 120ms ease;`)} className="posx-a1">
                           {o.label}
                         </button>
@@ -2953,8 +3984,8 @@ export function PosView({ vm }: { vm: PosVM }) {
           </div>
           <div ref={vm.prBodyRef} style={css(`position:relative;flex:1;min-height:0;overflow-y:auto;padding:8px 22px 28px;display:flex;flex-direction:column;gap:24px;`)}>
             <div data-prsec="name" style={css(`display:grid;grid-template-columns:minmax(0, 1fr);gap:8px;`)}>
-              {vm.pfName.map((f, i40) => (
-                <Fragment key={i40}>
+              {vm.pfName.map((f, i59) => (
+                <Fragment key={i59}>
                   <label data-sf={f.k} style={css(`position:relative;display:flex;flex-direction:column;gap:6px;grid-column:${f.span};min-width:0;`)}>
                     <input value={f.val} onChange={f.on} disabled={f.ro} placeholder={f.ph} aria-label={f.label} style={css(`width:100%;height:62px;border-radius:17px;background:${f.bg};box-shadow:${f.sh};padding:22px 16px 0;font-size:15.5px;font-weight:600;color:${f.color};transition:background-color 180ms ease, box-shadow 180ms ease;`)} className="posx-f15" />
                     <span style={css(`position:absolute;left:16px;top:11px;font-size:12px;color:var(--ink2);pointer-events:none;`)}>
@@ -2981,8 +4012,8 @@ export function PosView({ vm }: { vm: PosVM }) {
                 </span>
               </div>
               <div data-pfdest="1" style={css(`display:grid;grid-template-columns:repeat(2, minmax(0, 1fr));gap:8px;`)}>
-                {vm.pf.dests.map((d, i41) => (
-                  <Fragment key={i41}>
+                {vm.pf.dests.map((d, i60) => (
+                  <Fragment key={i60}>
                     <button onClick={d.tap} aria-pressed={d.on} style={css(`height:66px;border-radius:17px;background:${d.bg};box-shadow:${d.ring};display:flex;align-items:center;gap:11px;padding:0 12px 0 14px;font-size:15px;font-weight:600;color:${d.color};text-align:left;transition:background-color 180ms ease, box-shadow 180ms ease, color 180ms ease, transform 120ms ease;`)} className="posx-a0">
                       <svg width="20" height="20" viewBox="0 0 24 24" style={css(`flex:none;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;`)}>
                         <path d={d.d1} />
@@ -3010,8 +4041,8 @@ export function PosView({ vm }: { vm: PosVM }) {
               </span>
               <div style={css(`position:relative;display:grid;grid-template-columns:repeat(3, minmax(0, 1fr));height:52px;border-radius:17px;background:${vm.pfConn.bg};box-shadow:${vm.pfConn.ring};padding:4px;`)}>
                 <span aria-hidden="true" style={css(`position:absolute;top:4px;bottom:4px;left:calc(4px + ${vm.pfConn.i} * (100% - 8px) / 3);width:calc((100% - 8px) / 3);border-radius:13px;background:var(--raised);box-shadow:var(--shTile);opacity:${vm.pfConn.thOp};transition:left 360ms cubic-bezier(.3,.9,.25,1), opacity 200ms ease;`)} />
-                {vm.pfConn.opts.map((o, i42) => (
-                  <Fragment key={i42}>
+                {vm.pfConn.opts.map((o, i61) => (
+                  <Fragment key={i61}>
                     <button onClick={o.tap} aria-pressed={o.on} style={css(`position:relative;min-width:0;border-radius:13px;display:flex;align-items:center;justify-content:center;padding:0 6px;font-size:14px;font-weight:600;color:${o.color};white-space:nowrap;transition:color 200ms ease, transform 120ms ease;`)} className="posx-a3">
                       {o.label}
                     </button>
@@ -3053,8 +4084,8 @@ export function PosView({ vm }: { vm: PosVM }) {
                 <>
                   <div data-pradv="1" style={css(`display:flex;flex-direction:column;gap:14px;padding:0 12px 14px;overflow:hidden;`)}>
                     <div style={css(`display:grid;grid-template-columns:repeat(2, minmax(0, 1fr));gap:8px;`)}>
-                      {vm.pfAddr.map((f, i43) => (
-                        <Fragment key={i43}>
+                      {vm.pfAddr.map((f, i62) => (
+                        <Fragment key={i62}>
                           <label data-sf={f.k} style={css(`position:relative;display:flex;flex-direction:column;gap:6px;grid-column:${f.span};min-width:0;`)}>
                             <input value={f.val} onChange={f.on} disabled={f.ro} placeholder={f.ph} aria-label={f.label} style={css(`width:100%;height:62px;border-radius:17px;background:${f.bg};box-shadow:${f.sh};padding:22px 16px 0;font-size:15.5px;font-weight:600;color:${f.color};transition:background-color 180ms ease, box-shadow 180ms ease;`)} className="posx-f15" />
                             <span style={css(`position:absolute;left:16px;top:11px;font-size:12px;color:var(--ink2);pointer-events:none;`)}>
@@ -3077,8 +4108,8 @@ export function PosView({ vm }: { vm: PosVM }) {
                       </span>
                       <div style={css(`position:relative;display:grid;grid-template-columns:repeat(2, minmax(0, 1fr));height:52px;border-radius:17px;background:${vm.pfWidth.bg};box-shadow:${vm.pfWidth.ring};padding:4px;`)}>
                         <span aria-hidden="true" style={css(`position:absolute;top:4px;bottom:4px;left:calc(4px + ${vm.pfWidth.i} * (100% - 8px) / 2);width:calc((100% - 8px) / 2);border-radius:13px;background:var(--raised);box-shadow:var(--shTile);opacity:${vm.pfWidth.thOp};transition:left 360ms cubic-bezier(.3,.9,.25,1), opacity 200ms ease;`)} />
-                        {vm.pfWidth.opts.map((o, i44) => (
-                          <Fragment key={i44}>
+                        {vm.pfWidth.opts.map((o, i63) => (
+                          <Fragment key={i63}>
                             <button onClick={o.tap} aria-pressed={o.on} style={css(`position:relative;min-width:0;border-radius:13px;display:flex;align-items:center;justify-content:center;padding:0 6px;font-size:14px;font-weight:600;color:${o.color};white-space:nowrap;transition:color 200ms ease, transform 120ms ease;`)} className="posx-a3">
                               {o.label}
                             </button>
@@ -3208,8 +4239,8 @@ export function PosView({ vm }: { vm: PosVM }) {
                 {vm.nwNoteMsg}
               </span>
               <span style={css(`display:flex;gap:6px;padding-top:4px;`)}>
-                {vm.nwNoteActs.map((a, i45) => (
-                  <Fragment key={i45}>
+                {vm.nwNoteActs.map((a, i64) => (
+                  <Fragment key={i64}>
                     <button onClick={a.tap} style={css(`height:42px;padding:0 14px;border-radius:13px;background:var(--sunken);font-size:13px;font-weight:600;display:flex;align-items:center;`)} className="posx-a1">
                       {a.label}
                     </button>
@@ -3249,8 +4280,8 @@ export function PosView({ vm }: { vm: PosVM }) {
           {vm.nwbk.hasReasons && (
             <>
               <div data-qrr="1" style={css(`display:flex;flex-wrap:wrap;gap:8px;`)}>
-                {vm.nwbk.reasons.map((r, i46) => (
-                  <Fragment key={i46}>
+                {vm.nwbk.reasons.map((r, i65) => (
+                  <Fragment key={i65}>
                     <button onClick={r.tap} aria-pressed={r.on} style={css(`height:48px;padding:0 16px 0 13px;border-radius:24px;background:${r.bg};color:${r.color};box-shadow:${r.ring};display:flex;align-items:center;gap:7px;font-size:14px;font-weight:500;white-space:nowrap;transition:background-color 160ms ease, box-shadow 160ms ease, color 160ms ease, transform 120ms ease;`)} className="posx-a1">
                       <span style={css(`width:${r.ckW};height:16px;overflow:hidden;display:flex;align-items:center;transition:width 220ms cubic-bezier(.3,.9,.25,1);`)}>
                         <svg width="16" height="16" viewBox="0 0 24 24" style={css(`flex:none;fill:none;stroke:currentColor;stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round;`)}>

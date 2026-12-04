@@ -43,7 +43,7 @@ public sealed record GatewayPrincipal(Guid GatewayId, Guid OrganizationId, Guid 
 /// append the event, update projections, advance the checkpoint. Commit, then answer. Nothing is acknowledged
 /// before the commit, and an event is never skipped.
 /// </summary>
-public sealed partial class SyncService(CloudDb db, TimeProvider time, ILogger<SyncService> logger)
+public sealed partial class SyncService(CloudDb db, TimeProvider time, ILogger<SyncService> logger, Stock.StockCloud stock)
 {
 #if DEBUG
     /// <summary>Test-only fault injection (Debug builds): kill the process after the changes, before COMMIT.</summary>
@@ -237,9 +237,14 @@ public sealed partial class SyncService(CloudDb db, TimeProvider time, ILogger<S
                 ? ValidateFloor(e.Floor) : "Plan de salle manquant.";
         }
 
-        if (e.Floor is not null)
+        if (e.Type == SyncEventTypes.StockChanged)
         {
-            return "Plan de salle inattendu.";
+            return ValidOperator(e.Operator) ? Stock.StockCloud.ValidateEvent(e) : "Opérateur invalide.";
+        }
+
+        if (e.Floor is not null || e.Stock is not null)
+        {
+            return "Plan de salle ou stock inattendu.";
         }
 
         if (SyncEventTypes.CashEvents.Contains(e.Type))
@@ -581,6 +586,11 @@ public sealed partial class SyncService(CloudDb db, TimeProvider time, ILogger<S
         if (e.CashSession is { } cash)
         {
             return await ApplyCashAsync(gateway, e, cash, ct);
+        }
+
+        if (e.Stock is not null)
+        {
+            return await stock.ApplyEventAsync(gateway, e, ct); // Phase 2.4G
         }
 
         if (e.Floor is { } floor)

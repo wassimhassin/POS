@@ -37,7 +37,7 @@ import {
  * renderVals / floorVals / ordersVals / navVals; every action is a real gateway operation (see PosScreen).
  */
 
-export type View = 'order' | 'floor' | 'orders' | 'ph' | 'settings';
+export type View = 'order' | 'floor' | 'orders' | 'ph' | 'settings' | 'stock';
 export type OdTab = 'open' | 'prep' | 'done' | 'cancel';
 export type OdDate = 'today' | 'yesterday' | 'week' | 'all';
 export type Toast = { msg: string; tone: 'ok' | 'info'; action?: { label: string; fn: () => void }; id: number; show: boolean };
@@ -147,6 +147,8 @@ export interface PosData {
   mainW: number;
   grants: { perm: StaffPermission; by: string; until: number }[];
   canEditFloor: boolean;
+  /** Phase 2.4G: the order view's tile stock (design skTile), per product id; absent = not tracked. */
+  stockTiles?: ReadonlyMap<string, import('./useStockCtl').StockTile>;
 }
 
 type Tap = (e?: MouseEvent<HTMLElement>) => void;
@@ -281,7 +283,7 @@ export const MODS: Module[] = [
   { id: 'params', name: 'Paramètres', desc: 'Imprimantes et routage des bons', perm: null, hue: 28 },
 ];
 /** Modules managed from the Owner Dashboard (cloud): the till shows the design's "Module à venir" screen. */
-export const CLOUD_MODS = new Set(['produits', 'users', 'rapports']);
+export const CLOUD_MODS = new Set(['users', 'rapports']); // Phase 2.4G: 'produits' opens the design's stock screen
 
 const ODTABS: [OdTab, string][] = [
   ['open', 'En cours'],
@@ -462,10 +464,10 @@ export function buildPosVm(d: PosData, u: PosUi, a: PosActions, refs: PosRefs, s
       bg: `oklch(var(--tL) var(--tC) ${hueOf(p)})`,
       sigBg: '',
       req: false,
-      out: !!p.unavailable, // Phase 2.4F: the cloud catalog's "En vente" switch (design: !p.avail)
-      skLow: false,
-      skTxt: '',
-      op: p.unavailable ? 0.5 : 1,
+      out: !!p.unavailable || !!d.stockTiles?.get(p.id)?.out, // Phase 2.4F "En vente" switch; Phase 2.4G stock (design: !p.avail || sk.out)
+      skLow: !p.unavailable && !!d.stockTiles?.get(p.id)?.low,
+      skTxt: d.stockTiles?.get(p.id)?.tracked ? d.stockTiles.get(p.id)!.txt : '',
+      op: p.unavailable || d.stockTiles?.get(p.id)?.out ? 0.5 : 1,
       inCart: n > 0,
       count: n,
       aria: `${p.name}, ${fmt(p.priceMinor)} dinars`,
@@ -1917,7 +1919,7 @@ function menuVals(d: PosData, u: PosUi, a: PosActions, items: number, total: num
       tap: (e: MouseEvent<HTMLElement>) => a.openModule(m.id, e.currentTarget),
     };
   });
-  const PERM_NAMES: Partial<Record<StaffPermission, string>> = { orders: 'Commandes', reports: 'Rapports', payments: 'Paiements', refunds: 'Remboursements', 'orders.cancel': 'Annulation de commande' };
+  const PERM_NAMES: Partial<Record<StaffPermission, string>> = { orders: 'Commandes', reports: 'Rapports', payments: 'Paiements', refunds: 'Remboursements', 'orders.cancel': 'Annulation de commande', 'stock.adjust': 'Ajustements de stock' };
   const grants = d.grants
     .filter((g) => g.until > now.getTime())
     .map((g) => ({
@@ -1966,5 +1968,5 @@ function menuVals(d: PosData, u: PosUi, a: PosActions, items: number, total: num
   };
 }
 
-export type PosVM = ReturnType<typeof buildPosVm> & import('./qrVm').QrBindings;
+export type PosVM = ReturnType<typeof buildPosVm> & import('./qrVm').QrBindings & import('./useStockCtl').StockBindings;
 export type SettingsVals = ReturnType<typeof settingsVals>;

@@ -50,6 +50,10 @@ public sealed partial class CloudSyncWorker(GatewayStore store, SyncOptions opti
     private bool _cloudChecked;
     private DateTimeOffset _nextCatalogPull = DateTimeOffset.MinValue;
     private DateTimeOffset _nextStaffPull = DateTimeOffset.MinValue;
+    private DateTimeOffset _nextStockPull = DateTimeOffset.MinValue;
+
+    /// <summary>Phase 2.4G: applies the stock commands of the Owner Dashboard (pulled like the catalog).</summary>
+    public StockService? Stock { get; set; }
 
     /// <summary>Called after a cloud catalog revision was applied (terminals are notified).</summary>
     public Action<long>? CatalogApplied { get; set; }
@@ -114,6 +118,7 @@ public sealed partial class CloudSyncWorker(GatewayStore store, SyncOptions opti
                 catalogChecked = true;
                 await CatalogStepAsync(link, stoppingToken);
                 await StaffStepAsync(link, stoppingToken);
+                await StockStepAsync(link, stoppingToken);
                 store.PublishCatalogIfChanged();
                 more = await PushAsync(link, stoppingToken);
                 failures = 0;
@@ -229,6 +234,36 @@ public sealed partial class CloudSyncWorker(GatewayStore store, SyncOptions opti
     /// Phase 2.2C (doc 20): pulls the branch staff with the catalog cadence. Like the catalog, a problem never stops event
     /// synchronization and the staff in force stays (PIN sign-in keeps working offline).
     /// </summary>
+    /// <summary>
+    /// Phase 2.4G: pulls the dashboard's stock commands after the applied cursor and applies them in order (each one
+    /// idempotent, its outcome reported by a stock event). A failure only delays them: they stay queued in the cloud.
+    /// </summary>
+    private async Task StockStepAsync(CloudLink link, CancellationToken ct)
+    {
+        if (Stock is null || DateTimeOffset.UtcNow < _nextStockPull)
+        {
+            return;
+        }
+
+        _nextStockPull = DateTimeOffset.UtcNow + options.CatalogPoll;
+        try
+        {
+            var page = await _cloud.GetAsync<StockCommandPage>(link, $"/v1/sync/stock-commands?after={Stock.CommandCursor()}", ct);
+            foreach (var command in page.Commands.OrderBy(c => c.Seq))
+            {
+                Stock.ApplyCommand(command);
+            }
+        }
+        catch (Exception ex) when (ex is SyncFailureException or HttpRequestException or IOException or AuthenticationException or JsonException or GatewayException
+            || ex is TaskCanceledException && !ct.IsCancellationRequested)
+        {
+            LogStockCommandsFailed(logger, ex.GetType().Name);
+        }
+    }
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Stock commands pull failed: {Error}")]
+    private static partial void LogStockCommandsFailed(ILogger logger, string error);
+
     private async Task StaffStepAsync(CloudLink link, CancellationToken ct)
     {
         if (DateTimeOffset.UtcNow < _nextStaffPull)

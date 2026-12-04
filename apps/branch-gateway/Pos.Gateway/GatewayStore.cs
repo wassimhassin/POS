@@ -874,6 +874,74 @@ public sealed partial class GatewayStore
         BEGIN SELECT RAISE(ABORT, 'qr_request_immutable'); END;
         CREATE TRIGGER qr_requests_no_delete BEFORE DELETE ON qr_requests BEGIN SELECT RAISE(ABORT, 'qr_request_immutable'); END;
         """,
+        // 14 — Phase 2.4G (doc 28): stock per product. The gateway is the authority: quantities, an append-only movement
+        // ledger (a sale is deducted once per order and product, by construction), inventories, the oversell policy and the
+        // cursor of the commands pulled from the cloud.
+        """
+        CREATE TABLE stock_state (
+            id             INTEGER NOT NULL PRIMARY KEY CHECK (id = 1),
+            block_oversell INTEGER NOT NULL DEFAULT 1 CHECK (block_oversell IN (0, 1)),
+            revision       INTEGER NOT NULL DEFAULT 0 CHECK (revision >= 0),
+            command_cursor INTEGER NOT NULL DEFAULT 0 CHECK (command_cursor >= 0)
+        );
+        INSERT INTO stock_state (id) VALUES (1);
+        CREATE TABLE stock_items (
+            product_id TEXT    NOT NULL PRIMARY KEY,
+            tracked    INTEGER NOT NULL DEFAULT 0 CHECK (tracked IN (0, 1)),
+            quantity   INTEGER NOT NULL DEFAULT 0 CHECK (quantity BETWEEN 0 AND 99999),
+            threshold  INTEGER NOT NULL DEFAULT 5 CHECK (threshold BETWEEN 0 AND 9999),
+            unit       TEXT    NOT NULL DEFAULT 'pièce',
+            version    INTEGER NOT NULL DEFAULT 1 CHECK (version >= 1),
+            updated_at TEXT    NOT NULL
+        );
+        CREATE TABLE stock_movements (
+            id               TEXT    NOT NULL PRIMARY KEY,
+            seq              INTEGER NOT NULL UNIQUE,
+            product_id       TEXT    NOT NULL,
+            kind             TEXT    NOT NULL CHECK (kind IN ('in', 'out', 'adj', 'sale', 'inv')),
+            delta            INTEGER NOT NULL,
+            prev             INTEGER NOT NULL CHECK (prev >= 0),
+            next             INTEGER NOT NULL CHECK (next >= 0 AND next = prev + delta),
+            reason           TEXT    NOT NULL,
+            note             TEXT    NULL,
+            by_id            TEXT    NULL,
+            by_name          TEXT    NULL,
+            approved_by_name TEXT    NULL,
+            reference        TEXT    NULL,
+            order_id         TEXT    NULL,
+            command_id       TEXT    NULL,
+            operation_id     TEXT    NULL,
+            inventory_id     TEXT    NULL,
+            at               TEXT    NOT NULL
+        );
+        CREATE UNIQUE INDEX ux_stock_sale ON stock_movements (order_id, product_id) WHERE kind = 'sale';
+        CREATE INDEX ix_stock_movements_product ON stock_movements (product_id, seq);
+        CREATE TRIGGER stock_movements_no_update BEFORE UPDATE ON stock_movements BEGIN SELECT RAISE(ABORT, 'stock_history_immutable'); END;
+        CREATE TRIGGER stock_movements_no_delete BEFORE DELETE ON stock_movements BEGIN SELECT RAISE(ABORT, 'stock_history_immutable'); END;
+        -- Idempotency of the tills' and phones' stock operations (and of the cloud's commands): the recorded result replays.
+        CREATE TABLE stock_operations (
+            operation_id  TEXT NOT NULL PRIMARY KEY,
+            request_hash  TEXT NOT NULL,
+            response_json TEXT NOT NULL,
+            at            TEXT NOT NULL
+        );
+        CREATE TABLE stock_inventories (
+            id           TEXT    NOT NULL PRIMARY KEY,
+            number       INTEGER NOT NULL UNIQUE,
+            status       TEXT    NOT NULL CHECK (status IN ('draft', 'validated', 'discarded')),
+            scope        TEXT    NOT NULL,
+            scope_name   TEXT    NOT NULL,
+            counts_json  TEXT    NOT NULL DEFAULT '{}',
+            started_at   TEXT    NOT NULL,
+            started_by   TEXT    NULL,
+            closed_at    TEXT    NULL,
+            validated_by TEXT    NULL,
+            lines_json   TEXT    NULL,
+            total        INTEGER NULL,
+            counted      INTEGER NULL
+        );
+        CREATE UNIQUE INDEX ux_stock_inventory_draft ON stock_inventories (status) WHERE status = 'draft';
+        """,
     ];
 
     private const string CodeAlphabet = "ABCDEFGHJKMNPQRSTVWXYZ23456789"; // no I/L/O/U/0/1 look-alikes

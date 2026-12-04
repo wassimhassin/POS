@@ -75,6 +75,7 @@ internal static class CloudHost
         builder.Services.AddScoped<Catalog.CatalogService>();
         builder.Services.AddScoped<Staff.StaffService>();
         builder.Services.AddScoped<Qr.QrService>();
+        builder.Services.AddScoped<Stock.StockCloud>();
         builder.Services.AddSingleton<Qr.QrSignals>();
         builder.Services.AddIdentityCore<CloudUser>(o =>
             {

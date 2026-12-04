@@ -247,8 +247,9 @@ Servie, or Refusée (with the reason) or Non reçue. It refreshes every 5 s and 
   heading, cards, switch rows, segmented control, toasts).
 - **Till QR refusal.** The till's refusal uses the design's alert dialog, with the cancellation dialog's reason chips
   added inside it. These are existing components, combined.
-- **Till prices apply on acceptance.** If the cloud catalog and the gateway's adopted catalog differ (a price change not
-  yet synchronized), the customer saw the cloud price.
+- **Price differences (resolved in Phase 2.4G, ADR-106).** If the gateway's price differs from the price the customer
+  confirmed, the request is refused (staff: "Prix modifié"; automatic mode: refused by the gateway with the reason shown
+  to the customer), never repriced silently.
 - **Unbound sessions.** A session that never placed an accepted order and was opened while its table was free ends
   only after two hours. Staff approval and rotation mitigate this.
 - **Dashboard product rows.** The "more actions" menu of the design's product rows is not ported (unchanged from 2.2).

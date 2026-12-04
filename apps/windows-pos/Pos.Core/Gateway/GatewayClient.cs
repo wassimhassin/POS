@@ -50,7 +50,8 @@ public sealed record GatewaySnapshot(
     OperatorState Operator,
     FloorLayout? Floor = null,
     PrintersSnapshot? Printers = null,
-    QrRequestsSnapshot? Qr = null);
+    QrRequestsSnapshot? Qr = null,
+    StockSnapshot? Stock = null);
 
 /// <summary>
 /// A terminal's connection to the branch gateway.
@@ -87,6 +88,7 @@ public sealed partial class GatewayClient : IAsyncDisposable
     private FloorLayout? _floor; // Phase 2.4C
     private PrintersSnapshot? _printers; // Phase 2.4D
     private QrRequestsSnapshot? _qr; // Phase 2.4F
+    private StockSnapshot? _stock; // Phase 2.4G
     private readonly List<GatewayNotice> _notices = [];
     private long _nextNoticeId = 1;
     private GatewayStatus _status;
@@ -122,7 +124,8 @@ public sealed partial class GatewayClient : IAsyncDisposable
                 new OperatorState(_staff?.Required ?? false, _staff?.PinLength ?? 4, _operator?.Operator, _staff is not null),
                 _floor,
                 _printers,
-                _qr);
+                _qr,
+                _stock);
         }
     }
 
@@ -350,6 +353,7 @@ public sealed partial class GatewayClient : IAsyncDisposable
                 hub.On<PrepChangedEvent>(GatewayProtocol.PrepChangedMethod, e => ApplyPrep(e.Orders));
                 hub.On<PrintersChangedEvent>(GatewayProtocol.PrintersChangedMethod, e => _ = ReloadPrintersAsync(link, e.Revision, session.Token));
                 hub.On<QrChangedEvent>(GatewayProtocol.QrChangedMethod, e => _ = ReloadQrAsync(link, session.Token));
+                hub.On<StockChangedEvent>(GatewayProtocol.StockChangedMethod, e => _ = ReloadStockAsync(link, e.Revision, session.Token));
                 hub.Closed += ex =>
                 {
                     closed.TrySetResult(ex);
@@ -365,6 +369,7 @@ public sealed partial class GatewayClient : IAsyncDisposable
                 await ReloadFloorAsync(link, 0, session.Token).ConfigureAwait(false);
                 await ReloadPrintersAsync(link, 0, session.Token).ConfigureAwait(false);
                 await ReloadQrAsync(link, session.Token).ConfigureAwait(false);
+                await ReloadStockAsync(link, 0, session.Token).ConfigureAwait(false);
                 failures = 0;
                 SetStatus(GatewayState.Connected, null);
                 LogConnected(_logger, link.GatewayUrl);
@@ -812,6 +817,83 @@ public sealed partial class GatewayClient : IAsyncDisposable
         var result = await CallAsync<QrRequestInfo>(HttpMethod.Post, $"qr/requests/{RequireId(requestId)}/reject", new QrRejectRequest(reason), ct).ConfigureAwait(false);
         await ReloadQrAsync(RequireConnected(), ct).ConfigureAwait(false);
         return result;
+    }
+
+    // --- Phase 2.4G: stock (the gateway is the authority; the till shows its last snapshot while disconnected) ---
+
+    public async Task<StockItemInfo> StockMoveAsync(StockMoveRequest request, CancellationToken ct = default) =>
+        await StockCallAsync<StockItemInfo>("stock/movements", RequireOperation(request.OperationId, request), ct).ConfigureAwait(false);
+
+    public async Task<StockItemInfo> StockSettingsAsync(StockSettingsRequest request, CancellationToken ct = default) =>
+        await StockCallAsync<StockItemInfo>("stock/settings", RequireOperation(request.OperationId, request), ct).ConfigureAwait(false);
+
+    public async Task<StockInventoryInfo> StockInventoryStartAsync(StockInventoryStartRequest request, CancellationToken ct = default) =>
+        await StockCallAsync<StockInventoryInfo>("stock/inventory", RequireOperation(request.OperationId, request), ct).ConfigureAwait(false);
+
+    public async Task<StockInventoryInfo> StockInventoryCountAsync(StockInventoryCountRequest request, CancellationToken ct = default) =>
+        await StockCallAsync<StockInventoryInfo>("stock/inventory/counts", request, ct).ConfigureAwait(false);
+
+    public async Task<StockInventoryInfo> StockInventoryValidateAsync(StockInventoryCloseRequest request, CancellationToken ct = default) =>
+        await StockCallAsync<StockInventoryInfo>("stock/inventory/validate", RequireOperation(request.OperationId, request), ct).ConfigureAwait(false);
+
+    public async Task<StockInventoryInfo> StockInventoryDiscardAsync(StockInventoryCloseRequest request, CancellationToken ct = default) =>
+        await StockCallAsync<StockInventoryInfo>("stock/inventory/discard", RequireOperation(request.OperationId, request), ct).ConfigureAwait(false);
+
+    /// <summary>The branch stock (reloaded; the cached copy when the gateway cannot be reached).</summary>
+    public async Task<StockSnapshot> StockAsync(CancellationToken ct = default)
+    {
+        try
+        {
+            var snapshot = await CallAsync<StockSnapshot>(HttpMethod.Get, "stock", null, ct).ConfigureAwait(false);
+            SetStock(snapshot);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or PosValidationException { Code: "gateway_unavailable" } && !ct.IsCancellationRequested)
+        {
+            // offline: the last stock this till loaded
+        }
+
+        lock (_gate)
+        {
+            return _stock ?? throw new PosValidationException("gateway_unavailable", "Stock indisponible : passerelle injoignable.");
+        }
+    }
+
+    private async Task<T> StockCallAsync<T>(string path, object body, CancellationToken ct)
+    {
+        var result = await CallAsync<T>(HttpMethod.Post, path, body, ct).ConfigureAwait(false);
+        await ReloadStockAsync(RequireConnected(), 0, ct).ConfigureAwait(false);
+        return result;
+    }
+
+    private void SetStock(StockSnapshot snapshot)
+    {
+        lock (_gate)
+        {
+            if (_stock is { } current && current.Revision > snapshot.Revision)
+            {
+                return; // an older answer arriving late
+            }
+
+            _stock = snapshot;
+        }
+
+        RaiseChanged();
+    }
+
+    private async Task ReloadStockAsync(GatewayLink link, long revision, CancellationToken ct)
+    {
+        try
+        {
+            using var response = await SendAsync(link, HttpMethod.Get, "stock", null, ct).ConfigureAwait(false);
+            await EnsureSuccess(response).ConfigureAwait(false);
+            SetStock((await response.Content.ReadFromJsonAsync<StockSnapshot>(GatewayProtocol.Json, ct).ConfigureAwait(false))!);
+        }
+#pragma warning disable CA1031 // a notification must never break the connection; the next (re)connection reloads anyway
+        catch (Exception ex)
+#pragma warning restore CA1031
+        {
+            LogStockReloadFailed(_logger, revision, Describe(ex));
+        }
     }
 
     private async Task ReloadQrAsync(GatewayLink link, CancellationToken ct)
@@ -1560,6 +1642,9 @@ public sealed partial class GatewayClient : IAsyncDisposable
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Printer registry reload after revision {Revision} failed: {Reason}")]
     private static partial void LogPrintersReloadFailed(ILogger logger, long revision, string reason);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Stock reload after revision {Revision} failed: {Reason}")]
+    private static partial void LogStockReloadFailed(ILogger logger, long revision, string reason);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "QR requests reload failed: {Reason}")]
     private static partial void LogQrReloadFailed(ILogger logger, string reason);

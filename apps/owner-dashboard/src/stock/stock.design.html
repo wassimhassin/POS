@@ -1,0 +1,366 @@
+<div style="display:contents">
+<div style="display:flex;flex-direction:column;gap:{{ ui.gap }}px;animation:rise .5s cubic-bezier(.22,1,.36,1) both">
+  <section style="display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:20px">
+    <div style="min-width:0;flex:1 1 420px">
+      <div style="font-size:12px;font-weight:500;letter-spacing:.09em;text-transform:uppercase;color:var(--ink-3)">{{ sk.eyebrow }}</div>
+      <h1 style="margin:12px 0 0;font-family:'Instrument Serif',serif;font-weight:400;font-size:{{ ui.h1 }}px;line-height:1;letter-spacing:-.015em">Vos <em style="font-style:italic">stocks</em></h1>
+      <p style="margin:14px 0 0;max-width:640px;font-size:15px;line-height:1.55;color:var(--ink-2);text-wrap:pretty">{{ sk.sub }}</p>
+    </div>
+    <div style="display:flex;padding:4px;border-radius:14px;background:var(--bg-2);border:1px solid var(--line);gap:2px">
+      <sc-for list="{{ sk.tabs }}" as="tb" hint-placeholder-count="3">
+        <button onClick="{{ tb.pick }}" style="height:36px;padding:0 16px;border-radius:10px;font-size:13px;white-space:nowrap;background:{{ tb.bg }};color:{{ tb.color }};box-shadow:{{ tb.shadow }};font-weight:{{ tb.fw }};transition:background .25s,color .25s,box-shadow .25s">{{ tb.label }}</button>
+      </sc-for>
+    </div>
+  </section>
+
+  <sc-if value="{{ sk.stale.show }}" hint-placeholder-val="{{ false }}">
+    <div style="display:flex;align-items:center;gap:14px;padding:12px 16px;border-radius:16px;border:1px dashed var(--line-2);font-size:13px;color:var(--ink-2);flex-wrap:wrap;animation:rise .5s ease both">
+      <span style="width:30px;height:16px;border-radius:4px;flex:none;background:repeating-linear-gradient(135deg,var(--warn) 0 2px,transparent 2px 5px)"></span>
+      <span style="flex:1;min-width:220px;line-height:1.5"><span style="font-weight:600;color:var(--ink)">{{ sk.stale.title }}</span> {{ sk.stale.body }}</span>
+      <button onClick="{{ sk.stale.open }}" style="white-space:nowrap;height:32px;padding:0 14px;border-radius:999px;border:1px solid var(--line-2);font-size:12.5px;font-weight:500" style-hover="background:var(--hover)">Voir le détail</button>
+    </div>
+  </sc-if>
+
+  <sc-if value="{{ sk.tStock }}" hint-placeholder-val="{{ true }}">
+    <section style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr))">
+      <sc-for list="{{ sk.kpis }}" as="k" hint-placeholder-count="3">
+        <button onClick="{{ k.pick }}" style="text-align:left;min-width:0;padding:{{ k.pad }};border-left:{{ k.bl }};display:flex;flex-direction:column">
+          <span style="display:flex;align-items:center;gap:8px;font-size:13px;color:var(--ink-2);font-weight:500;white-space:nowrap"><span style="width:7px;height:7px;border-radius:50%;flex:none;background:{{ k.c }}"></span>{{ k.label }}</span>
+          <sc-if value="{{ loading }}" hint-placeholder-val="{{ false }}"><span style="display:block;margin-top:14px;width:50%;height:{{ ui.kpiN }}px;border-radius:12px;background:linear-gradient(90deg,var(--sk) 0%,var(--sk-2) 50%,var(--sk) 100%);background-size:200% 100%;animation:shimmer 1.3s linear infinite"></span></sc-if>
+          <sc-if value="{{ ready }}" hint-placeholder-val="{{ true }}"><span style="display:block;margin-top:10px;font-family:'Instrument Serif',serif;font-size:{{ ui.kpiN }}px;line-height:1;letter-spacing:-.015em;font-variant-numeric:tabular-nums;color:{{ k.nc }};animation:rise .5s cubic-bezier(.22,1,.36,1) both">{{ k.n }}</span></sc-if>
+          <span style="display:block;margin-top:10px;font-size:12.5px;color:var(--ink-3);min-height:18px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%">{{ k.sub }}</span>
+          <span style="display:block;margin-top:12px;height:2px;border-radius:1px;width:{{ k.w }}%;background:var(--accent);transition:width .45s cubic-bezier(.22,1,.36,1)"></span>
+        </button>
+      </sc-for>
+    </section>
+
+    <section style="display:flex;flex-direction:column;gap:12px">
+      <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center">
+        <label style="display:flex;align-items:center;flex:{{ ui.prSearchFlex }};height:42px;border-radius:14px;background:var(--surface);border:1px solid var(--line-2)">
+        <span style="font-family:'Material Symbols Rounded';font-weight:300;font-size:19px;line-height:1;color:var(--ink-3);margin-left:13px">search</span>
+        <input value="{{ sk.q }}" onChange="{{ sk.setQ }}" placeholder="Rechercher un produit" aria-label="Rechercher un produit" style="flex:1;min-width:0;height:100%;border:0;outline:0;background:transparent;padding:0 10px;font-size:13.5px">
+        <sc-if value="{{ sk.qOn }}" hint-placeholder-val="{{ false }}"><button onClick="{{ sk.clearQ }}" aria-label="Effacer" style="width:30px;height:30px;margin-right:6px;border-radius:50%;display:grid;place-items:center;color:var(--ink-2)" style-hover="background:var(--hover)"><span style="font-family:'Material Symbols Rounded';font-weight:300;font-size:17px;line-height:1">close</span></button></sc-if>
+      </label>
+        <div data-pop="sk-cat" style="position:relative">
+          <button onClick="{{ sk.toggleCat }}" style="height:42px;display:flex;align-items:center;gap:8px;padding:0 14px;border-radius:14px;background:{{ sk.catBtn.bg }};border:1px solid {{ sk.catBtn.bd }};font-size:13px;white-space:nowrap;transition:background .2s"><span style="color:var(--ink-3)">Catégorie</span><span style="font-weight:600">{{ sk.catBtn.label }}</span><span style="font-family:'Material Symbols Rounded';font-weight:300;font-size:17px;line-height:1;color:var(--ink-3)">expand_more</span></button>
+          <div style="position:absolute;top:calc(100% + 8px);left:0;width:240px;z-index:25;max-height:320px;overflow-y:auto;background:var(--pop);border:1px solid var(--line);border-radius:16px;box-shadow:var(--shadow-pop);padding:6px;transition:opacity .2s ease,transform .3s cubic-bezier(.2,.9,.3,1);opacity:{{ sk.catPop.op }};transform:{{ sk.catPop.tf }};pointer-events:{{ sk.catPop.pe }};transform-origin:top left">
+            <sc-for list="{{ sk.catOpts }}" as="co" hint-placeholder-count="5">
+              <button onClick="{{ co.pick }}" style="width:100%;height:40px;display:flex;align-items:center;gap:10px;padding:0 12px;border-radius:10px;text-align:left;font-size:13.5px;background:{{ co.bg }}" style-hover="background:var(--hover)"><span style="flex:1">{{ co.name }}</span><span style="font-size:12px;color:var(--ink-3)">{{ co.n }}</span><span style="font-family:'Material Symbols Rounded';font-weight:300;font-size:17px;line-height:1;color:var(--accent);opacity:{{ co.check }}">check</span></button>
+            </sc-for>
+          </div>
+        </div>
+        <div style="flex:1"></div>
+        <span style="display:flex;align-items:center;gap:8px;font-size:12.5px;color:var(--ink-3);white-space:nowrap"><span style="width:7px;height:7px;border-radius:50%;background:{{ sk.syncC }}"></span>{{ sk.sync }}</span>
+      </div>
+      <div style="display:flex;flex-wrap:{{ ui.prChipWrap }};gap:6px;overflow-x:{{ ui.prChipOx }};margin:0 -2px;padding:2px">
+        <sc-for list="{{ sk.chips }}" as="f" hint-placeholder-count="4"><button onClick="{{ f.pick }}" style="flex:none;height:32px;padding:0 13px;border-radius:999px;font-size:12.5px;font-weight:500;background:{{ f.bg }};color:{{ f.color }};border:1px solid {{ f.border }};display:flex;gap:6px;align-items:center;white-space:nowrap;transition:background .2s,color .2s,border-color .2s">{{ f.label }}<span style="opacity:.6;font-variant-numeric:tabular-nums">{{ f.n }}</span></button></sc-for>
+      </div>
+    </section>
+
+    <section style="background:var(--surface);border-radius:24px;padding:{{ ui.tp }};min-width:0">
+      <sc-if value="{{ loading }}" hint-placeholder-val="{{ false }}">
+        <sc-for list="{{ sales.skel }}" as="sk2" hint-placeholder-count="8">
+          <div style="height:64px;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:14px"><div style="width:44px;height:44px;border-radius:12px;flex:none;background:linear-gradient(90deg,var(--sk) 0%,var(--sk-2) 50%,var(--sk) 100%);background-size:200% 100%;animation:shimmer 1.3s linear infinite"></div><div style="width:{{ sk2.w }}%;height:12px;border-radius:6px;background:linear-gradient(90deg,var(--sk) 0%,var(--sk-2) 50%,var(--sk) 100%);background-size:200% 100%;animation:shimmer 1.3s linear infinite"></div></div>
+        </sc-for>
+      </sc-if>
+      <sc-if value="{{ sk.showList }}" hint-placeholder-val="{{ true }}">
+        <div style="opacity:{{ sales.tb.op }};transform:translateY({{ sales.tb.y }}px);transition:{{ sales.tb.tr }}">
+          <sc-for list="{{ sk.rows }}" as="r" hint-placeholder-count="8">
+            <button onClick="{{ r.open }}" style="width:calc(100% + 20px);display:grid;grid-template-columns:{{ ui.skCols }};gap:16px;align-items:center;padding:10px;margin:0 -10px;border-radius:12px;text-align:left;border-bottom:1px solid var(--line);transition:background .2s" style-hover="background:var(--hover)">
+              <span style="width:{{ ui.skTh }}px;height:{{ ui.skTh }}px;border-radius:12px;background:{{ r.tint }};color:{{ r.c }};display:grid;place-items:center;font-family:'Instrument Serif',serif;font-style:italic;font-size:21px;line-height:1"><span style="padding-bottom:2px">{{ r.letter }}</span></span>
+              <span style="min-width:0"><span style="display:block;font-size:14px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:{{ r.nc }}">{{ r.name }}</span><span style="display:block;font-size:12px;color:{{ r.subC }};margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{ r.sub }}</span></span>
+              <span style="text-align:right;min-width:0">
+                <span style="display:flex;align-items:baseline;justify-content:flex-end;gap:5px;white-space:nowrap"><sc-if value="{{ r.stale }}" hint-placeholder-val="{{ false }}"><span title="{{ r.staleT }}" style="font-family:'Material Symbols Rounded';font-weight:300;font-size:15px;line-height:1;color:var(--warn);align-self:center">history</span></sc-if><span style="font-family:'Instrument Serif',serif;font-size:24px;line-height:1;font-variant-numeric:tabular-nums;color:{{ r.qc }};text-decoration:{{ r.qDeco }};text-decoration-color:var(--warn);text-underline-offset:4px">{{ r.qty }}</span><span style="font-size:12px;color:var(--ink-3)">{{ r.unit }}</span></span>
+                <span style="display:block;font-size:11.5px;color:{{ r.q2c }};margin-top:4px;white-space:nowrap">{{ r.q2 }}</span>
+              </span>
+              <span style="display:{{ ui.skPillD }};justify-content:flex-start"><span style="display:inline-flex;align-items:center;gap:6px;height:24px;padding:0 10px;border-radius:999px;font-size:12px;font-weight:600;background:{{ r.stBg }};color:{{ r.c }};white-space:nowrap">{{ r.st }}</span></span>
+              <span style="display:{{ ui.skPillD }};justify-content:flex-end;color:var(--ink-3)"><span style="font-family:'Material Symbols Rounded';font-weight:300;font-size:18px;line-height:1">chevron_right</span></span>
+            </button>
+          </sc-for>
+        </div>
+      </sc-if>
+      <sc-if value="{{ sk.state.show }}" hint-placeholder-val="{{ false }}">
+      <div style="min-height:300px;border-radius:18px;border:1px dashed var(--line-2);display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:28px;gap:10px;animation:rise .45s ease both">
+        <span style="font-family:'Material Symbols Rounded';font-weight:300;font-size:30px;line-height:1;color:var(--ink-3)">{{ sk.state.icon }}</span>
+        <div style="font-family:'Instrument Serif',serif;font-size:28px;line-height:1.1">{{ sk.state.title }}</div>
+        <p style="margin:0;max-width:420px;font-size:13.5px;line-height:1.55;color:var(--ink-2);text-wrap:pretty">{{ sk.state.body }}</p>
+        <sc-if value="{{ sk.state.hasCta }}" hint-placeholder-val="{{ true }}"><button onClick="{{ sk.state.run }}" style="margin-top:8px;height:38px;padding:0 18px;border-radius:999px;background:var(--solid);color:var(--solid-ink);font-size:13px;font-weight:600">{{ sk.state.cta }}</button></sc-if>
+      </div>
+    </sc-if>
+    </section>
+  </sc-if>
+
+  <sc-if value="{{ sk.tCount }}" hint-placeholder-val="{{ false }}">
+    <section style="display:flex;flex-wrap:wrap;gap:12px;align-items:center;animation:rise .4s cubic-bezier(.22,1,.36,1) both">
+      <sc-if value="{{ inv.multi }}" hint-placeholder-val="{{ false }}">
+        <div style="display:flex;padding:4px;border-radius:14px;background:var(--bg-2);border:1px solid var(--line);gap:2px;overflow-x:auto;max-width:100%">
+          <sc-for list="{{ inv.brs }}" as="b" hint-placeholder-count="3">
+            <button onClick="{{ b.pick }}" style="height:34px;padding:0 14px;border-radius:10px;font-size:13px;white-space:nowrap;display:flex;align-items:center;gap:6px;background:{{ b.bg }};color:{{ b.color }};box-shadow:{{ b.shadow }};font-weight:{{ b.fw }};transition:background .25s,color .25s,box-shadow .25s">{{ b.label }}<sc-if value="{{ b.off }}" hint-placeholder-val="{{ false }}"><span style="font-family:'Material Symbols Rounded';font-weight:300;font-size:14px;line-height:1;color:var(--warn)">cloud_off</span></sc-if></button>
+          </sc-for>
+        </div>
+      </sc-if>
+      <span style="font-size:13px;color:var(--ink-2)">{{ inv.progress }}</span>
+      <div style="flex:1"></div>
+      <sc-if value="{{ inv.editing }}" hint-placeholder-val="{{ true }}"><button onClick="{{ inv.fill }}" style="height:36px;padding:0 12px;border-radius:999px;font-size:12.5px;font-weight:500;color:var(--accent);display:flex;align-items:center;gap:6px;white-space:nowrap" style-hover="background:var(--accent-soft)"><span style="font-family:'Material Symbols Rounded';font-weight:300;font-size:17px;line-height:1">done_all</span>Le reste est conforme</button></sc-if>
+    </section>
+    <sc-if value="{{ inv.offWarn }}" hint-placeholder-val="{{ false }}">
+      <div style="display:flex;gap:12px;align-items:flex-start;padding:13px 16px;border-radius:14px;background:var(--warn-soft);font-size:12.5px;line-height:1.5;color:var(--ink)"><span style="font-family:'Material Symbols Rounded';font-weight:300;font-size:18px;line-height:1;color:var(--warn)">cloud_off</span><span>{{ inv.offTxt }}</span></div>
+    </sc-if>
+    <sc-if value="{{ inv.done.show }}" hint-placeholder-val="{{ false }}">
+      <div style="display:flex;gap:12px;align-items:center;padding:13px 16px;border-radius:14px;background:var(--pos-soft);font-size:13px;color:var(--ink);animation:rise .4s ease both"><span style="font-family:'Material Symbols Rounded';font-weight:300;font-size:19px;line-height:1;color:var(--pos)">task_alt</span><span style="flex:1">{{ inv.done.text }}</span></div>
+    </sc-if>
+    <section style="background:var(--surface);border-radius:24px;padding:{{ ui.tp }};min-width:0">
+      <sc-if value="{{ inv.editing }}" hint-placeholder-val="{{ true }}">
+        <sc-if value="{{ inv.hasItems }}" hint-placeholder-val="{{ true }}">
+          <div style="display:grid;grid-template-columns:{{ ui.invCols }};gap:14px;padding-bottom:10px;border-bottom:1px solid var(--line);font-size:11px;font-weight:500;letter-spacing:.08em;text-transform:uppercase;color:var(--ink-3)">
+            <span>Produit</span><span style="display:{{ ui.invExpD }};text-align:right">Attendu</span><span style="text-align:right">Compté</span><span style="text-align:right">Écart</span>
+          </div>
+          <sc-for list="{{ inv.rows }}" as="r" hint-placeholder-count="8">
+            <div style="display:grid;grid-template-columns:{{ ui.invCols }};gap:14px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)">
+              <span style="min-width:0"><span style="display:block;font-size:14px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{ r.name }}</span><span style="display:block;font-size:12px;color:var(--ink-3);margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{ r.sub }}</span></span>
+              <span style="display:{{ ui.invExpD }};text-align:right;font-size:14px;color:var(--ink-2);font-variant-numeric:tabular-nums;white-space:nowrap">{{ r.exp }}</span>
+              <input value="{{ r.val }}" onChange="{{ r.set }}" inputMode="numeric" placeholder="{{ r.ph }}" aria-label="{{ r.aria }}" style="width:100%;height:42px;border-radius:12px;border:1px solid {{ r.bd }};background:{{ r.bg }};padding:0 12px;font-size:15px;font-weight:600;text-align:right;font-variant-numeric:tabular-nums;outline:0;transition:border-color .2s,box-shadow .2s,background .2s" style-focus="border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)">
+              <span style="text-align:right;font-size:14px;font-weight:600;font-variant-numeric:tabular-nums;color:{{ r.dc }};white-space:nowrap">{{ r.diff }}</span>
+            </div>
+          </sc-for>
+          <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;margin-top:18px">
+            <span style="font-size:12.5px;color:var(--ink-3);max-width:420px;line-height:1.5">Comptez ce qui est physiquement présent. Les produits laissés vides ne seront pas modifiés.</span>
+            <div style="display:flex;gap:8px">
+              <sc-if value="{{ inv.canReset }}" hint-placeholder-val="{{ false }}"><button onClick="{{ inv.reset }}" style="height:46px;padding:0 16px;border-radius:14px;border:1px solid var(--line-2);font-size:13.5px;font-weight:600">Effacer</button></sc-if>
+              <button onClick="{{ inv.toReview }}" style="height:46px;padding:0 20px;border-radius:14px;background:var(--solid);color:var(--solid-ink);font-size:13.5px;font-weight:600;display:flex;align-items:center;gap:8px;white-space:nowrap;opacity:{{ inv.revOp }}">Vérifier les écarts<span style="font-family:'Material Symbols Rounded';font-weight:300;font-size:18px;line-height:1">arrow_forward</span></button>
+            </div>
+          </div>
+        </sc-if>
+        <sc-if value="{{ inv.state.show }}" hint-placeholder-val="{{ false }}">
+      <div style="min-height:300px;border-radius:18px;border:1px dashed var(--line-2);display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:28px;gap:10px;animation:rise .45s ease both">
+        <span style="font-family:'Material Symbols Rounded';font-weight:300;font-size:30px;line-height:1;color:var(--ink-3)">{{ inv.state.icon }}</span>
+        <div style="font-family:'Instrument Serif',serif;font-size:28px;line-height:1.1">{{ inv.state.title }}</div>
+        <p style="margin:0;max-width:420px;font-size:13.5px;line-height:1.55;color:var(--ink-2);text-wrap:pretty">{{ inv.state.body }}</p>
+        <sc-if value="{{ inv.state.hasCta }}" hint-placeholder-val="{{ true }}"><button onClick="{{ inv.state.run }}" style="margin-top:8px;height:38px;padding:0 18px;border-radius:999px;background:var(--solid);color:var(--solid-ink);font-size:13px;font-weight:600">{{ inv.state.cta }}</button></sc-if>
+      </div>
+    </sc-if>
+      </sc-if>
+      <sc-if value="{{ inv.review }}" hint-placeholder-val="{{ false }}">
+        <div style="animation:rise .45s cubic-bezier(.22,1,.36,1) both">
+          <div style="font-size:12px;font-weight:500;letter-spacing:.09em;text-transform:uppercase;color:var(--ink-3)">Vérification · {{ inv.brName }}</div>
+          <div style="margin-top:10px;font-family:'Instrument Serif',serif;font-size:40px;line-height:1.05">{{ inv.title }}</div>
+          <p style="margin:8px 0 0;font-size:13.5px;line-height:1.55;color:var(--ink-2);max-width:560px">{{ inv.summary }}</p>
+          <div style="margin-top:18px;border-top:1px solid var(--line)">
+            <sc-for list="{{ inv.diffs }}" as="r" hint-placeholder-count="3">
+              <div style="display:flex;align-items:center;gap:14px;padding:12px 0;border-bottom:1px solid var(--line)">
+                <span style="flex:1;min-width:0"><span style="display:block;font-size:14px;font-weight:600">{{ r.name }}</span><span style="display:block;font-size:12.5px;color:var(--ink-3);margin-top:3px;font-variant-numeric:tabular-nums">{{ r.line }}</span></span>
+                <span style="display:inline-flex;align-items:center;height:26px;padding:0 11px;border-radius:999px;font-size:13px;font-weight:600;background:{{ r.bg }};color:{{ r.c }};font-variant-numeric:tabular-nums;white-space:nowrap">{{ r.diff }}</span>
+              </div>
+            </sc-for>
+          </div>
+          <div style="display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;margin-top:20px">
+            <button onClick="{{ inv.back }}" style="height:46px;padding:0 16px;border-radius:14px;border:1px solid var(--line-2);font-size:13.5px;font-weight:600">Modifier le comptage</button>
+            <button onClick="{{ inv.validate }}" style="height:46px;padding:0 20px;border-radius:14px;background:var(--solid);color:var(--solid-ink);font-size:13.5px;font-weight:600;display:flex;align-items:center;gap:8px;white-space:nowrap"><span style="font-family:'Material Symbols Rounded';font-weight:300;font-size:18px;line-height:1">check</span>Valider l’inventaire</button>
+          </div>
+        </div>
+      </sc-if>
+    </section>
+  </sc-if>
+
+  <sc-if value="{{ sk.tHist }}" hint-placeholder-val="{{ false }}">
+    <section style="display:flex;flex-direction:column;gap:12px;animation:rise .4s cubic-bezier(.22,1,.36,1) both">
+      <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center">
+        <label style="display:flex;align-items:center;flex:{{ ui.prSearchFlex }};height:42px;border-radius:14px;background:var(--surface);border:1px solid var(--line-2)">
+        <span style="font-family:'Material Symbols Rounded';font-weight:300;font-size:19px;line-height:1;color:var(--ink-3);margin-left:13px">search</span>
+        <input value="{{ hi.q }}" onChange="{{ hi.setQ }}" placeholder="Rechercher un produit" aria-label="Rechercher un produit" style="flex:1;min-width:0;height:100%;border:0;outline:0;background:transparent;padding:0 10px;font-size:13.5px">
+        <sc-if value="{{ hi.qOn }}" hint-placeholder-val="{{ false }}"><button onClick="{{ hi.clearQ }}" aria-label="Effacer" style="width:30px;height:30px;margin-right:6px;border-radius:50%;display:grid;place-items:center;color:var(--ink-2)" style-hover="background:var(--hover)"><span style="font-family:'Material Symbols Rounded';font-weight:300;font-size:17px;line-height:1">close</span></button></sc-if>
+      </label>
+        <button onClick="{{ hi.toggleF }}" style="height:42px;display:flex;align-items:center;gap:8px;padding:0 14px;border-radius:14px;background:{{ hi.fBtn.bg }};border:1px solid {{ hi.fBtn.bd }};font-size:13px;font-weight:500;white-space:nowrap;transition:background .25s,border-color .25s"><span style="font-family:'Material Symbols Rounded';font-weight:300;font-size:18px;line-height:1">{{ hi.fBtn.ic }}</span>Filtres<sc-if value="{{ hi.fBtn.n }}" hint-placeholder-val="{{ false }}"><span style="min-width:20px;height:20px;padding:0 6px;border-radius:10px;background:var(--accent);color:var(--accent-ink);font-size:11px;font-weight:600;display:grid;place-items:center">{{ hi.fBtn.n }}</span></sc-if></button>
+        <div style="flex:1"></div>
+        <span style="display:flex;align-items:center;gap:6px;font-size:12.5px;color:var(--ink-3);white-space:nowrap"><span style="font-family:'Material Symbols Rounded';font-weight:300;font-size:15px;line-height:1">lock</span>Lecture seule</span>
+      </div>
+      <sc-if value="{{ hi.fOpen }}" hint-placeholder-val="{{ false }}">
+        <div style="display:flex;flex-direction:column;gap:8px;animation:rise .35s cubic-bezier(.22,1,.36,1) both">
+          <div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center"><span style="font-size:12px;color:var(--ink-3);width:92px">Mouvement</span><sc-for list="{{ hi.types }}" as="f" hint-placeholder-count="5"><button onClick="{{ f.pick }}" style="flex:none;height:32px;padding:0 13px;border-radius:999px;font-size:12.5px;font-weight:500;background:{{ f.bg }};color:{{ f.color }};border:1px solid {{ f.border }};display:flex;gap:6px;align-items:center;white-space:nowrap;transition:background .2s,color .2s,border-color .2s">{{ f.label }}<span style="opacity:.6;font-variant-numeric:tabular-nums">{{ f.n }}</span></button></sc-for></div>
+          <sc-if value="{{ hi.multi }}" hint-placeholder-val="{{ false }}"><div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center"><span style="font-size:12px;color:var(--ink-3);width:92px">Établissement</span><sc-for list="{{ hi.brs }}" as="f" hint-placeholder-count="3"><button onClick="{{ f.pick }}" style="flex:none;height:32px;padding:0 13px;border-radius:999px;font-size:12.5px;font-weight:500;background:{{ f.bg }};color:{{ f.color }};border:1px solid {{ f.border }};display:flex;gap:6px;align-items:center;white-space:nowrap;transition:background .2s,color .2s,border-color .2s">{{ f.label }}<span style="opacity:.6;font-variant-numeric:tabular-nums">{{ f.n }}</span></button></sc-for></div></sc-if>
+        </div>
+      </sc-if>
+    </section>
+    <section style="background:var(--surface);border-radius:24px;padding:{{ ui.tp }};min-width:0">
+      <sc-if value="{{ hi.show }}" hint-placeholder-val="{{ true }}">
+        <div style="opacity:{{ sales.tb.op }};transform:translateY({{ sales.tb.y }}px);transition:{{ sales.tb.tr }}">
+          <sc-for list="{{ hi.groups }}" as="g" hint-placeholder-count="2">
+            <div style="padding-bottom:6px">
+              <div style="display:flex;align-items:baseline;gap:10px;padding:14px 0 8px;border-bottom:1px solid var(--line)"><span style="font-family:'Instrument Serif',serif;font-size:23px;line-height:1.1">{{ g.day }}</span><span style="font-size:12px;color:var(--ink-3)">{{ g.n }}</span></div>
+              <sc-for list="{{ g.rows }}" as="r" hint-placeholder-count="5">
+                <div style="display:grid;grid-template-columns:{{ ui.hCols }};gap:14px;align-items:center;padding:11px 0;border-bottom:1px solid var(--line)">
+                  <sc-if value="{{ ui.notMobile }}" hint-placeholder-val="{{ true }}"><span style="font-size:13px;color:var(--ink-3);font-variant-numeric:tabular-nums">{{ r.time }}</span></sc-if>
+                  <span style="min-width:0"><span style="display:block;font-size:14px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{ r.name }}</span><span style="display:block;font-size:12px;color:var(--ink-3);margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{ r.sub }}</span></span>
+                  <span style="display:{{ ui.hReasonD }};min-width:0"><span style="display:flex;align-items:center;gap:7px;font-size:13px;color:var(--ink-2)"><span style="width:6px;height:6px;border-radius:50%;flex:none;background:{{ r.tc }}"></span><span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{ r.reason }}</span></span><sc-if value="{{ r.hasNote }}" hint-placeholder-val="{{ false }}"><span style="display:block;font-size:12px;color:var(--ink-3);margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-style:italic">« {{ r.note }} »</span></sc-if></span>
+                  <span style="display:{{ ui.hByD }};font-size:13px;color:var(--ink-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{ r.by }}</span>
+                  <span style="text-align:right;white-space:nowrap"><span style="display:block;font-size:14.5px;font-weight:600;font-variant-numeric:tabular-nums;color:{{ r.dc }}">{{ r.d }}</span><sc-if value="{{ r.pending }}" hint-placeholder-val="{{ false }}"><span style="display:inline-flex;align-items:center;gap:3px;font-size:11px;font-weight:600;color:var(--warn);margin-top:3px"><span style="font-family:'Material Symbols Rounded';font-weight:300;font-size:13px;line-height:1">cloud_off</span>En attente</span></sc-if></span>
+                </div>
+              </sc-for>
+            </div>
+          </sc-for>
+          <sc-if value="{{ hi.more }}" hint-placeholder-val="{{ false }}"><div style="display:flex;justify-content:center;padding-top:16px"><button onClick="{{ hi.loadMore }}" style="height:36px;padding:0 16px;border-radius:999px;border:1px solid var(--line-2);font-size:12.5px;font-weight:500" style-hover="background:var(--hover)">{{ hi.moreLabel }}</button></div></sc-if>
+        </div>
+      </sc-if>
+      <sc-if value="{{ hi.state.show }}" hint-placeholder-val="{{ false }}">
+      <div style="min-height:300px;border-radius:18px;border:1px dashed var(--line-2);display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:28px;gap:10px;animation:rise .45s ease both">
+        <span style="font-family:'Material Symbols Rounded';font-weight:300;font-size:30px;line-height:1;color:var(--ink-3)">{{ hi.state.icon }}</span>
+        <div style="font-family:'Instrument Serif',serif;font-size:28px;line-height:1.1">{{ hi.state.title }}</div>
+        <p style="margin:0;max-width:420px;font-size:13.5px;line-height:1.55;color:var(--ink-2);text-wrap:pretty">{{ hi.state.body }}</p>
+        <sc-if value="{{ hi.state.hasCta }}" hint-placeholder-val="{{ true }}"><button onClick="{{ hi.state.run }}" style="margin-top:8px;height:38px;padding:0 18px;border-radius:999px;background:var(--solid);color:var(--solid-ink);font-size:13px;font-weight:600">{{ hi.state.cta }}</button></sc-if>
+      </div>
+    </sc-if>
+    </section>
+  </sc-if>
+
+  <div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:4px 2px 8px;font-size:12px;color:var(--ink-3)">
+    <span>Les ventes encaissées sont déduites automatiquement du stock. Les mouvements enregistrés ne peuvent pas être modifiés.</span>
+    <span>{{ sk.foot }}</span>
+  </div>
+</div>
+
+<div onClick="{{ closeStock }}" style="position:fixed;inset:0;z-index:83;background:rgba(20,16,12,.34);opacity:{{ sd.op }};pointer-events:{{ sd.pe }};transition:opacity .4s"></div>
+<aside style="position:fixed;top:0;right:0;bottom:0;z-index:93;width:{{ ui.edW }};background:var(--surface-2);box-shadow:var(--shadow-pop);transform:{{ sd.tf }};transition:transform .6s cubic-bezier(.22,1,.36,1);display:flex;flex-direction:column">
+  <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 18px 14px 28px;border-bottom:1px solid var(--line)">
+    <span style="font-size:12px;font-weight:500;letter-spacing:.09em;text-transform:uppercase;color:var(--ink-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{ sd.kicker }}</span>
+    <button onClick="{{ closeStock }}" aria-label="Fermer" style="width:36px;height:36px;border-radius:50%;display:grid;place-items:center" style-hover="background:var(--hover)"><span style="font-family:'Material Symbols Rounded';font-weight:300;font-size:20px;line-height:1">close</span></button>
+  </div>
+  <div style="flex:1;overflow-y:auto">
+    <sc-if value="{{ sd.has }}" hint-placeholder-val="{{ false }}">
+      <div style="padding:{{ ui.odPad }};display:flex;flex-direction:column;gap:24px">
+        <div style="animation:rise .5s cubic-bezier(.22,1,.36,1) .06s both">
+          <h3 style="margin:0;font-family:'Instrument Serif',serif;font-weight:400;font-size:38px;line-height:1.02;letter-spacing:-.01em">{{ sd.name }}</h3>
+          <div style="font-size:13px;color:var(--ink-3);margin-top:8px">{{ sd.sub }}</div>
+        </div>
+        <sc-if value="{{ sd.untracked }}" hint-placeholder-val="{{ false }}">
+          <div style="border:1px dashed var(--line-2);border-radius:18px;padding:24px;display:flex;flex-direction:column;align-items:flex-start;gap:10px;animation:rise .5s cubic-bezier(.22,1,.36,1) .1s both">
+            <span style="font-family:'Material Symbols Rounded';font-weight:300;font-size:26px;line-height:1;color:var(--ink-3)">inventory_2</span>
+            <div style="font-family:'Instrument Serif',serif;font-size:26px;line-height:1.1">Stock non suivi</div>
+            <p style="margin:0;font-size:13.5px;line-height:1.55;color:var(--ink-2)">Pratique pour les produits préparés à la demande, comme les cafés. Activez le suivi pour les produits que vous achetez ou préparez à l’avance : vous serez prévenu quand il en reste peu.</p>
+            <button onClick="{{ sd.startTrack }}" style="margin-top:6px;height:42px;padding:0 18px;border-radius:14px;background:var(--solid);color:var(--solid-ink);font-size:13.5px;font-weight:600;display:flex;align-items:center;gap:8px"><span style="font-family:'Material Symbols Rounded';font-weight:300;font-size:18px;line-height:1">add_chart</span>Suivre ce stock</button>
+          </div>
+        </sc-if>
+        <sc-if value="{{ sd.tracked }}" hint-placeholder-val="{{ true }}">
+          <sc-if value="{{ sd.multi }}" hint-placeholder-val="{{ false }}">
+            <div style="animation:rise .5s cubic-bezier(.22,1,.36,1) .1s both">
+              <div style="display:flex;justify-content:space-between;align-items:baseline;gap:10px;font-size:12.5px;font-weight:500;color:var(--ink-2);margin-bottom:8px;white-space:nowrap"><span>Établissement</span><span style="font-weight:400;color:var(--ink-3);min-width:0;overflow:hidden;text-overflow:ellipsis">Touchez pour choisir</span></div>
+              <div style="display:flex;flex-direction:column;gap:6px">
+                <sc-for list="{{ sd.brs }}" as="b" hint-placeholder-count="3">
+                  <button onClick="{{ b.pick }}" style="display:flex;align-items:center;gap:12px;padding:12px 14px;border-radius:14px;border:1px solid {{ b.bd }};background:{{ b.bg }};text-align:left;transition:border-color .2s,background .2s">
+                    <span style="width:16px;height:16px;border-radius:50%;flex:none;border:1.5px solid {{ b.rb }};display:grid;place-items:center;transition:border-color .2s"><span style="width:8px;height:8px;border-radius:50%;background:var(--accent);transform:scale({{ b.dot }});transition:transform .3s cubic-bezier(.3,1.5,.5,1)"></span></span>
+                    <span style="flex:1;min-width:0"><span style="display:block;font-size:14px;font-weight:500">{{ b.name }}</span><span style="display:block;font-size:12px;color:{{ b.subC }};margin-top:2px">{{ b.sub }}</span></span>
+                    <span style="font-family:'Instrument Serif',serif;font-size:22px;line-height:1;font-variant-numeric:tabular-nums;color:{{ b.c }}">{{ b.n }}</span>
+                  </button>
+                </sc-for>
+              </div>
+            </div>
+          </sc-if>
+          <div style="display:flex;align-items:flex-end;justify-content:space-between;gap:16px;padding:18px 0;border-top:1px solid var(--line);border-bottom:1px solid var(--line);flex-wrap:wrap;animation:rise .5s cubic-bezier(.22,1,.36,1) .12s both">
+            <div>
+              <div style="font-size:12.5px;color:var(--ink-3)">{{ sd.curLbl }}</div>
+              <div style="display:flex;align-items:baseline;gap:8px;margin-top:6px"><span style="font-family:'Instrument Serif',serif;font-size:56px;line-height:.95;font-variant-numeric:tabular-nums;color:{{ sd.curC }}">{{ sd.cur }}</span><span style="font-size:14px;color:var(--ink-2)">{{ sd.unitL }}</span></div>
+            </div>
+            <div style="display:flex;flex-direction:column;align-items:flex-end;gap:6px">
+              <span style="display:inline-flex;align-items:center;height:26px;padding:0 11px;border-radius:999px;font-size:12px;font-weight:600;background:{{ sd.stBg }};color:{{ sd.curC }}">{{ sd.st }}</span>
+              <span style="font-size:12px;color:{{ sd.noteC }};text-align:right">{{ sd.curNote }}</span>
+            </div>
+          </div>
+          <sc-if value="{{ sd.hint.show }}" hint-placeholder-val="{{ false }}">
+            <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;padding:13px 16px;border-radius:14px;background:{{ sd.hint.bg }};font-size:12.5px;line-height:1.5;color:var(--ink);margin-top:-8px;animation:rise .35s ease both">
+              <span style="font-family:'Material Symbols Rounded';font-weight:300;font-size:18px;line-height:1;color:{{ sd.hint.c }}">{{ sd.hint.icon }}</span><span style="flex:1;min-width:180px">{{ sd.hint.text }}</span>
+              <button onClick="{{ sd.hint.run }}" style="height:32px;padding:0 14px;border-radius:999px;background:var(--solid);color:var(--solid-ink);font-size:12.5px;font-weight:600;white-space:nowrap">{{ sd.hint.cta }}</button>
+            </div>
+          </sc-if>
+          <div style="animation:rise .5s cubic-bezier(.22,1,.36,1) .16s both">
+            <div style="display:flex;padding:4px;border-radius:14px;background:var(--bg-2);border:1px solid var(--line);gap:2px">
+              <sc-for list="{{ sd.modes }}" as="m" hint-placeholder-count="3">
+                <button onClick="{{ m.pick }}" style="flex:1;height:38px;border-radius:10px;font-size:13px;display:flex;align-items:center;justify-content:center;gap:6px;background:{{ m.bg }};color:{{ m.color }};box-shadow:{{ m.shadow }};font-weight:{{ m.fw }};transition:background .25s,color .25s,box-shadow .25s"><span style="font-family:'Material Symbols Rounded';font-weight:300;font-size:17px;line-height:1">{{ m.icon }}</span>{{ m.label }}</button>
+              </sc-for>
+            </div>
+          </div>
+          <div style="display:grid;grid-template-columns:{{ ui.edCols }};gap:14px;animation:rise .5s cubic-bezier(.22,1,.36,1) .2s both">
+            <div>
+              <div style="display:flex;justify-content:space-between;align-items:baseline;gap:10px;font-size:12.5px;font-weight:500;color:var(--ink-2);margin-bottom:8px;white-space:nowrap"><span>{{ sd.qLbl }}</span><span style="font-weight:400;color:var(--ink-3);min-width:0;overflow:hidden;text-overflow:ellipsis">{{ sd.unitL }}</span></div>
+              <div style="display:flex;align-items:center;height:52px;border-radius:14px;border:1px solid {{ sd.qBd }};background:var(--surface);transition:border-color .2s">
+                <button onClick="{{ sd.dec }}" aria-label="Moins" style="width:48px;height:100%;display:grid;place-items:center;color:var(--ink-2)" style-hover="color:var(--ink)"><span style="font-family:'Material Symbols Rounded';font-weight:300;font-size:20px;line-height:1">remove</span></button>
+                <input value="{{ sd.qv }}" onChange="{{ sd.setQ }}" inputMode="numeric" placeholder="0" aria-label="{{ sd.qLbl }}" style="flex:1;min-width:0;height:100%;border:0;outline:0;background:transparent;text-align:center;font-family:'Instrument Serif',serif;font-size:28px;font-variant-numeric:tabular-nums">
+                <button onClick="{{ sd.inc }}" aria-label="Plus" style="width:48px;height:100%;display:grid;place-items:center;color:var(--ink-2)" style-hover="color:var(--ink)"><span style="font-family:'Material Symbols Rounded';font-weight:300;font-size:20px;line-height:1">add</span></button>
+              </div>
+              <sc-if value="{{ sd.hasQErr }}" hint-placeholder-val="{{ false }}"><div style="display:flex;align-items:center;gap:6px;font-size:12.5px;color:var(--neg);margin-top:7px;animation:rise .3s ease both"><span style="font-family:'Material Symbols Rounded';font-weight:300;font-size:15px;line-height:1">error</span>{{ sd.qErr }}</div></sc-if>
+            </div>
+            <div style="display:flex;flex-direction:column;justify-content:flex-end">
+              <div style="display:flex;justify-content:space-between;align-items:baseline;gap:10px;font-size:12.5px;font-weight:500;color:var(--ink-2);margin-bottom:8px;white-space:nowrap"><span>Après validation</span></div>
+              <div style="height:52px;display:flex;align-items:center;gap:10px;padding:0 4px;font-variant-numeric:tabular-nums">
+                <span style="font-family:'Instrument Serif',serif;font-size:26px;color:var(--ink-3)">{{ sd.cur }}</span><span style="font-family:'Material Symbols Rounded';font-weight:300;font-size:20px;line-height:1;color:var(--ink-3)">arrow_forward</span><span style="font-family:'Instrument Serif',serif;font-size:30px;color:{{ sd.afterC }};transition:color .3s">{{ sd.after }}</span><span style="font-size:12px;font-weight:600;color:{{ sd.afterC }};white-space:nowrap">{{ sd.afterSt }}</span>
+              </div>
+            </div>
+          </div>
+          <div style="animation:rise .5s cubic-bezier(.22,1,.36,1) .24s both">
+            <div style="display:flex;justify-content:space-between;align-items:baseline;gap:10px;font-size:12.5px;font-weight:500;color:var(--ink-2);margin-bottom:8px;white-space:nowrap"><span>Motif</span></div>
+            <div style="display:flex;flex-wrap:wrap;gap:6px">
+              <sc-for list="{{ sd.reasons }}" as="f" hint-placeholder-count="4">
+                <button onClick="{{ f.pick }}" style="height:34px;padding:0 14px;border-radius:999px;font-size:13px;font-weight:500;background:{{ f.bg }};color:{{ f.color }};border:1px solid {{ f.border }};white-space:nowrap;transition:background .2s,color .2s,border-color .2s">{{ f.label }}</button>
+              </sc-for>
+            </div>
+            <sc-if value="{{ sd.hasRErr }}" hint-placeholder-val="{{ false }}"><div style="display:flex;align-items:center;gap:6px;font-size:12.5px;color:var(--neg);margin-top:7px;animation:rise .3s ease both"><span style="font-family:'Material Symbols Rounded';font-weight:300;font-size:15px;line-height:1">error</span>{{ sd.rErr }}</div></sc-if>
+          </div>
+          <div style="animation:rise .5s cubic-bezier(.22,1,.36,1) .28s both">
+            <div style="display:flex;justify-content:space-between;align-items:baseline;gap:10px;font-size:12.5px;font-weight:500;color:var(--ink-2);margin-bottom:8px;white-space:nowrap"><span>Note</span><span style="font-weight:400;color:var(--ink-3);min-width:0;overflow:hidden;text-overflow:ellipsis">Facultatif</span></div>
+            <input value="{{ sd.note }}" onChange="{{ sd.setNote }}" placeholder="ex. Bon de livraison n° 2481" style="width:100%;height:46px;border-radius:12px;border:1px solid var(--line-2);background:var(--surface);padding:0 14px;font-size:14px;outline:0;transition:border-color .2s,box-shadow .2s" style-focus="border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)">
+          </div>
+          <sc-if value="{{ sd.offWarn }}" hint-placeholder-val="{{ false }}">
+            <div style="display:flex;gap:12px;align-items:flex-start;padding:13px 16px;border-radius:14px;background:var(--warn-soft);font-size:12.5px;line-height:1.5;color:var(--ink)"><span style="font-family:'Material Symbols Rounded';font-weight:300;font-size:18px;line-height:1;color:var(--warn)">cloud_off</span><span>{{ sd.offTxt }}</span></div>
+          </sc-if>
+          <div style="border:1px solid var(--line);border-radius:16px">
+            <button onClick="{{ sd.toggleSet }}" style="width:100%;display:flex;align-items:center;gap:12px;padding:14px 16px;text-align:left">
+              <span style="width:34px;height:34px;border-radius:10px;flex:none;display:grid;place-items:center;background:var(--hover);color:var(--ink-2)"><span style="font-family:'Material Symbols Rounded';font-weight:300;font-size:18px;line-height:1">tune</span></span>
+              <span style="flex:1;min-width:0"><span style="display:block;font-size:14px;font-weight:600">Réglages du suivi</span><span style="display:block;font-size:12px;color:var(--ink-3);margin-top:2px">{{ sd.setSum }}</span></span>
+              <span style="font-family:'Material Symbols Rounded';font-weight:300;font-size:20px;line-height:1;color:var(--ink-3);transform:rotate({{ sd.setRot }}deg);transition:transform .35s cubic-bezier(.3,1.4,.5,1)">expand_more</span>
+            </button>
+            <sc-if value="{{ sd.setOpen }}" hint-placeholder-val="{{ false }}">
+              <div style="padding:4px 16px 16px;border-top:1px solid var(--line);display:flex;flex-direction:column;gap:16px;animation:rise .35s cubic-bezier(.22,1,.36,1) both">
+                <button onClick="{{ sd.togTrack }}" style="display:flex;align-items:center;gap:12px;padding-top:12px;text-align:left"><span style="flex:1"><span style="display:block;font-size:14px;font-weight:500">Suivre le stock de ce produit</span><span style="display:block;font-size:12px;color:var(--ink-3);margin-top:2px">Les ventes sont déduites automatiquement</span></span><span style="position:relative;width:30px;height:18px;border-radius:9px;flex:none;background:{{ sd.trkTrack }};transition:background .25s"><span style="position:absolute;top:2px;left:{{ sd.trkX }}px;width:14px;height:14px;border-radius:50%;background:#fff;box-shadow:0 1px 2px rgba(0,0,0,.25);transition:left .35s cubic-bezier(.3,1.5,.5,1)"></span></span></button>
+                <div>
+                  <div style="display:flex;justify-content:space-between;align-items:baseline;gap:10px;font-size:12.5px;font-weight:500;color:var(--ink-2);margin-bottom:8px;white-space:nowrap"><span>Prévenir quand il reste</span><span style="font-weight:400;color:var(--ink-3);min-width:0;overflow:hidden;text-overflow:ellipsis">Pour tous les établissements</span></div>
+                  <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+                    <label style="display:flex;align-items:center;height:44px;width:120px;border-radius:12px;border:1px solid {{ sd.thrBd }};background:var(--surface);padding:0 12px;gap:6px"><input value="{{ sd.thr }}" onChange="{{ sd.setThr }}" inputMode="numeric" style="flex:1;min-width:0;border:0;outline:0;background:transparent;font-size:15px;font-weight:600;text-align:right;font-variant-numeric:tabular-nums"></label>
+                    <div style="display:flex;padding:4px;border-radius:14px;background:var(--bg-2);border:1px solid var(--line);gap:2px"><sc-for list="{{ sd.units }}" as="u" hint-placeholder-count="3"><button onClick="{{ u.pick }}" style="height:34px;padding:0 12px;border-radius:10px;font-size:12.5px;white-space:nowrap;background:{{ u.bg }};color:{{ u.color }};box-shadow:{{ u.shadow }};font-weight:{{ u.fw }};transition:background .25s,color .25s,box-shadow .25s">{{ u.label }}</button></sc-for></div>
+                  </div>
+                  <sc-if value="{{ sd.hasThrErr }}" hint-placeholder-val="{{ false }}"><div style="display:flex;align-items:center;gap:6px;font-size:12.5px;color:var(--neg);margin-top:7px;animation:rise .3s ease both"><span style="font-family:'Material Symbols Rounded';font-weight:300;font-size:15px;line-height:1">error</span>{{ sd.thrErr }}</div></sc-if>
+                </div>
+                <sc-if value="{{ sd.setDirty }}" hint-placeholder-val="{{ false }}"><button onClick="{{ sd.saveSet }}" style="align-self:flex-start;height:38px;padding:0 16px;border-radius:12px;background:var(--solid);color:var(--solid-ink);font-size:13px;font-weight:600;animation:rise .3s ease both">Enregistrer les réglages</button></sc-if>
+              </div>
+            </sc-if>
+          </div>
+          <div>
+            <div style="display:flex;justify-content:space-between;align-items:baseline;gap:10px"><span style="font-size:11px;font-weight:500;letter-spacing:.09em;text-transform:uppercase;color:var(--ink-3)">Derniers mouvements</span><button onClick="{{ sd.toHist }}" style="font-size:12.5px;font-weight:500;color:var(--accent);display:flex;align-items:center;gap:2px">Historique<span style="font-family:'Material Symbols Rounded';font-weight:300;font-size:16px;line-height:1">arrow_forward</span></button></div>
+            <div style="margin-top:6px">
+              <sc-for list="{{ sd.moves }}" as="m" hint-placeholder-count="3">
+                <div style="display:flex;align-items:center;gap:12px;padding:10px 0;border-bottom:1px solid var(--line)">
+                  <span style="width:6px;height:6px;border-radius:50%;flex:none;background:{{ m.tc }}"></span>
+                  <span style="flex:1;min-width:0"><span style="display:block;font-size:13.5px">{{ m.reason }}</span><span style="display:block;font-size:12px;color:var(--ink-3);margin-top:2px">{{ m.sub }}</span></span>
+                  <span style="font-size:14px;font-weight:600;font-variant-numeric:tabular-nums;color:{{ m.dc }};white-space:nowrap">{{ m.d }}</span>
+                </div>
+              </sc-for>
+            </div>
+          </div>
+        </sc-if>
+      </div>
+    </sc-if>
+  </div>
+  <sc-if value="{{ sd.foot }}" hint-placeholder-val="{{ false }}">
+    <sc-if value="{{ sd.confirm }}" hint-placeholder-val="{{ false }}">
+      <div style="padding:16px 28px 20px;border-top:1px solid var(--line);display:flex;gap:10px;align-items:center;flex-wrap:wrap;animation:rise .3s ease both">
+        <span style="flex:1 1 200px;min-width:0"><span style="display:block;font-size:12px;color:var(--ink-3)">Confirmer le mouvement</span><span style="display:block;font-size:14px;font-weight:600;margin-top:3px">{{ sd.cSum }}</span></span>
+        <button onClick="{{ sd.edit }}" style="height:46px;padding:0 16px;border-radius:14px;border:1px solid var(--line-2);font-size:13.5px;font-weight:600">Modifier</button>
+        <button onClick="{{ sd.commit }}" style="height:46px;padding:0 20px;border-radius:14px;background:var(--solid);color:var(--solid-ink);font-size:13.5px;font-weight:600;display:flex;align-items:center;gap:8px;white-space:nowrap"><span style="font-family:'Material Symbols Rounded';font-weight:300;font-size:18px;line-height:1;animation:{{ sd.spin }}">{{ sd.cIcon }}</span>{{ sd.cLabel }}</button>
+      </div>
+    </sc-if>
+    <sc-if value="{{ sd.noConfirm }}" hint-placeholder-val="{{ true }}">
+      <div style="padding:16px 28px 20px;border-top:1px solid var(--line);display:flex;gap:10px;justify-content:flex-end">
+        <button onClick="{{ closeStock }}" style="height:46px;padding:0 18px;border-radius:14px;border:1px solid var(--line-2);font-size:13.5px;font-weight:600">Annuler</button>
+        <button onClick="{{ sd.check }}" style="height:46px;padding:0 20px;border-radius:14px;background:var(--solid);color:var(--solid-ink);font-size:13.5px;font-weight:600;display:flex;align-items:center;gap:8px;white-space:nowrap">Continuer<span style="font-family:'Material Symbols Rounded';font-weight:300;font-size:18px;line-height:1">arrow_forward</span></button>
+      </div>
+    </sc-if>
+  </sc-if>
+</aside>
+</div>

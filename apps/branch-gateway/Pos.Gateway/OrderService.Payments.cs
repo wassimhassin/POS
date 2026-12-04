@@ -43,7 +43,7 @@ public sealed partial class OrderService
 
         ValidateAllocationShape(request);
 
-        return Execute(session, actor, SyncEventTypes.RecordPayment, orderId, request.OperationId, request, (connection, tx, now) =>
+        var paid = Execute(session, actor, SyncEventTypes.RecordPayment, orderId, request.OperationId, request, (connection, tx, now) =>
         {
             var order = LoadOrder(connection, tx, orderId) ?? throw NotFound();
             RequirePayable(order);
@@ -104,9 +104,21 @@ public sealed partial class OrderService
                 update.ExecuteNonQuery();
             }
 
+            // Phase 2.4G: a settled order deducts its tracked products, in this same transaction (once per order and product).
+            if (request.AmountMinor == due)
+            {
+                if (Stock is not null) StockService.DeductSale(connection, tx, orderId, request.OperationId, actor, session.TerminalId, now);
+            }
+
             BumpVersion(connection, tx, orderId, session.TerminalId, actor, now);
             return new Applied(orderId, request.ExpectedVersion, [], []);
         });
+        if (!paid.Replayed && paid.Order.PaidAt is not null)
+        {
+            Stock?.Notify();
+        }
+
+        return paid;
     }
 
     /// <summary>

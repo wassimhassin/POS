@@ -449,6 +449,109 @@ public sealed class QrSubmissionRecord
     public DateTimeOffset? DeliveredAt { get; set; }
 }
 
+/// <summary>Phase 2.4G (doc 28): a product's stock at a branch, mirrored from the gateway's last stock event.</summary>
+public sealed class BranchStockItem
+{
+    public Guid OrganizationId { get; set; }
+    public Guid BusinessId { get; set; }
+    public Guid BranchId { get; set; }
+    public string ProductId { get; set; } = "";
+    public bool Tracked { get; set; }
+    public int Quantity { get; set; }
+    public int Threshold { get; set; }
+    public string Unit { get; set; } = "";
+    public int Reserved { get; set; }
+    public DateTimeOffset UpdatedAt { get; set; }
+    public long LastSequence { get; set; }
+}
+
+/// <summary>Phase 2.4G: a branch's stock policy and the sequence of the commands sent to its gateway.</summary>
+public sealed class BranchStockState
+{
+    public Guid OrganizationId { get; set; }
+    public Guid BusinessId { get; set; }
+    public Guid BranchId { get; set; }
+    public bool BlockOversell { get; set; } = true;
+    public long CommandSeq { get; set; }
+    public DateTimeOffset? ReportedAt { get; set; }
+
+    /// <summary>The gateway's last pull of the commands: older than a few minutes, the dashboard shows the branch disconnected.</summary>
+    public DateTimeOffset? PulledAt { get; set; }
+}
+
+/// <summary>Phase 2.4G: one movement of a branch's stock ledger (immutable, as recorded by the gateway).</summary>
+public sealed class StockMovementRecord
+{
+    public Guid OrganizationId { get; set; }
+    public Guid BusinessId { get; set; }
+    public Guid BranchId { get; set; }
+    public Guid Id { get; set; }
+    public string ProductId { get; set; } = "";
+    public string Kind { get; set; } = "";
+    public int Delta { get; set; }
+    public int Previous { get; set; }
+    public int Next { get; set; }
+    public string Reason { get; set; } = "";
+    public string? Note { get; set; }
+    public string? ByName { get; set; }
+    public string? ApprovedByName { get; set; }
+    public string? Reference { get; set; }
+    public string? OrderId { get; set; }
+    public Guid? CommandId { get; set; }
+    public DateTimeOffset At { get; set; }
+    public long Sequence { get; set; }
+}
+
+/// <summary>Phase 2.4G: a change requested from the dashboard, pulled and applied by the branch gateway in <see cref="Seq"/> order.</summary>
+public sealed class StockCommandRecord
+{
+    public Guid OrganizationId { get; set; }
+    public Guid BusinessId { get; set; }
+    public Guid BranchId { get; set; }
+    public Guid Id { get; set; }
+    public long Seq { get; set; }
+    public string Kind { get; set; } = "";
+    public string Payload { get; set; } = "{}";
+    public string Status { get; set; } = "pending";
+    public string? Error { get; set; }
+    public Guid CreatedBy { get; set; }
+    public string CreatedByName { get; set; } = "";
+    public DateTimeOffset CreatedAt { get; set; }
+    public DateTimeOffset? ResolvedAt { get; set; }
+}
+
+/// <summary>Phase 2.4G: an in-app notification of an organization (stock alerts), read per user.</summary>
+public sealed class NotificationRecord
+{
+    public Guid OrganizationId { get; set; }
+    public Guid Id { get; set; }
+    public Guid? BusinessId { get; set; }
+    public Guid? BranchId { get; set; }
+    public string Kind { get; set; } = "";
+    public string? ProductId { get; set; }
+    public string Title { get; set; } = "";
+    public string Body { get; set; } = "";
+    public DateTimeOffset CreatedAt { get; set; }
+    public DateTimeOffset? EmailedAt { get; set; }
+}
+
+public sealed class NotificationRead
+{
+    public Guid OrganizationId { get; set; }
+    public Guid NotificationId { get; set; }
+    public Guid UserId { get; set; }
+    public DateTimeOffset ReadAt { get; set; }
+}
+
+/// <summary>Phase 2.4G: a member's notification choices for an organization (critical stock alerts by email: opt-in).</summary>
+public sealed class NotificationPreference
+{
+    public Guid OrganizationId { get; set; }
+    public Guid UserId { get; set; }
+    public bool StockEmail { get; set; }
+    public DateTimeOffset UpdatedAt { get; set; }
+}
+
 /// <summary>Cloud-side statuses of a submission, before the gateway's (<see cref="Pos.Sync.QrProtocol"/>).</summary>
 public static class QrSubmissionStatus
 {
@@ -511,6 +614,13 @@ public sealed class CloudDb(DbContextOptions<CloudDb> options) : IdentityUserCon
     public DbSet<QrTableCode> QrTableCodes => Set<QrTableCode>();
     public DbSet<QrSession> QrSessions => Set<QrSession>();
     public DbSet<QrSubmissionRecord> QrSubmissions => Set<QrSubmissionRecord>();
+    public DbSet<BranchStockItem> BranchStockItems => Set<BranchStockItem>();
+    public DbSet<BranchStockState> BranchStockStates => Set<BranchStockState>();
+    public DbSet<StockMovementRecord> StockMovements => Set<StockMovementRecord>();
+    public DbSet<StockCommandRecord> StockCommands => Set<StockCommandRecord>();
+    public DbSet<NotificationRecord> Notifications => Set<NotificationRecord>();
+    public DbSet<NotificationRead> NotificationReads => Set<NotificationRead>();
+    public DbSet<NotificationPreference> NotificationPreferences => Set<NotificationPreference>();
     public DbSet<CatalogCategory> CatalogCategories => Set<CatalogCategory>();
     public DbSet<CatalogProduct> CatalogProducts => Set<CatalogProduct>();
     public DbSet<ReportKey> ReportKeys => Set<ReportKey>();
@@ -590,7 +700,7 @@ public sealed class CloudDb(DbContextOptions<CloudDb> options) : IdentityUserCon
                 t.HasCheckConstraint("ck_staff_members_role", "role IN ('caissier', 'serveur', 'manager')");
                 t.HasCheckConstraint("ck_staff_members_pin_verifier", "pin_verifier IS NULL OR pin_verifier ~ '^[0-9A-F]{64}$'");
                 t.HasCheckConstraint("ck_staff_members_permissions",
-                    "permissions <@ ARRAY['orders', 'orders.cancel', 'payments', 'refunds', 'discount', 'reports', 'terminals']::text[]");
+                    "permissions <@ ARRAY['orders', 'orders.cancel', 'payments', 'refunds', 'discount', 'reports', 'terminals', 'stock.adjust']::text[]"); // Phase 2.4G: stock.adjust
             });
             e.HasKey(x => x.Id);
             e.HasAlternateKey(x => new { x.OrganizationId, x.BusinessId, x.Id });
@@ -913,6 +1023,87 @@ public sealed class CloudDb(DbContextOptions<CloudDb> options) : IdentityUserCon
                 .HasPrincipalKey(x => new { x.OrganizationId, x.BusinessId, x.BranchId, x.Id })
                 .OnDelete(DeleteBehavior.Restrict);
             BranchOwned(e);
+        });
+
+        // Phase 2.4G (doc 28): stock mirror, ledger, commands, notifications (RLS by organization, added by the migration).
+        builder.Entity<BranchStockItem>(e =>
+        {
+            e.ToTable("branch_stock_items", t => t.HasCheckConstraint("ck_branch_stock_items_values", "quantity >= 0 AND threshold >= 0 AND reserved >= 0"));
+            e.HasKey(x => new { x.BranchId, x.ProductId });
+            e.Property(x => x.ProductId).HasMaxLength(64);
+            e.Property(x => x.Unit).HasMaxLength(16);
+            BranchOwned(e);
+        });
+
+        builder.Entity<BranchStockState>(e =>
+        {
+            e.ToTable("branch_stock_states", t => t.HasCheckConstraint("ck_branch_stock_states_seq", "command_seq >= 0"));
+            e.HasKey(x => x.BranchId);
+            BranchOwned(e);
+        });
+
+        builder.Entity<StockMovementRecord>(e =>
+        {
+            e.ToTable("stock_movements", t =>
+            {
+                t.HasCheckConstraint("ck_stock_movements_kind", "kind IN ('in', 'out', 'adj', 'sale', 'inv')");
+                t.HasCheckConstraint("ck_stock_movements_math", "previous >= 0 AND next >= 0 AND next = previous + delta");
+            });
+            e.HasKey(x => new { x.BranchId, x.Id });
+            e.Property(x => x.ProductId).HasMaxLength(64);
+            e.Property(x => x.Kind).HasMaxLength(8);
+            e.Property(x => x.Reason).HasMaxLength(120);
+            e.Property(x => x.Note).HasMaxLength(120);
+            e.Property(x => x.ByName).HasMaxLength(100);
+            e.Property(x => x.ApprovedByName).HasMaxLength(100);
+            e.Property(x => x.Reference).HasMaxLength(80);
+            e.Property(x => x.OrderId).HasMaxLength(36);
+            e.HasIndex(x => new { x.BranchId, x.At });
+            e.HasIndex(x => new { x.BusinessId, x.ProductId, x.At });
+            BranchOwned(e);
+        });
+
+        builder.Entity<StockCommandRecord>(e =>
+        {
+            e.ToTable("stock_commands", t =>
+            {
+                t.HasCheckConstraint("ck_stock_commands_status", "status IN ('pending', 'applied', 'refused')");
+                t.HasCheckConstraint("ck_stock_commands_kind", "kind IN ('move', 'settings', 'policy', 'count')");
+            });
+            e.HasKey(x => x.Id);
+            e.HasIndex(x => new { x.BranchId, x.Seq }).IsUnique();
+            e.Property(x => x.Kind).HasMaxLength(10);
+            e.Property(x => x.Payload).HasColumnType("jsonb");
+            e.Property(x => x.Status).HasMaxLength(10);
+            e.Property(x => x.Error).HasMaxLength(300);
+            e.Property(x => x.CreatedByName).HasMaxLength(100);
+            BranchOwned(e);
+        });
+
+        builder.Entity<NotificationRecord>(e =>
+        {
+            e.ToTable("notifications", t => t.HasCheckConstraint("ck_notifications_kind", "kind IN ('stock_low', 'stock_out')"));
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Kind).HasMaxLength(16);
+            e.Property(x => x.ProductId).HasMaxLength(64);
+            e.Property(x => x.Title).HasMaxLength(160);
+            e.Property(x => x.Body).HasMaxLength(400);
+            e.HasIndex(x => new { x.OrganizationId, x.CreatedAt });
+            e.HasOne<Organization>().WithMany().HasForeignKey(x => x.OrganizationId).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        builder.Entity<NotificationRead>(e =>
+        {
+            e.ToTable("notification_reads");
+            e.HasKey(x => new { x.NotificationId, x.UserId });
+            e.HasOne<NotificationRecord>().WithMany().HasForeignKey(x => x.NotificationId).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        builder.Entity<NotificationPreference>(e =>
+        {
+            e.ToTable("notification_preferences");
+            e.HasKey(x => new { x.OrganizationId, x.UserId });
+            e.HasOne<Organization>().WithMany().HasForeignKey(x => x.OrganizationId).OnDelete(DeleteBehavior.Restrict);
         });
 
         builder.Entity<BranchProduct>(e =>

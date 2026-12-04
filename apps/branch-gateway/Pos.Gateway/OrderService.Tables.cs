@@ -113,6 +113,7 @@ public sealed partial class OrderService
                 order = LoadOrder(connection, tx, order.Id)!;
             }
 
+            if (Stock is not null) StockService.CheckOversell(connection, tx, isNew ? null : order.Id, order.Lines, request.Lines); // Phase 2.4G
             ApplyLines(connection, tx, order, request.Lines);
 
             // The table: assigned once (moving it is a transfer); leaving "sur place" releases it.

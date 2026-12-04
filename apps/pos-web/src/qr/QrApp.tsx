@@ -199,7 +199,12 @@ function Ordering({ state, setState, onEnded, say, theme, toggleTheme }: Orderin
       onEnded(e);
     }
   }, [onEnded, say, setCart]);
-  useEffect(() => void loadMenu(), [loadMenu]);
+  useEffect(() => {
+    void loadMenu();
+    // Phase 2.4G: products sold out at the branch leave the menu (the restaurant checks the stock again on acceptance).
+    const t = setInterval(() => document.visibilityState === 'visible' && void loadMenu(), 30_000);
+    return () => clearInterval(t);
+  }, [loadMenu]);
 
   // ---- live status of the table's session and of this phone's orders
   const refresh = useCallback(async () => {
