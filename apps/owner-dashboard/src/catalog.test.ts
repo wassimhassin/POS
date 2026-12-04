@@ -7,7 +7,7 @@ const cat = (id: string, name: string, sortOrder: number, status: Category['stat
 });
 const prod = (id: string, categoryId: string, name: string, extra: Partial<Product> = {}): Product => ({
   id, categoryId, name, description: null, sku: null, priceMinor: 2500, currency: 'TND', destination: 'bar', sortOrder: 0, version: 1,
-  status: 'active', updatedAt: null, ...extra,
+  status: 'active', updatedAt: null, available: true, qrEnabled: false, ...extra,
 });
 
 describe('prices', () => {

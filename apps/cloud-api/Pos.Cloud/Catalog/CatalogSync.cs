@@ -35,10 +35,12 @@ public static class CatalogSync
             join c in db.CatalogCategories.AsNoTracking() on new { p.OrganizationId, p.BusinessId, p.CategoryId } equals new { c.OrganizationId, c.BusinessId, CategoryId = c.Id }
             where p.OrganizationId == gateway.OrganizationId && p.BusinessId == gateway.BusinessId
             orderby c.SortOrder, c.Name, c.Id, p.SortOrder, p.Name, p.Id
-            select new { p.Id, p.CategoryId, p.Name, p.Sku, p.PriceMinor, p.Destination, p.SortOrder, Archived = p.ArchivedAt != null })
+            select new { p.Id, p.CategoryId, p.Name, p.Sku, p.PriceMinor, p.Destination, p.SortOrder, Archived = p.ArchivedAt != null, p.IsAvailable, p.QrEnabled })
             .ToListAsync(ct);
         return new CatalogPull(business.CatalogRevision, CatalogSnapshots.Create(
             gateway.BusinessId.ToString(), business.CatalogRevision, business.Currency?.Trim(), time.GetUtcNow(), categories,
-            [.. products.Select(p => new CatalogSnapshotProduct(p.Id.ToString(), p.CategoryId.ToString(), p.Name, p.Sku, p.PriceMinor, p.Destination, p.SortOrder, p.Archived))]));
+            [.. products.Select(p => new CatalogSnapshotProduct(p.Id.ToString(), p.CategoryId.ToString(), p.Name, p.Sku, p.PriceMinor, p.Destination, p.SortOrder, p.Archived,
+                // Phase 2.4F: only the non-default flags travel (null otherwise), so existing snapshots keep their hash.
+                p.IsAvailable ? null : true, p.QrEnabled ? true : null))]));
     }
 }

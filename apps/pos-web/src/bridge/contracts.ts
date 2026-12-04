@@ -11,6 +11,8 @@ export interface Product {
   priceMinor: number; // integer minor units (TND: millimes, 3 decimals)
   currency: string;
   stationId: string | null; // preparation station routing; null = no preparation ticket
+  /** Phase 2.4F: sold out today per the cloud catalog ("Épuisé"); absent when on sale. */
+  unavailable?: boolean;
 }
 
 // --- Printing (Phase 1.2) ---
@@ -456,7 +458,59 @@ export interface GatewaySnapshot {
   floor?: FloorLayout | null;
   /** Phase 2.4D: the branch printer registry and the preparation print alerts. */
   printers?: PrintersSnapshot | null;
+  /** Phase 2.4F: customer QR requests (pending and recently decided). */
+  qr?: QrRequestsSnapshot | null;
 }
+
+// --- Phase 2.4F: customer QR ordering (doc 27) ---
+
+export type QrRequestStatus = 'pending' | 'accepted' | 'rejected' | 'preparing' | 'ready' | 'served' | 'cancelled';
+
+export interface QrRequestLine {
+  productId: string;
+  name: string;
+  unitPriceMinor: number;
+  quantity: number;
+  note: string | null;
+}
+
+export interface QrRequestInfo {
+  id: string;
+  status: QrRequestStatus;
+  tableId: string;
+  tableNumber: number | null;
+  spaceName: string | null;
+  customerName: string | null;
+  lines: QrRequestLine[];
+  itemCount: number;
+  totalMinor: number;
+  currency: string;
+  submittedAt: string;
+  receivedAt: string;
+  reason: string | null;
+  orderId: string | null;
+  orderNumber: number | null;
+  decidedAt: string | null;
+  decidedByName: string | null;
+  decidedVia: string | null;
+  version: number;
+}
+
+export interface QrRequestsSnapshot {
+  enabled: boolean;
+  mode: 'approval' | 'auto';
+  cloudOnline: boolean;
+  lastPollAt: string | null;
+  requests: QrRequestInfo[];
+}
+
+export interface QrDecisionResult {
+  request: QrRequestInfo;
+  order: SharedOrder | null;
+}
+
+/** The design's refusal reasons (alert dialog); "Autre" asks for a short text. */
+export const QR_REJECT_REASONS = ['Produit indisponible', 'Commande en double', 'Client parti', 'Erreur de saisie'] as const;
 
 export interface OperationResult {
   operationId: string;
@@ -682,6 +736,9 @@ export interface BridgeCommands {
   'printers.test': { request: { printerId: string }; response: PrinterTestResult };
   'print.alert': { request: { operationId: string; jobId: string; action: 'retry' | 'reprint' | 'ack'; confirmDuplicate: boolean }; response: PrintersSnapshot };
   'print.bill': { request: { orderId: string }; response: EnqueueResult };
+  // Phase 2.4F (doc 27): customer QR requests, decided by the signed-in operator.
+  'qr.accept': { request: { requestId: string }; response: QrDecisionResult };
+  'qr.reject': { request: { requestId: string; reason: string }; response: QrRequestInfo };
 }
 
 export type BridgeCommand = keyof BridgeCommands;

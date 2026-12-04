@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { api, ApiError, type Business, type LoginResult, type Me, type Organization } from './api';
 import { Products } from './Products';
 import { Places } from './Places';
+import { QrCodes } from './QrCodes';
 import { Team } from './Team';
 
 type Session =
@@ -19,6 +20,7 @@ const NAV: { label: string; items: { id: string; label: string; icon: string; re
       { id: 'stock', label: 'Stocks', icon: 'inventory_2', ready: false },
       { id: 'team', label: 'Équipe', icon: 'group', ready: true },
       { id: 'places', label: 'Établissements', icon: 'storefront', ready: true },
+      { id: 'qr', label: 'Commande QR', icon: 'qr_code_2', ready: true },
     ],
   },
   {
@@ -129,7 +131,7 @@ function Shell({ me, onSignedOut }: { me: Me; onSignedOut: () => void }) {
   const [org, setOrg] = useState<Organization | null>(null);
   const [businesses, setBusinesses] = useState<Business[] | null>(null);
   const [businessId, setBusinessId] = useState<string | null>(null);
-  const [page, setPage] = useState<'products' | 'team' | 'places'>('products');
+  const [page, setPage] = useState<'products' | 'team' | 'places' | 'qr'>('products');
   const [error, setError] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [theme, setTheme] = useState<'light' | 'dark'>(() => (document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light'));
@@ -243,6 +245,7 @@ function Shell({ me, onSignedOut }: { me: Me; onSignedOut: () => void }) {
         {orgId && business && page === 'products' && <Products key={business.id} organizationId={orgId} business={business} notify={setToast} />}
         {orgId && business && page === 'team' && <Team key={business.id} organizationId={orgId} business={business} notify={setToast} />}
         {orgId && business && page === 'places' && <Places key={business.id} organizationId={orgId} business={business} notify={setToast} />}
+        {orgId && business && page === 'qr' && <QrCodes key={business.id} organizationId={orgId} business={business} notify={setToast} />}
       </main>
       {toast && (
         <div role="status" data-testid="toast" style={{ position: 'fixed', left: '50%', bottom: 24, transform: 'translateX(-50%)', maxWidth: 'min(560px, calc(100% - 32px))', padding: '12px 18px', borderRadius: 14, background: 'var(--solid)', color: 'var(--solid-ink)', fontSize: 13.5, boxShadow: 'var(--shadow-pop)', animation: 'rise .35s ease both', zIndex: 90 }}>

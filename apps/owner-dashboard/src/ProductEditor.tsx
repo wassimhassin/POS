@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { api, ApiError, type Category, type Destination, type Product } from './api';
 import { DESTINATIONS, formatPrice, parsePrice } from './catalog';
+import { OptionRow } from './Switch';
 
 interface Props {
   base: string; // /v1/organizations/{org}/businesses/{biz}/catalog
@@ -26,6 +27,8 @@ export function ProductEditor({ base, product, categories, decimals, onClose, on
   const [price, setPrice] = useState(product ? formatPrice(product.priceMinor, decimals) : '');
   const [description, setDescription] = useState(product?.description ?? '');
   const [destination, setDestination] = useState<Destination>(product?.destination ?? 'cuisine');
+  const [available, setAvailable] = useState(product?.available ?? true);
+  const [qrEnabled, setQrEnabled] = useState(product?.qrEnabled ?? false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [tried, setTried] = useState(false);
@@ -55,10 +58,12 @@ export function ProductEditor({ base, product, categories, decimals, onClose, on
           priceMinor,
           destination,
           description: description.trim(),
+          available,
+          qrEnabled,
         });
         onSaved(`« ${name.trim()} » enregistré. Les caisses le recevront à la prochaine synchronisation.`);
       } else {
-        await api('POST', `${base}/products`, { categoryId, name: name.trim(), priceMinor, destination, description: description.trim() || null });
+        await api('POST', `${base}/products`, { categoryId, name: name.trim(), priceMinor, destination, description: description.trim() || null, available, qrEnabled });
         onSaved(`« ${name.trim()} » ajouté à la carte.`);
       }
     } catch (e) {
@@ -186,6 +191,14 @@ export function ProductEditor({ base, product, categories, decimals, onClose, on
                   {d.label}
                 </button>
               ))}
+            </div>
+          </div>
+
+          <div style={{ animation: 'rise .5s cubic-bezier(.22,1,.36,1) .24s both' }}>
+            {label('Vente', 'Sur toutes les caisses')}
+            <div style={{ display: 'flex', flexDirection: 'column', margin: '0 -14px' }}>
+              <OptionRow label="En vente" sub={available ? 'Proposé sur les caisses et, si activé, au menu QR.' : 'Affiché « Épuisé » sur les caisses et retiré du menu QR.'} on={available} onToggle={() => setAvailable((v) => !v)} testid="editor-available" />
+              <OptionRow label="Commande QR client" sub={qrEnabled ? 'Visible sur le menu que les clients ouvrent en scannant le QR code de leur table.' : 'Non proposé aux clients qui commandent depuis leur table.'} on={qrEnabled} onToggle={() => setQrEnabled((v) => !v)} testid="editor-qr" />
             </div>
           </div>
 

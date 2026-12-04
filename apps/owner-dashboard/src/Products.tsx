@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { api, type Business, type Category, type CurrencyInfo, type Product, type ProductPage } from './api';
 import { archivedProducts, formatPrice, groupProducts, letterOf } from './catalog';
 import { ProductEditor } from './ProductEditor';
+import { Track } from './Switch';
 
 interface Props {
   organizationId: string;
@@ -56,6 +57,19 @@ export function Products({ organizationId, business, notify }: Props) {
       .map((c) => ({ id: c.id, label: c.name, n: counts.get(c.id) ?? 0 }));
   }, [ready]);
   const categoryName = (id: string) => ready?.categories.find((c) => c.id === id)?.name ?? '';
+
+  // The design's row switch (toggleAvail): one tap, sent to every till; the editor stays closed.
+  const toggleAvailable = async (p: Product) => {
+    const on = !p.available;
+    try {
+      await api('PATCH', `${base}/products/${p.id}`, { expectedVersion: p.version, available: on });
+      notify(`« ${p.name} » ${on ? 'remis en vente' : 'indisponible'} sur toutes les caisses`);
+      await refresh();
+    } catch (e) {
+      notify(e instanceof Error ? e.message : String(e));
+      void refresh();
+    }
+  };
 
   const restore = async (p: Product) => {
     try {
@@ -176,24 +190,44 @@ export function Products({ organizationId, business, notify }: Props) {
                 <div
                   key={p.id}
                   onClick={() => setEditing({ product: p })}
-                  className="hov"
+                  className="hov pr-row"
                   data-testid="product-row"
                   data-product={p.name}
-                  style={{ display: 'grid', gridTemplateColumns: '44px minmax(0,1fr) minmax(0,160px) 110px', gap: 16, alignItems: 'center', padding: 10, margin: '2px -10px 0', borderRadius: 12, cursor: 'pointer', transition: 'background .2s' }}
+                  data-available={p.available ? '1' : '0'}
+                  style={{ display: 'grid', gap: 16, alignItems: 'center', padding: 10, margin: '2px -10px 0', borderRadius: 12, cursor: 'pointer', transition: 'background .2s' }}
                 >
-                  <span style={{ width: 44, height: 44, borderRadius: 12, background: 'var(--accent-soft)', color: 'var(--accent)', display: 'grid', placeItems: 'center', fontFamily: "'Instrument Serif', serif", fontStyle: 'italic', fontSize: 22 }}>
+                  <span style={{ width: 44, height: 44, borderRadius: 12, background: 'var(--accent-soft)', color: 'var(--accent)', display: 'grid', placeItems: 'center', fontFamily: "'Instrument Serif', serif", fontStyle: 'italic', fontSize: 22, opacity: p.available ? 1 : 0.45, transition: 'opacity .3s' }}>
                     <span style={{ paddingBottom: 2 }}>{letterOf(p.name)}</span>
                   </span>
                   <span style={{ minWidth: 0 }}>
-                    <span style={{ display: 'block', fontSize: 14, fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{p.name}</span>
+                    <span style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
+                      <span style={{ fontSize: 14, fontWeight: 600, color: p.available ? 'var(--ink)' : 'var(--ink-3)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', transition: 'color .3s' }}>{p.name}</span>
+                      {p.qrEnabled && (
+                        <span className="ms" title="Proposé à la commande QR" aria-label="Commande QR" data-testid="product-qr" style={{ fontSize: 16, color: 'var(--ink-3)', flex: 'none' }}>
+                          qr_code_2
+                        </span>
+                      )}
+                    </span>
                     {p.description && (
                       <span style={{ display: 'block', fontSize: 12, color: 'var(--ink-3)', marginTop: 3, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{p.description}</span>
                     )}
                   </span>
-                  <span style={{ fontSize: 13, color: 'var(--ink-2)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{categoryName(p.categoryId)}</span>
-                  <span style={{ textAlign: 'right', fontSize: 14, fontWeight: 600, fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>
+                  <span className="pr-cat" style={{ fontSize: 13, color: 'var(--ink-2)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{categoryName(p.categoryId)}</span>
+                  <span className="pr-price" style={{ textAlign: 'right', fontSize: 14, fontWeight: 600, fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap', color: p.available ? 'var(--ink)' : 'var(--ink-3)' }}>
                     {formatPrice(p.priceMinor, ready.decimals)} <span style={{ fontSize: 11.5, fontWeight: 500, color: 'var(--ink-3)' }}>DT</span>
                   </span>
+                  <button
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      void toggleAvailable(p);
+                    }}
+                    aria-label={p.available ? 'Rendre indisponible' : 'Remettre en vente'}
+                    data-testid="product-available"
+                    style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 9, height: 36, fontSize: 12.5, color: p.available ? 'var(--ink-2)' : 'var(--warn)', whiteSpace: 'nowrap' }}
+                  >
+                    <span className="pr-sw-lbl">{p.available ? 'En vente' : 'Indisponible'}</span>
+                    <Track on={p.available} />
+                  </button>
                 </div>
               ))}
             </div>

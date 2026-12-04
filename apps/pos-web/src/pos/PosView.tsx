@@ -3192,6 +3192,101 @@ export function PosView({ vm }: { vm: PosVM }) {
           </>
         )}
       </div>
+      {vm.nwNoteVis && (
+        <>
+          <div ref={vm.nwNoteRef} role="status" aria-live="polite" style={css(`position:absolute;top:80px;right:24px;z-index:79;width:390px;border-radius:22px;background:var(--raised);box-shadow:var(--shSheet);padding:14px 10px 12px 14px;display:flex;gap:12px;align-items:flex-start;`)}>
+            <span style={css(`width:34px;height:34px;border-radius:11px;flex:none;background:${vm.nwNoteBg};color:${vm.nwNoteColor};display:grid;place-items:center;`)}>
+              <svg width="17" height="17" viewBox="0 0 24 24" style={css(`fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;`)}>
+                <path d={vm.nwNoteIcon} />
+              </svg>
+            </span>
+            <span style={css(`flex:1;min-width:0;display:flex;flex-direction:column;gap:4px;padding-top:2px;`)}>
+              <span style={css(`font-size:14.5px;font-weight:600;color:${vm.nwNoteColor};`)}>
+                {vm.nwNoteTitle}
+              </span>
+              <span style={css(`font-size:13px;line-height:1.45;color:var(--ink);text-wrap:pretty;`)}>
+                {vm.nwNoteMsg}
+              </span>
+              <span style={css(`display:flex;gap:6px;padding-top:4px;`)}>
+                {vm.nwNoteActs.map((a, i45) => (
+                  <Fragment key={i45}>
+                    <button onClick={a.tap} style={css(`height:42px;padding:0 14px;border-radius:13px;background:var(--sunken);font-size:13px;font-weight:600;display:flex;align-items:center;`)} className="posx-a1">
+                      {a.label}
+                    </button>
+                  </Fragment>
+                ))}
+              </span>
+            </span>
+            <button onClick={vm.nwNoteClose} aria-label="Fermer la notification" style={css(`width:40px;height:40px;border-radius:13px;display:grid;place-items:center;flex:none;color:var(--ink2);`)} className="posx-a7">
+              <svg width="15" height="15" viewBox="0 0 24 24" style={css(`fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;`)}>
+                <path d="M6 6l12 12M18 6L6 18" />
+              </svg>
+            </button>
+          </div>
+        </>
+      )}
+      <div style={css(`position:absolute;inset:0;z-index:85;pointer-events:${vm.nwBlockPE};visibility:${vm.nwBlockVis};`)}>
+        <div onClick={vm.nwbk.secTap} style={css(`position:absolute;inset:0;background:var(--scrim);opacity:${vm.nwBlockScrim};transition:opacity 260ms ease;`)} />
+        <div ref={vm.nwBlockRef} role="alertdialog" aria-label={vm.nwbk.title} style={css(`position:absolute;left:50%;top:50%;width:580px;margin-left:-290px;transform:translateY(-50%);border-radius:28px;background:var(--surface);box-shadow:var(--shSheet);padding:26px 26px 20px;display:flex;flex-direction:column;gap:16px;`)}>
+          <div style={css(`display:flex;gap:16px;align-items:flex-start;`)}>
+            <span style={css(`width:48px;height:48px;border-radius:15px;flex:none;background:${vm.nwbk.iBg};color:${vm.nwbk.kColor};display:grid;place-items:center;`)}>
+              <svg width="22" height="22" viewBox="0 0 24 24" style={css(`fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round;`)}>
+                <path d={vm.nwbk.icon} />
+              </svg>
+            </span>
+            <span style={css(`flex:1;min-width:0;display:flex;flex-direction:column;gap:6px;`)}>
+              <span style={css(`font-size:10.5px;font-weight:600;letter-spacing:.16em;text-transform:uppercase;color:${vm.nwbk.kColor};`)}>
+                {vm.nwbk.kicker}
+              </span>
+              <span style={css(`font-family:'Newsreader',serif;font-size:29px;line-height:1.1;letter-spacing:-0.015em;`)}>
+                {vm.nwbk.title}
+              </span>
+              <span style={css(`font-size:14px;line-height:1.5;color:var(--ink2);text-wrap:pretty;`)}>
+                {vm.nwbk.body}
+              </span>
+            </span>
+          </div>
+          {vm.nwbk.hasReasons && (
+            <>
+              <div data-qrr="1" style={css(`display:flex;flex-wrap:wrap;gap:8px;`)}>
+                {vm.nwbk.reasons.map((r, i46) => (
+                  <Fragment key={i46}>
+                    <button onClick={r.tap} aria-pressed={r.on} style={css(`height:48px;padding:0 16px 0 13px;border-radius:24px;background:${r.bg};color:${r.color};box-shadow:${r.ring};display:flex;align-items:center;gap:7px;font-size:14px;font-weight:500;white-space:nowrap;transition:background-color 160ms ease, box-shadow 160ms ease, color 160ms ease, transform 120ms ease;`)} className="posx-a1">
+                      <span style={css(`width:${r.ckW};height:16px;overflow:hidden;display:flex;align-items:center;transition:width 220ms cubic-bezier(.3,.9,.25,1);`)}>
+                        <svg width="16" height="16" viewBox="0 0 24 24" style={css(`flex:none;fill:none;stroke:currentColor;stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round;`)}>
+                          <path d="M5 12.5l4.5 4.5L19 7.5" />
+                        </svg>
+                      </span>
+                      {r.label}
+                    </button>
+                  </Fragment>
+                ))}
+              </div>
+              <input data-qrnote="1" value={vm.nwbk.note} onChange={vm.nwbk.noteChange} placeholder={vm.nwbk.notePh} aria-label="Précision sur le motif" style={css(`width:100%;height:56px;border-radius:17px;background:var(--sunken);box-shadow:${vm.nwbk.noteRing};padding:0 16px;font-size:15px;font-weight:500;transition:box-shadow 180ms ease;`)} className="posx-f15" />
+            </>
+          )}
+          <div style={css(`display:flex;gap:10px;align-items:flex-start;padding:13px 15px;border-radius:17px;background:var(--okSoft);color:var(--ok);font-size:13px;line-height:1.45;`)}>
+            <svg width="16" height="16" viewBox="0 0 24 24" style={css(`flex:none;margin-top:1px;fill:none;stroke:currentColor;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round;`)}>
+              <path d="M5 12.5l4.5 4.5L19 7.5" />
+            </svg>
+            <span style={css(`color:var(--ink);text-wrap:pretty;`)}>
+              {vm.nwbk.kept}
+            </span>
+          </div>
+          <div style={css(`display:flex;gap:10px;`)}>
+            {vm.nwbk.hasSec && (
+              <>
+                <button onClick={vm.nwbk.secTap} style={css(`height:60px;padding:0 24px;border-radius:19px;background:var(--sunken);font-size:15px;font-weight:600;display:flex;align-items:center;justify-content:center;`)} className="posx-a0">
+                  {vm.nwbk.sec}
+                </button>
+              </>
+            )}
+            <button onClick={vm.nwbk.priTap} style={css(`flex:1;height:60px;border-radius:19px;background:var(--ink);color:var(--canvas);font-size:15.5px;font-weight:600;display:flex;align-items:center;justify-content:center;`)} className="posx-a14">
+              {vm.nwbk.pri}
+            </button>
+          </div>
+        </div>
+      </div>
     </div>
   );
 }

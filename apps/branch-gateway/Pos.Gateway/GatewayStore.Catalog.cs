@@ -290,14 +290,14 @@ public sealed partial class GatewayStore
 
         var products = new List<Product>();
         using (var query = Command(connection, tx, """
-            SELECT id, CASE WHEN source = 'cloud' THEN COALESCE(cloud_sku, '') ELSE sku END, name, category, price_minor, currency, station_id
+            SELECT id, CASE WHEN source = 'cloud' THEN COALESCE(cloud_sku, '') ELSE sku END, name, category, price_minor, currency, station_id, unavailable
             FROM products WHERE is_active = 1 ORDER BY sort_order, name, id;
             """))
         using (var r = query.ExecuteReader())
         {
             while (r.Read())
             {
-                products.Add(new Product(r.GetString(0), r.GetString(1), r.GetString(2), r.GetString(3), r.GetInt64(4), r.GetString(5), Text(r, 6)));
+                products.Add(new Product(r.GetString(0), r.GetString(1), r.GetString(2), r.GetString(3), r.GetInt64(4), r.GetString(5), Text(r, 6), r.GetInt64(7) == 1));
             }
         }
 
@@ -338,17 +338,20 @@ public sealed partial class GatewayStore
         }
 
         using (var upsert = Command(connection, tx, """
-            INSERT INTO products (id, sku, name, category, price_minor, currency, sort_order, is_active, station_id, source, category_id, cloud_sku, destination)
-            VALUES ($id, $id, $name, $category, $price, $currency, $sort, $active, $station, 'cloud', $categoryId, $sku, $destination)
+            INSERT INTO products (id, sku, name, category, price_minor, currency, sort_order, is_active, station_id, source, category_id, cloud_sku, destination,
+                                  unavailable, qr_enabled)
+            VALUES ($id, $id, $name, $category, $price, $currency, $sort, $active, $station, 'cloud', $categoryId, $sku, $destination, $unavailable, $qr)
             ON CONFLICT (id) DO UPDATE SET name = excluded.name, category = excluded.category, price_minor = excluded.price_minor,
                 currency = excluded.currency, sort_order = excluded.sort_order, is_active = excluded.is_active, station_id = excluded.station_id,
-                category_id = excluded.category_id, cloud_sku = excluded.cloud_sku, destination = excluded.destination;
+                category_id = excluded.category_id, cloud_sku = excluded.cloud_sku, destination = excluded.destination,
+                unavailable = excluded.unavailable, qr_enabled = excluded.qr_enabled;
             """))
         {
             var p = new Dictionary<string, SqliteParameter>(StringComparer.Ordinal);
             foreach (var (name, type) in new[] { ("$id", SqliteType.Text), ("$name", SqliteType.Text), ("$category", SqliteType.Text), ("$price", SqliteType.Integer),
                 ("$currency", SqliteType.Text), ("$sort", SqliteType.Integer), ("$active", SqliteType.Integer), ("$station", SqliteType.Text),
-                ("$categoryId", SqliteType.Text), ("$sku", SqliteType.Text), ("$destination", SqliteType.Text) })
+                ("$categoryId", SqliteType.Text), ("$sku", SqliteType.Text), ("$destination", SqliteType.Text), ("$unavailable", SqliteType.Integer),
+                ("$qr", SqliteType.Integer) })
             {
                 p[name] = upsert.Parameters.Add(name, type);
             }
@@ -367,6 +370,8 @@ public sealed partial class GatewayStore
                 p["$categoryId"].Value = product.CategoryId;
                 p["$sku"].Value = (object?)product.Sku ?? DBNull.Value;
                 p["$destination"].Value = product.Destination;
+                p["$unavailable"].Value = product.Unavailable is true ? 1 : 0;
+                p["$qr"].Value = product.Qr is true ? 1 : 0;
                 upsert.ExecuteNonQuery();
             }
         }

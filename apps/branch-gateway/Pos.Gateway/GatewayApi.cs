@@ -176,6 +176,13 @@ public static class GatewayApi
         branch.MapPost("/orders/{orderId}/discard", (string orderId, DiscardOrderRequest request, HttpContext http, OperatorAuth ops, OrderService orders, Broadcaster hub) =>
             hub.Publish(orders.Discard(Session(http), Actor(http, ops), orderId, request)));
         branch.MapGet("/floor", (FloorService floor) => floor.Get()); // like the order snapshot: the terminal session suffices
+
+        // Phase 2.4F (doc 27): customer QR requests. Seen by any till; decided only by staff holding the orders permission (D3).
+        branch.MapGet("/qr/requests", (QrService qr) => qr.Snapshot());
+        branch.MapPost("/qr/requests/{requestId}/accept", (string requestId, HttpContext http, OperatorAuth ops, QrService qr) =>
+            qr.Accept(QrStaff(http, ops), requestId).Decision);
+        branch.MapPost("/qr/requests/{requestId}/reject", (string requestId, QrRejectRequest request, HttpContext http, OperatorAuth ops, QrService qr) =>
+            qr.Reject(QrStaff(http, ops), requestId, request.Reason));
         branch.MapPut("/floor", (SaveFloorRequest request, HttpContext http, OperatorAuth ops, FloorService floor, Broadcaster hub) =>
         {
             var session = Session(http);
@@ -277,6 +284,18 @@ public static class GatewayApi
     }
 
     internal static OperatorRef? Actor(HttpContext http, OperatorAuth ops) => ops.RequireOperator(http, Session(http), StaffPermissions.Orders);
+
+    /// <summary>Phase 2.4F (D3): a QR request is decided by an identified staff member holding the orders permission.</summary>
+    internal static OperatorRef QrStaff(HttpContext http, OperatorAuth ops)
+    {
+        if (!ops.Required)
+        {
+            throw new GatewayException(409, "staff_required",
+                "Valider une commande QR nécessite le personnel de la succursale (configuré dans le cloud) : identifiez-vous avec votre code PIN.");
+        }
+
+        return Actor(http, ops) ?? throw new GatewayException(403, "operator_required", "Identifiez-vous avec votre code PIN.");
+    }
 
     /// <summary>
     /// Saves a ticket (tills and, Phase 2.4E, waiter phones). Phase 2.4D: taking back sent units (a correction) is sensitive
@@ -483,6 +502,13 @@ public sealed class Broadcaster(IHubContext<OrdersHub> hub, GatewayStore store)
     /// <summary>Phase 2.4D: printers or print alerts changed; tills reload them.</summary>
     public void PrintersChanged(long revision) =>
         _ = hub.Clients.Group(OrdersHub.Group(store.GetIdentity()!.BranchId)).SendAsync(GatewayProtocol.PrintersChangedMethod, new PrintersChangedEvent(revision));
+
+    /// <summary>Phase 2.4F: customer QR requests arrived or were decided; tills and phones reload them.</summary>
+    public void QrChanged(int pending)
+    {
+        Notify?.Invoke("qr");
+        _ = hub.Clients.Group(OrdersHub.Group(store.GetIdentity()!.BranchId)).SendAsync(GatewayProtocol.QrChangedMethod, new QrChangedEvent(pending));
+    }
 
     /// <summary>Phase 2.2C: the branch staff changed; terminals re-check their operator (a revoked one is signed out).</summary>
     public void StaffChanged(long revision)

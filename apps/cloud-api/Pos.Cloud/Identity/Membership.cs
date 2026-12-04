@@ -539,6 +539,7 @@ public static class MembershipApi
         StructureApi.Map(organization);
         Catalog.CatalogApi.Map(organization);
         Staff.StaffApi.Map(organization);
+        Qr.QrApi.MapOwner(organization);
 
         organization.MapGet("/access", (HttpContext h) => MembershipService.Access(Member(h)))
             .RequirePermission(Permissions.OrganizationRead)

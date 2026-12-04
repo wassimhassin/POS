@@ -18,6 +18,7 @@ public static class Tenancy
         "orders", "order_lines", "branch_products", "report_keys", "organization_memberships", "membership_invitations",
         "catalog_categories", "catalog_products", "staff_members", "staff_branch_assignments", "order_payments", "order_refunds",
         "cash_sessions", "cash_movements", "cash_counts", "branch_floors",
+        "branch_qr_settings", "qr_table_codes", "qr_sessions", "qr_submissions",
     ];
 
     /// <summary>The security log: account rows (no organization) and organization rows inside their tenant.</summary>
@@ -35,6 +36,7 @@ public static class Tenancy
         "app_current_organization()", "app_enter_tenant(uuid)", "app_gateway_credential(uuid)", "app_report_key(uuid, text)",
         "app_provisioning_code_organization(text)", "app_gateway_key_registered(text)", "app_invitation_organization(bytea)",
         "app_session_memberships(uuid, uuid)", "app_purge_expired_invitations(timestamp with time zone, integer)",
+        "app_qr_code(text)", "app_qr_session(text)",
     ];
 
     /// <summary>
@@ -115,12 +117,30 @@ public static class Tenancy
             FROM app_session_memberships({sessionId}, {userId})
             """).ToListAsync(ct);
 
+    /// <summary>Phase 2.4F: the active table code with this hash (a public scan), or null.</summary>
+    public static Task<QrCodeLookup?> QrCodeAsync(this CloudDb db, string codeHash, CancellationToken ct) =>
+        db.Database.SqlQuery<QrCodeLookup>($"""
+            SELECT organization_id AS "OrganizationId", business_id AS "BusinessId", branch_id AS "BranchId", id AS "Id", table_id AS "TableId"
+            FROM app_qr_code({codeHash})
+            """).SingleOrDefaultAsync(ct);
+
+    /// <summary>Phase 2.4F: the open customer session with this token hash, or null (expiry is checked by the caller).</summary>
+    public static Task<QrSessionLookup?> QrSessionAsync(this CloudDb db, string tokenHash, CancellationToken ct) =>
+        db.Database.SqlQuery<QrSessionLookup>($"""
+            SELECT organization_id AS "OrganizationId", business_id AS "BusinessId", branch_id AS "BranchId", id AS "Id"
+            FROM app_qr_session({tokenHash})
+            """).SingleOrDefaultAsync(ct);
+
     /// <summary>Maintenance: deletes up to <paramref name="limit"/> invitations expired before <paramref name="cutoff"/>, in every organization.</summary>
     public static Task<int> PurgeExpiredInvitationsAsync(this CloudDb db, DateTimeOffset cutoff, int limit, CancellationToken ct) =>
         db.Database.SqlQuery<int>($"""SELECT app_purge_expired_invitations({cutoff}, {limit}) AS "Value" """).SingleAsync(ct);
 }
 
 public sealed record GatewayLookup(Guid OrganizationId, Guid BusinessId, Guid BranchId, byte[] PublicKey, bool Revoked);
+
+public sealed record QrCodeLookup(Guid OrganizationId, Guid BusinessId, Guid BranchId, Guid Id, string TableId);
+
+public sealed record QrSessionLookup(Guid OrganizationId, Guid BusinessId, Guid BranchId, Guid Id);
 
 public sealed record ReportKeyLookup(Guid OrganizationId, Guid? BusinessId, Guid? BranchId);
 

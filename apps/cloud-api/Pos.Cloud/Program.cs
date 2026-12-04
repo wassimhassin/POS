@@ -401,7 +401,9 @@ static async Task<int> RunAsync(Cli options, ILoggerFactory loggerFactory, ILogg
 
     // Phase 2.2C: the Owner Dashboard build, if present (POS_CLOUD_DASHBOARD_DIR, default: "dashboard" next to the executable).
     var dashboardDir = Environment.GetEnvironmentVariable("POS_CLOUD_DASHBOARD_DIR") ?? Path.Combine(AppContext.BaseDirectory, "dashboard");
-    if (CloudHost.UsePipeline(app, exposeOpenApi: settings.OpenApi, dashboardDir))
+    // Phase 2.4F: the customer QR page (POS_CLOUD_QR_DIR, default: "qr" next to the executable), served under /q.
+    var qrDir = Environment.GetEnvironmentVariable("POS_CLOUD_QR_DIR") ?? Path.Combine(AppContext.BaseDirectory, "qr");
+    if (CloudHost.UsePipeline(app, exposeOpenApi: settings.OpenApi, dashboardDir, qrDir))
     {
         log.LogInformation("Owner Dashboard served under {DashboardPath} from {DashboardDir}", CloudHost.DashboardPath, Path.GetFullPath(dashboardDir));
     }

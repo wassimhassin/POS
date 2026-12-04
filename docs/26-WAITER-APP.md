@@ -185,7 +185,8 @@ Not run, by design (unaffected by this phase's last changes, or beyond targeted 
 - the other screens' E2Es (kds, prep-corrections, pos-visual, tables-orders, checkout, print-queue);
 - tests on real Android or iOS devices, which need the CA installed by hand.
 
-To finish the outstanding checks once memory allows:
+**Tracked for the MVP regression milestone** (still outstanding after Phase 2.4F; see doc 27 §7). To finish them once
+memory allows:
 
 ```
 E2E_WAITER_SCOPE=focus node tests/e2e/waiter.mjs

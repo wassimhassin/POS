@@ -20,3 +20,19 @@ a{color:var(--accent);text-decoration:none}a:hover{color:var(--ink)}
 .field:focus{border-color:var(--ink-3)}
 .sk{background:linear-gradient(90deg,var(--sk) 0%,var(--sk-2) 50%,var(--sk) 100%);background-size:200% 100%;animation:shimmer 1.3s linear infinite}
 @media (prefers-reduced-motion: reduce){*,*::before,*::after{animation-duration:0ms !important;transition-duration:0ms !important}}
+/* Produits rows (design ui.prCols): desktop, tablet (< 1100 px: no category column), phone (< 720 px: name + switch). */
+.pr-row{grid-template-columns:44px minmax(0,1fr) 170px 120px 140px}
+@media (max-width:1099px){.pr-row{grid-template-columns:44px minmax(0,1fr) 110px 132px}.pr-row .pr-cat{display:none}}
+@media (max-width:719px){.pr-row{grid-template-columns:44px minmax(0,1fr) auto}.pr-row .pr-price,.pr-row .pr-sw-lbl{display:none}}
+/* Commande QR (Phase 2.4F): table cards fill the width; only the printable sheet is printed. */
+.qr-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:12px}
+@media (max-width:719px){.qr-grid{grid-template-columns:minmax(0,1fr)}}
+.qr-print{display:none}
+@media print{
+  @page{size:A4;margin:12mm}
+  html,body{background:#fff !important;color:#1C1916 !important}
+  body *{visibility:hidden}
+  .qr-print,.qr-print *{visibility:visible}
+  .qr-print{display:grid;position:absolute;left:0;top:0;width:100%;grid-template-columns:repeat(3,1fr);gap:8mm}
+  .qr-print-card{break-inside:avoid;border:1px solid #d9d3ca;border-radius:6mm;padding:6mm 4mm;display:flex;flex-direction:column;align-items:center;gap:3mm;text-align:center}
+}

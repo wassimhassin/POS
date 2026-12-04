@@ -168,7 +168,8 @@ public static class AuthApi
         ArgumentNullException.ThrowIfNull(settings);
         var path = http.Request.Path;
         if (path.StartsWithSegments("/v1/auth", StringComparison.Ordinal) || path.StartsWithSegments("/v1/me", StringComparison.Ordinal)
-            || path.StartsWithSegments("/v1/organizations", StringComparison.Ordinal) || path.StartsWithSegments("/v1/invitations", StringComparison.Ordinal))
+            || path.StartsWithSegments("/v1/organizations", StringComparison.Ordinal) || path.StartsWithSegments("/v1/invitations", StringComparison.Ordinal)
+            || path.StartsWithSegments("/v1/qr", StringComparison.Ordinal))
         {
             http.Response.Headers.CacheControl = "no-store";
             http.Response.Headers.Pragma = "no-cache";
@@ -180,6 +181,13 @@ public static class AuthApi
                     || fetchSite == "cross-site")
                 {
                     await CloudApi.WriteErrorAsync(http, 403, AuthErrors.OriginMismatch, "Requête refusée : origine non autorisée.");
+                    return;
+                }
+
+                // Phase 2.4F: the customer QR page sends a header no cross-site page can (checked before the body is read).
+                if (path.StartsWithSegments("/v1/qr", StringComparison.Ordinal) && http.Request.Headers[Qr.QrApi.RequestHeader] != "1")
+                {
+                    await CloudApi.WriteErrorAsync(http, 403, "csrf", "Requête refusée.");
                     return;
                 }
             }

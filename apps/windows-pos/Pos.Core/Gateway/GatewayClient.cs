@@ -49,7 +49,8 @@ public sealed record GatewaySnapshot(
     long? CatalogRevision,
     OperatorState Operator,
     FloorLayout? Floor = null,
-    PrintersSnapshot? Printers = null);
+    PrintersSnapshot? Printers = null,
+    QrRequestsSnapshot? Qr = null);
 
 /// <summary>
 /// A terminal's connection to the branch gateway.
@@ -85,6 +86,7 @@ public sealed partial class GatewayClient : IAsyncDisposable
     private TerminalCatalogInfo? _catalog;
     private FloorLayout? _floor; // Phase 2.4C
     private PrintersSnapshot? _printers; // Phase 2.4D
+    private QrRequestsSnapshot? _qr; // Phase 2.4F
     private readonly List<GatewayNotice> _notices = [];
     private long _nextNoticeId = 1;
     private GatewayStatus _status;
@@ -119,7 +121,8 @@ public sealed partial class GatewayClient : IAsyncDisposable
                 _catalog?.Revision,
                 new OperatorState(_staff?.Required ?? false, _staff?.PinLength ?? 4, _operator?.Operator, _staff is not null),
                 _floor,
-                _printers);
+                _printers,
+                _qr);
         }
     }
 
@@ -346,6 +349,7 @@ public sealed partial class GatewayClient : IAsyncDisposable
                 hub.On<FloorChangedEvent>(GatewayProtocol.FloorChangedMethod, e => _ = ReloadFloorAsync(link, e.Revision, session.Token));
                 hub.On<PrepChangedEvent>(GatewayProtocol.PrepChangedMethod, e => ApplyPrep(e.Orders));
                 hub.On<PrintersChangedEvent>(GatewayProtocol.PrintersChangedMethod, e => _ = ReloadPrintersAsync(link, e.Revision, session.Token));
+                hub.On<QrChangedEvent>(GatewayProtocol.QrChangedMethod, e => _ = ReloadQrAsync(link, session.Token));
                 hub.Closed += ex =>
                 {
                     closed.TrySetResult(ex);
@@ -360,6 +364,7 @@ public sealed partial class GatewayClient : IAsyncDisposable
                 await RefreshStaffAsync(link, session.Token).ConfigureAwait(false);
                 await ReloadFloorAsync(link, 0, session.Token).ConfigureAwait(false);
                 await ReloadPrintersAsync(link, 0, session.Token).ConfigureAwait(false);
+                await ReloadQrAsync(link, session.Token).ConfigureAwait(false);
                 failures = 0;
                 SetStatus(GatewayState.Connected, null);
                 LogConnected(_logger, link.GatewayUrl);
@@ -785,6 +790,49 @@ public sealed partial class GatewayClient : IAsyncDisposable
 #pragma warning restore CA1031
         {
             LogPrintersReloadFailed(_logger, revision, Describe(ex));
+        }
+    }
+
+    /// <summary>Phase 2.4F: accepts a customer QR request for the signed-in operator (the round is sent at once).</summary>
+    public async Task<QrDecisionResult> AcceptQrAsync(string requestId, CancellationToken ct = default)
+    {
+        var result = await CallAsync<QrDecisionResult>(HttpMethod.Post, $"qr/requests/{RequireId(requestId)}/accept", null, ct).ConfigureAwait(false);
+        if (result.Order is { } order)
+        {
+            Apply(order);
+        }
+
+        await ReloadQrAsync(RequireConnected(), ct).ConfigureAwait(false);
+        return result;
+    }
+
+    /// <summary>Phase 2.4F: refuses a customer QR request with a reason (shown to the customer).</summary>
+    public async Task<QrRequestInfo> RejectQrAsync(string requestId, string reason, CancellationToken ct = default)
+    {
+        var result = await CallAsync<QrRequestInfo>(HttpMethod.Post, $"qr/requests/{RequireId(requestId)}/reject", new QrRejectRequest(reason), ct).ConfigureAwait(false);
+        await ReloadQrAsync(RequireConnected(), ct).ConfigureAwait(false);
+        return result;
+    }
+
+    private async Task ReloadQrAsync(GatewayLink link, CancellationToken ct)
+    {
+        try
+        {
+            using var response = await SendAsync(link, HttpMethod.Get, "qr/requests", null, ct).ConfigureAwait(false);
+            await EnsureSuccess(response).ConfigureAwait(false);
+            var snapshot = (await response.Content.ReadFromJsonAsync<QrRequestsSnapshot>(GatewayProtocol.Json, ct).ConfigureAwait(false))!;
+            lock (_gate)
+            {
+                _qr = snapshot;
+            }
+
+            RaiseChanged();
+        }
+#pragma warning disable CA1031 // a notification must never break the connection; the next (re)connection reloads anyway
+        catch (Exception ex)
+#pragma warning restore CA1031
+        {
+            LogQrReloadFailed(_logger, Describe(ex));
         }
     }
 
@@ -1512,6 +1560,9 @@ public sealed partial class GatewayClient : IAsyncDisposable
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Printer registry reload after revision {Revision} failed: {Reason}")]
     private static partial void LogPrintersReloadFailed(ILogger logger, long revision, string reason);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "QR requests reload failed: {Reason}")]
+    private static partial void LogQrReloadFailed(ILogger logger, string reason);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Floor plan reload after revision {Revision} failed: {Reason}")]
     private static partial void LogFloorReloadFailed(ILogger logger, long revision, string reason);

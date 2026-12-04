@@ -26,6 +26,14 @@
     <None Include="$(DashboardDist)**\*" Link="dashboard\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" Visible="false" />
   </ItemGroup>
 
+  <!-- Phase 2.4F: the customer QR ordering page (apps/pos-web, npm run build → dist-qr), served under /q when present. -->
+  <PropertyGroup>
+    <QrDist>$(MSBuildThisFileDirectory)..\..\pos-web\dist-qr\</QrDist>
+  </PropertyGroup>
+  <ItemGroup Condition="Exists('$(QrDist)index.html')">
+    <None Include="$(QrDist)**\*" Link="qr\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" Visible="false" />
+  </ItemGroup>
+
   <ItemGroup>
     <ProjectReference Include="..\..\shared\Pos.Sync.Contracts\Pos.Sync.Contracts.csproj" />
   </ItemGroup>

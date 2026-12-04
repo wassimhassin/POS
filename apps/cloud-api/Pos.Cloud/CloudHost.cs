@@ -74,6 +74,8 @@ internal static class CloudHost
         builder.Services.AddScoped<StructureService>();
         builder.Services.AddScoped<Catalog.CatalogService>();
         builder.Services.AddScoped<Staff.StaffService>();
+        builder.Services.AddScoped<Qr.QrService>();
+        builder.Services.AddSingleton<Qr.QrSignals>();
         builder.Services.AddIdentityCore<CloudUser>(o =>
             {
                 // Length over composition rules (NIST SP 800-63B); upper bound in AuthService (hashing cost).
@@ -123,6 +125,13 @@ internal static class CloudHost
                 http.Connection.RemoteIpAddress?.ToString() ?? "?", _ => new FixedWindowRateLimiterOptions { PermitLimit = 60, Window = TimeSpan.FromMinutes(1) }));
             o.AddPolicy(CloudApi.RegisterRateLimit, http => RateLimitPartition.GetFixedWindowLimiter(
                 http.Connection.RemoteIpAddress?.ToString() ?? "?", _ => new FixedWindowRateLimiterOptions { PermitLimit = 10, Window = TimeSpan.FromMinutes(1) }));
+            // Phase 2.4F customer QR: a café's customers share its public IP, so the per-IP budget is generous; submissions
+            // are limited per guest session (cookie) on top, and by the pending cap in QrService.
+            o.AddPolicy(Qr.QrApi.PublicRateLimit, http => RateLimitPartition.GetFixedWindowLimiter(
+                http.Connection.RemoteIpAddress?.ToString() ?? "?", _ => new FixedWindowRateLimiterOptions { PermitLimit = 600, Window = TimeSpan.FromMinutes(1) }));
+            o.AddPolicy(Qr.QrApi.OrderRateLimit, http => RateLimitPartition.GetFixedWindowLimiter(
+                http.Request.Cookies[Qr.QrService.CookieName] is { Length: > 0 } guest ? "s:" + Qr.QrService.HashToken(guest) : "ip:" + (http.Connection.RemoteIpAddress?.ToString() ?? "?"),
+                _ => new FixedWindowRateLimiterOptions { PermitLimit = 10, Window = TimeSpan.FromMinutes(1) }));
         });
 
         builder.Services.AddOpenApi(CloudOpenApi.DocumentName, CloudOpenApi.Configure);
@@ -134,10 +143,11 @@ internal static class CloudHost
         return builder.Build();
     }
 
-    public static bool UsePipeline(WebApplication app, bool exposeOpenApi, string? dashboardDirectory = null)
+    public static bool UsePipeline(WebApplication app, bool exposeOpenApi, string? dashboardDirectory = null, string? qrDirectory = null)
     {
         ArgumentNullException.ThrowIfNull(app);
-        var dashboard = UseDashboard(app, dashboardDirectory);
+        var dashboard = UseDashboard(app, dashboardDirectory, DashboardPath, DashboardCsp);
+        UseDashboard(app, qrDirectory, QrPath, QrCsp);
         app.UseStatusCodePages(CloudApi.WriteStatusCodeError);
         app.Use(CloudApi.HandleErrors);
         app.Use((http, next) => AuthApi.GuardAsync(http, next, http.RequestServices.GetRequiredService<AuthSettings>()));
@@ -157,13 +167,23 @@ internal static class CloudHost
     /// <summary>The URL prefix of the Owner Dashboard (Phase 2.2C).</summary>
     public const string DashboardPath = "/app";
 
+    /// <summary>Phase 2.4F: the customer QR ordering page; a table's code is the next segment (<c>/q/{code}</c>).</summary>
+    public const string QrPath = "/q";
+
     /// <summary>
     /// Phase 2.2C: serves the Owner Dashboard (static build) under /app on the API's own origin, which its session cookie
     /// requires (__Host-, SameSite=Strict, Origin check). Registered before authentication: only these public static files
     /// and the client-side routes under /app are anonymous; every other path keeps deny-by-default and its JSON errors.
     /// Returns false (nothing served) when the directory has no index.html.
     /// </summary>
-    private static bool UseDashboard(WebApplication app, string? directory)
+    private const string DashboardCsp = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
+        + "font-src https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'";
+
+    /// <summary>The customer page bundles its typefaces (no third party at all) and posts no form.</summary>
+    private const string QrCsp = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; "
+        + "connect-src 'self'; manifest-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'";
+
+    private static bool UseDashboard(WebApplication app, string? directory, string prefix, string csp)
     {
         if (string.IsNullOrWhiteSpace(directory) || !File.Exists(Path.Combine(directory, "index.html")))
         {
@@ -171,13 +191,12 @@ internal static class CloudHost
         }
 
         var files = new Microsoft.Extensions.FileProviders.PhysicalFileProvider(Path.GetFullPath(directory));
-        app.UseWhen(http => http.Request.Path.StartsWithSegments(DashboardPath, StringComparison.Ordinal), branch =>
+        app.UseWhen(http => http.Request.Path.StartsWithSegments(prefix, StringComparison.Ordinal), branch =>
         {
             branch.Use((http, next) =>
             {
                 var h = http.Response.Headers;
-                h.ContentSecurityPolicy = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
-                    + "font-src https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'";
+                h.ContentSecurityPolicy = csp;
                 h.XContentTypeOptions = "nosniff";
                 h.XFrameOptions = "DENY";
                 h["Referrer-Policy"] = "no-referrer";
@@ -192,7 +211,7 @@ internal static class CloudHost
             branch.UseStaticFiles(new StaticFileOptions
             {
                 FileProvider = files,
-                RequestPath = DashboardPath,
+                RequestPath = prefix,
                 OnPrepareResponse = ctx => ctx.Context.Response.Headers.CacheControl =
                     ctx.File.Name.Equals("index.html", StringComparison.OrdinalIgnoreCase) ? "no-cache" : "public, max-age=31536000, immutable",
             });

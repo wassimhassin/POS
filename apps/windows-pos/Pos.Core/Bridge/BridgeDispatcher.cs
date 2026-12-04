@@ -51,6 +51,7 @@ public sealed partial class BridgeDispatcher
         "cash.open", "cash.movement", "cash.count", "cash.close", "cash.print",
         "order.save", "order.transfer", "order.merge", "order.bill", "order.discard", "floor.save", "till.state.save",
         "prep.order", "prep.status", "printers.save", "printers.delete", "printers.test", "print.alert", "print.bill",
+        "qr.accept", "qr.reject",
     };
 
     private readonly SetupService? _setup;
@@ -366,6 +367,17 @@ public sealed partial class BridgeDispatcher
                 var req = Read<PrepStatusPayload>(p);
                 return await Gateway().SetTicketStatusAsync(req.TicketId, new PrepStatusRequest(req.OperationId, req.ExpectedVersion, req.Status)).ConfigureAwait(false);
             },
+            // --- Phase 2.4F: customer QR requests (decided by the signed-in operator; the gateway checks the permission). ---
+            ["qr.accept"] = async p =>
+            {
+                var r = Read<QrRequestIdPayload>(p);
+                return await Gateway().AcceptQrAsync(r.RequestId).ConfigureAwait(false);
+            },
+            ["qr.reject"] = async p =>
+            {
+                var r = Read<QrRejectPayload>(p);
+                return await Gateway().RejectQrAsync(r.RequestId, r.Reason).ConfigureAwait(false);
+            },
             ["printers.registry"] = async p =>
             {
                 Read<EmptyPayload>(p);
@@ -680,6 +692,10 @@ public sealed partial class BridgeDispatcher
     private sealed record PrinterDeletePayload(string OperationId, string PrinterId, long ExpectedVersion, string? ApprovalToken);
 
     private sealed record PrinterIdPayload(string PrinterId);
+
+    private sealed record QrRequestIdPayload(string RequestId);
+
+    private sealed record QrRejectPayload(string RequestId, string Reason);
 
     private sealed record PrintAlertPayload(string OperationId, string JobId, string Action, bool ConfirmDuplicate);
 

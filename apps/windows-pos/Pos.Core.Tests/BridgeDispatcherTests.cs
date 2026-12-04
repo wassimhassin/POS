@@ -63,6 +63,7 @@ public sealed class BridgeDispatcherTests : IDisposable
                 "till.state.load", "till.state.save", // Phase 2.4C (doc 24)
                 "prep.order", "prep.tickets", "prep.status", "printers.registry", "printers.save", "printers.delete", "printers.test",
                 "print.alert", "print.bill", // Phase 2.4D (doc 25)
+                "qr.accept", "qr.reject", // Phase 2.4F (doc 27)
             }.Order(StringComparer.Ordinal),
             _dispatcher.Commands.Order(StringComparer.Ordinal));
     }

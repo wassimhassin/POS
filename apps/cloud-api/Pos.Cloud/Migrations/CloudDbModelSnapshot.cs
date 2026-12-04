@@ -1063,6 +1063,69 @@ namespace Pos.Cloud.Migrations
                     b.ToTable("branch_products");
                 });
 
+            modelBuilder.Entity("Pos.Cloud.BranchQrSettings", b =>
+                {
+                    b.Property<Guid>("BranchId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("branch_id");
+
+                    b.Property<Guid>("BusinessId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("business_id");
+
+                    b.Property<long>("DeliveredSeq")
+                        .HasColumnType("bigint")
+                        .HasColumnName("delivered_seq");
+
+                    b.Property<bool>("Enabled")
+                        .HasColumnType("boolean")
+                        .HasColumnName("enabled");
+
+                    b.Property<DateTimeOffset?>("GatewaySeenAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("gateway_seen_at");
+
+                    b.Property<long>("InboxSeq")
+                        .HasColumnType("bigint")
+                        .HasColumnName("inbox_seq");
+
+                    b.Property<string>("Mode")
+                        .IsRequired()
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)")
+                        .HasColumnName("mode");
+
+                    b.Property<Guid>("OrganizationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("organization_id");
+
+                    b.Property<string>("TableOrders")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("table_orders")
+                        .HasDefaultValueSql("'{}'::jsonb");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<int>("Version")
+                        .HasColumnType("integer")
+                        .HasColumnName("version");
+
+                    b.HasKey("BranchId")
+                        .HasName("pk_branch_qr_settings");
+
+                    b.HasIndex("OrganizationId", "BusinessId", "BranchId")
+                        .HasDatabaseName("ix_branch_qr_settings_organization_id_business_id_branch_id");
+
+                    b.ToTable("branch_qr_settings", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_branch_qr_settings_mode", "mode IN ('approval', 'auto') AND inbox_seq >= 0 AND delivered_seq >= 0");
+                        });
+                });
+
             modelBuilder.Entity("Pos.Cloud.BranchSyncState", b =>
                 {
                     b.Property<Guid>("BranchId")
@@ -1275,6 +1338,10 @@ namespace Pos.Cloud.Migrations
                         .HasColumnType("character varying(16)")
                         .HasColumnName("destination");
 
+                    b.Property<bool>("IsAvailable")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_available");
+
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasMaxLength(120)
@@ -1288,6 +1355,10 @@ namespace Pos.Cloud.Migrations
                     b.Property<long>("PriceMinor")
                         .HasColumnType("bigint")
                         .HasColumnName("price_minor");
+
+                    b.Property<bool>("QrEnabled")
+                        .HasColumnType("boolean")
+                        .HasColumnName("qr_enabled");
 
                     b.Property<string>("Sku")
                         .HasMaxLength(64)
@@ -1979,6 +2050,271 @@ namespace Pos.Cloud.Migrations
                     b.ToTable("provisioning_codes");
                 });
 
+            modelBuilder.Entity("Pos.Cloud.QrSession", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("BranchId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("branch_id");
+
+                    b.Property<Guid>("BusinessId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("business_id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<DateTimeOffset?>("EndedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("ended_at");
+
+                    b.Property<string>("EndedReason")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("ended_reason");
+
+                    b.Property<DateTimeOffset>("ExpiresAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("expires_at");
+
+                    b.Property<string>("OrderId")
+                        .HasMaxLength(36)
+                        .HasColumnType("character varying(36)")
+                        .HasColumnName("order_id");
+
+                    b.Property<Guid>("OrganizationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("organization_id");
+
+                    b.Property<Guid>("TableCodeId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("table_code_id");
+
+                    b.Property<string>("TableId")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("table_id");
+
+                    b.Property<string>("TokenHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("token_hash");
+
+                    b.HasKey("Id")
+                        .HasName("pk_qr_sessions");
+
+                    b.HasAlternateKey("OrganizationId", "BusinessId", "BranchId", "Id")
+                        .HasName("ak_qr_sessions_organization_id_business_id_branch_id_id");
+
+                    b.HasIndex("TokenHash")
+                        .IsUnique()
+                        .HasDatabaseName("ix_qr_sessions_token_hash");
+
+                    b.HasIndex("BranchId", "TableId")
+                        .HasDatabaseName("ix_qr_sessions_branch_id_table_id")
+                        .HasFilter("ended_at IS NULL");
+
+                    b.HasIndex("OrganizationId", "BusinessId", "BranchId", "TableCodeId")
+                        .HasDatabaseName("ix_qr_sessions_organization_id_business_id_branch_id_table_cod~");
+
+                    b.ToTable("qr_sessions", (string)null);
+                });
+
+            modelBuilder.Entity("Pos.Cloud.QrSubmissionRecord", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("BranchId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("branch_id");
+
+                    b.Property<Guid>("BusinessId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("business_id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("Currency")
+                        .IsRequired()
+                        .HasMaxLength(3)
+                        .HasColumnType("character(3)")
+                        .HasColumnName("currency")
+                        .IsFixedLength();
+
+                    b.Property<string>("CustomerName")
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("customer_name");
+
+                    b.Property<DateTimeOffset?>("DeliveredAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("delivered_at");
+
+                    b.Property<long>("GatewayVersion")
+                        .HasColumnType("bigint")
+                        .HasColumnName("gateway_version");
+
+                    b.Property<string>("Lines")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("lines");
+
+                    b.Property<Guid>("OperationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("operation_id");
+
+                    b.Property<string>("OrderId")
+                        .HasMaxLength(36)
+                        .HasColumnType("character varying(36)")
+                        .HasColumnName("order_id");
+
+                    b.Property<int?>("OrderNumber")
+                        .HasColumnType("integer")
+                        .HasColumnName("order_number");
+
+                    b.Property<Guid>("OrganizationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("organization_id");
+
+                    b.Property<string>("Reason")
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)")
+                        .HasColumnName("reason");
+
+                    b.Property<string>("RequestHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("request_hash");
+
+                    b.Property<long>("Seq")
+                        .HasColumnType("bigint")
+                        .HasColumnName("seq");
+
+                    b.Property<Guid>("SessionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("session_id");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)")
+                        .HasColumnName("status");
+
+                    b.Property<string>("TableId")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("table_id");
+
+                    b.Property<int?>("TableNumber")
+                        .HasColumnType("integer")
+                        .HasColumnName("table_number");
+
+                    b.Property<long>("TotalMinor")
+                        .HasColumnType("bigint")
+                        .HasColumnName("total_minor");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.HasKey("Id")
+                        .HasName("pk_qr_submissions");
+
+                    b.HasIndex("BranchId", "Seq")
+                        .IsUnique()
+                        .HasDatabaseName("ix_qr_submissions_branch_id_seq");
+
+                    b.HasIndex("SessionId", "OperationId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_qr_submissions_session_id_operation_id");
+
+                    b.HasIndex("OrganizationId", "BusinessId", "BranchId", "SessionId")
+                        .HasDatabaseName("ix_qr_submissions_organization_id_business_id_branch_id_sessio~");
+
+                    b.ToTable("qr_submissions", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_qr_submissions_amounts", "total_minor >= 0 AND seq >= 1 AND gateway_version >= 0");
+
+                            t.HasCheckConstraint("ck_qr_submissions_status", "status IN ('sent', 'expired', 'received', 'accepted', 'rejected', 'preparing', 'ready', 'served', 'cancelled')");
+                        });
+                });
+
+            modelBuilder.Entity("Pos.Cloud.QrTableCode", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("BranchId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("branch_id");
+
+                    b.Property<Guid>("BusinessId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("business_id");
+
+                    b.Property<string>("CodeHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("code_hash");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("OrganizationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("organization_id");
+
+                    b.Property<DateTimeOffset?>("RevokedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("revoked_at");
+
+                    b.Property<byte[]>("SealedCode")
+                        .IsRequired()
+                        .HasColumnType("bytea")
+                        .HasColumnName("sealed_code");
+
+                    b.Property<string>("TableId")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("table_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_qr_table_codes");
+
+                    b.HasAlternateKey("OrganizationId", "BusinessId", "BranchId", "Id")
+                        .HasName("ak_qr_table_codes_organization_id_business_id_branch_id_id");
+
+                    b.HasIndex("CodeHash")
+                        .IsUnique()
+                        .HasDatabaseName("ix_qr_table_codes_code_hash");
+
+                    b.HasIndex("BranchId", "TableId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_qr_table_codes_branch_id_table_id")
+                        .HasFilter("revoked_at IS NULL");
+
+                    b.ToTable("qr_table_codes", (string)null);
+                });
+
             modelBuilder.Entity("Pos.Cloud.ReportKey", b =>
                 {
                     b.Property<Guid>("Id")
@@ -2346,6 +2682,17 @@ namespace Pos.Cloud.Migrations
                         .HasConstraintName("fk_branch_products_branches_organization_id_business_id_branch~");
                 });
 
+            modelBuilder.Entity("Pos.Cloud.BranchQrSettings", b =>
+                {
+                    b.HasOne("Pos.Cloud.Branch", null)
+                        .WithMany()
+                        .HasForeignKey("OrganizationId", "BusinessId", "BranchId")
+                        .HasPrincipalKey("OrganizationId", "BusinessId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_branch_qr_settings_branches_organization_id_business_id_bra~");
+                });
+
             modelBuilder.Entity("Pos.Cloud.BranchSyncState", b =>
                 {
                     b.HasOne("Pos.Cloud.Branch", null)
@@ -2516,6 +2863,55 @@ namespace Pos.Cloud.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_provisioning_codes_branches_organization_id_business_id_bra~");
+                });
+
+            modelBuilder.Entity("Pos.Cloud.QrSession", b =>
+                {
+                    b.HasOne("Pos.Cloud.Branch", null)
+                        .WithMany()
+                        .HasForeignKey("OrganizationId", "BusinessId", "BranchId")
+                        .HasPrincipalKey("OrganizationId", "BusinessId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_qr_sessions_branches_organization_id_business_id_branch_id");
+
+                    b.HasOne("Pos.Cloud.QrTableCode", null)
+                        .WithMany()
+                        .HasForeignKey("OrganizationId", "BusinessId", "BranchId", "TableCodeId")
+                        .HasPrincipalKey("OrganizationId", "BusinessId", "BranchId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_qr_sessions_qr_table_codes_organization_id_business_id_bran~");
+                });
+
+            modelBuilder.Entity("Pos.Cloud.QrSubmissionRecord", b =>
+                {
+                    b.HasOne("Pos.Cloud.Branch", null)
+                        .WithMany()
+                        .HasForeignKey("OrganizationId", "BusinessId", "BranchId")
+                        .HasPrincipalKey("OrganizationId", "BusinessId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_qr_submissions_branches_organization_id_business_id_branch_~");
+
+                    b.HasOne("Pos.Cloud.QrSession", null)
+                        .WithMany()
+                        .HasForeignKey("OrganizationId", "BusinessId", "BranchId", "SessionId")
+                        .HasPrincipalKey("OrganizationId", "BusinessId", "BranchId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_qr_submissions_qr_sessions_organization_id_business_id_bran~");
+                });
+
+            modelBuilder.Entity("Pos.Cloud.QrTableCode", b =>
+                {
+                    b.HasOne("Pos.Cloud.Branch", null)
+                        .WithMany()
+                        .HasForeignKey("OrganizationId", "BusinessId", "BranchId")
+                        .HasPrincipalKey("OrganizationId", "BusinessId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_qr_table_codes_branches_organization_id_business_id_branch_~");
                 });
 
             modelBuilder.Entity("Pos.Cloud.ReportKey", b =>

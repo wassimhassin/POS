@@ -117,6 +117,10 @@ public static class CloudApi
             .Produces<StaffPull>()
             .Produces<CloudError>(StatusCodes.Status403Forbidden);
 
+        // Phase 2.4F (doc 27): customer QR ordering (anonymous guest sessions) and the gateway's QR relay.
+        Qr.QrApi.MapPublic(v1);
+        Qr.QrApi.MapGateway(v1);
+
         // Cloud users (sessions); separate from the gateway and report-key schemes.
         AuthApi.Map(v1);
         MembershipApi.Map(v1); // organization access (roles, scopes, memberships): deny by default

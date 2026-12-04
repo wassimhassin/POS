@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace Pos.Sync;
 
@@ -12,8 +13,13 @@ public sealed record CatalogSnapshotCategory(string Id, string Name, int SortOrd
 /// <summary>
 /// A product. <see cref="Destination"/> is the preparation destination (cuisine, bar, comptoir); prices are minor units of
 /// <see cref="CatalogSnapshot.Currency"/>. Archived products are sent (never omitted) so a gateway deactivates them.
+/// Phase 2.4F (doc 27): <see cref="Unavailable"/> (the dashboard's "Indisponible": shown "Épuisé" on tills, refused by QR
+/// ordering) and <see cref="Qr"/> (offered on the customer QR menu) are omitted when false, so the content hash of a
+/// catalog that uses neither is unchanged.
 /// </summary>
-public sealed record CatalogSnapshotProduct(string Id, string CategoryId, string Name, string? Sku, long PriceMinor, string Destination, int SortOrder, bool Archived);
+public sealed record CatalogSnapshotProduct(string Id, string CategoryId, string Name, string? Sku, long PriceMinor, string Destination, int SortOrder, bool Archived,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? Unavailable = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? Qr = null);
 
 /// <summary>
 /// A complete, consistent catalog of one business at <see cref="Revision"/> (monotonic per business, incremented by the
@@ -127,7 +133,7 @@ public static class CatalogSnapshots
         {
             if (!SyncProtocol.IsId(p.Id) || !products.Add(p.Id) || !categories.Contains(p.CategoryId) || !ValidName(p.Name)
                 || p.PriceMinor is < 0 or > MaxPriceMinor || !Destinations.Contains(p.Destination) || p.SortOrder < 0
-                || p.Sku is { Length: 0 or > MaxSkuLength })
+                || p.Sku is { Length: 0 or > MaxSkuLength } || p.Unavailable is false || p.Qr is false)
             {
                 return $"produit invalide ou en double ({p.Id})";
             }

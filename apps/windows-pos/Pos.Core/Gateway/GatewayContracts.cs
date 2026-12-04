@@ -32,6 +32,9 @@ public static class GatewayProtocol
     /// <summary>Phase 2.4D: the printer registry or the print alerts changed (tills reload them).</summary>
     public const string PrintersChangedMethod = "printersChanged";
 
+    /// <summary>Phase 2.4F: customer QR requests arrived or were decided (tills reload them).</summary>
+    public const string QrChangedMethod = "qrChanged";
+
     /// <summary>Phase 2.4D: a line note (the design's "Personnaliser" remark), printed on preparation tickets.</summary>
     public const int MaxNoteLength = 80;
 
@@ -764,3 +767,61 @@ public sealed record KdsSessionResponse(string DeviceId, string DeviceName, IRea
     IReadOnlyDictionary<string, int> DelayMinutes);
 
 public sealed record KdsTicketsResponse(long Revision, string ServerTime, IReadOnlyList<PrepTicket> Tickets);
+
+// --- Phase 2.4F: customer QR ordering (doc 27) ---
+
+public static class QrRequestStatuses
+{
+    public const string Pending = "pending";
+    public const string Accepted = "accepted";
+    public const string Rejected = "rejected";
+    public const string Preparing = "preparing";
+    public const string Ready = "ready";
+    public const string Served = "served";
+    public const string Cancelled = "cancelled";
+}
+
+/// <summary>The design's refusal reasons (the alert dialog); "Autre" asks for a short text.</summary>
+public static class QrRejectReasons
+{
+    public static readonly IReadOnlyList<string> Standard = ["Produit indisponible", "Commande en double", "Client parti", "Erreur de saisie"];
+    public const int MaxLength = 120;
+}
+
+/// <summary>A line as the customer asked (cloud price at submission; acceptance uses the branch catalog).</summary>
+public sealed record QrRequestLine(string ProductId, string Name, long UnitPriceMinor, int Quantity, string? Note);
+
+/// <summary>A customer QR order request received by the gateway, and its decision.</summary>
+public sealed record QrRequestInfo(
+    string Id,
+    string Status,
+    string TableId,
+    int? TableNumber,
+    string? SpaceName,
+    string? CustomerName,
+    IReadOnlyList<QrRequestLine> Lines,
+    int ItemCount,
+    long TotalMinor,
+    string Currency,
+    string SubmittedAt,
+    string ReceivedAt,
+    string? Reason,
+    string? OrderId,
+    int? OrderNumber,
+    string? DecidedAt,
+    string? DecidedByName,
+    string? DecidedVia,
+    long Version);
+
+/// <summary>
+/// Pending requests and today's decided ones. <see cref="CloudOnline"/>: the gateway reached the cloud's QR inbox within the
+/// presence window (customers can order); <see cref="Enabled"/> and <see cref="Mode"/> are the branch's cloud settings.
+/// </summary>
+public sealed record QrRequestsSnapshot(bool Enabled, string Mode, bool CloudOnline, string? LastPollAt, IReadOnlyList<QrRequestInfo> Requests);
+
+public sealed record QrChangedEvent(int Pending);
+
+public sealed record QrRejectRequest(string Reason);
+
+/// <summary>Accepting: the request and the table's order after the round was sent (tickets, KDS, printing).</summary>
+public sealed record QrDecisionResult(QrRequestInfo Request, SharedOrder? Order);

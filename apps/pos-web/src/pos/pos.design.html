@@ -1383,4 +1383,30 @@
   <sc-if value="{{toastHasAction}}" hint-placeholder-val="{{false}}"><button onClick="{{toastAction}}" style="height:40px;padding:0 15px;border-radius:12px;background:var(--dockKey);color:var(--dockInk);font-size:13.5px;font-weight:600;" style-active="transform:scale(.95)">{{toastActionLabel}}</button></sc-if>
 </div>
 
+<sc-if value="{{nwNoteVis}}" hint-placeholder-val="{{false}}">
+  <div ref="{{nwNoteRef}}" role="status" aria-live="polite" style="position:absolute;top:80px;right:24px;z-index:79;width:390px;border-radius:22px;background:var(--raised);box-shadow:var(--shSheet);padding:14px 10px 12px 14px;display:flex;gap:12px;align-items:flex-start;">
+    <span style="width:34px;height:34px;border-radius:11px;flex:none;background:{{nwNoteBg}};color:{{nwNoteColor}};display:grid;place-items:center;"><svg width="17" height="17" viewBox="0 0 24 24" style="fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;"><path d="{{nwNoteIcon}}"></path></svg></span>
+    <span style="flex:1;min-width:0;display:flex;flex-direction:column;gap:4px;padding-top:2px;">
+      <span style="font-size:14.5px;font-weight:600;color:{{nwNoteColor}};">{{nwNoteTitle}}</span>
+      <span style="font-size:13px;line-height:1.45;color:var(--ink);text-wrap:pretty;">{{nwNoteMsg}}</span>
+      <span style="display:flex;gap:6px;padding-top:4px;"><sc-for list="{{nwNoteActs}}" as="a" hint-placeholder-count="0"><button onClick="{{a.tap}}" style="height:42px;padding:0 14px;border-radius:13px;background:var(--sunken);font-size:13px;font-weight:600;display:flex;align-items:center;" style-active="transform:scale(.95)">{{a.label}}</button></sc-for></span>
+    </span>
+    <button onClick="{{nwNoteClose}}" aria-label="Fermer la notification" style="width:40px;height:40px;border-radius:13px;display:grid;place-items:center;flex:none;color:var(--ink2);" style-active="background:var(--sunken)"><svg width="15" height="15" viewBox="0 0 24 24" style="fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;"><path d="M6 6l12 12M18 6L6 18"></path></svg></button>
+  </div>
+</sc-if>
+<div style="position:absolute;inset:0;z-index:85;pointer-events:{{nwBlockPE}};visibility:{{nwBlockVis}};">
+  <div onClick="{{nwbk.secTap}}" style="position:absolute;inset:0;background:var(--scrim);opacity:{{nwBlockScrim}};transition:opacity 260ms ease;"></div>
+  <div ref="{{nwBlockRef}}" role="alertdialog" aria-label="{{nwbk.title}}" style="position:absolute;left:50%;top:50%;width:580px;margin-left:-290px;transform:translateY(-50%);border-radius:28px;background:var(--surface);box-shadow:var(--shSheet);padding:26px 26px 20px;display:flex;flex-direction:column;gap:16px;">
+    <div style="display:flex;gap:16px;align-items:flex-start;">
+      <span style="width:48px;height:48px;border-radius:15px;flex:none;background:{{nwbk.iBg}};color:{{nwbk.kColor}};display:grid;place-items:center;"><svg width="22" height="22" viewBox="0 0 24 24" style="fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round;"><path d="{{nwbk.icon}}"></path></svg></span>
+      <span style="flex:1;min-width:0;display:flex;flex-direction:column;gap:6px;"><span style="font-size:10.5px;font-weight:600;letter-spacing:.16em;text-transform:uppercase;color:{{nwbk.kColor}};">{{nwbk.kicker}}</span><span style="font-family:'Newsreader',serif;font-size:29px;line-height:1.1;letter-spacing:-0.015em;">{{nwbk.title}}</span><span style="font-size:14px;line-height:1.5;color:var(--ink2);text-wrap:pretty;">{{nwbk.body}}</span></span>
+    </div>
+    <div style="display:flex;gap:10px;align-items:flex-start;padding:13px 15px;border-radius:17px;background:var(--okSoft);color:var(--ok);font-size:13px;line-height:1.45;"><svg width="16" height="16" viewBox="0 0 24 24" style="flex:none;margin-top:1px;fill:none;stroke:currentColor;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round;"><path d="M5 12.5l4.5 4.5L19 7.5"></path></svg><span style="color:var(--ink);text-wrap:pretty;">{{nwbk.kept}}</span></div>
+    <div style="display:flex;gap:10px;">
+      <sc-if value="{{nwbk.hasSec}}" hint-placeholder-val="{{false}}"><button onClick="{{nwbk.secTap}}" style="height:60px;padding:0 24px;border-radius:19px;background:var(--sunken);font-size:15px;font-weight:600;display:flex;align-items:center;justify-content:center;" style-active="transform:scale(.97)">{{nwbk.sec}}</button></sc-if>
+      <button onClick="{{nwbk.priTap}}" style="flex:1;height:60px;border-radius:19px;background:var(--ink);color:var(--canvas);font-size:15.5px;font-weight:600;display:flex;align-items:center;justify-content:center;" style-active="transform:scale(.98)">{{nwbk.pri}}</button>
+    </div>
+  </div>
+</div>
+
 </div>

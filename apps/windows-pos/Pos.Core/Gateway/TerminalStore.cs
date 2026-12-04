@@ -204,22 +204,24 @@ public sealed class TerminalStore(PosDatabase database)
         }
 
         using (var upsert = Sql("""
-            INSERT INTO products (id, sku, name, category, price_minor, currency, sort_order, is_active, station_id, source, cloud_sku)
-            VALUES ($id, $id, $name, $category, $price, $currency, $sort, 1, $station, 'cloud', $sku)
+            INSERT INTO products (id, sku, name, category, price_minor, currency, sort_order, is_active, station_id, source, cloud_sku, unavailable)
+            VALUES ($id, $id, $name, $category, $price, $currency, $sort, 1, $station, 'cloud', $sku, $unavailable)
             ON CONFLICT (id) DO UPDATE SET name = excluded.name, category = excluded.category, price_minor = excluded.price_minor,
                 currency = excluded.currency, sort_order = excluded.sort_order, is_active = 1, station_id = excluded.station_id,
-                cloud_sku = excluded.cloud_sku;
+                cloud_sku = excluded.cloud_sku, unavailable = excluded.unavailable;
             """))
         {
             var (id, name, category, price, currency, sort, station, sku) = (upsert.Parameters.Add("$id", SqliteType.Text), upsert.Parameters.Add("$name", SqliteType.Text),
                 upsert.Parameters.Add("$category", SqliteType.Text), upsert.Parameters.Add("$price", SqliteType.Integer), upsert.Parameters.Add("$currency", SqliteType.Text),
                 upsert.Parameters.Add("$sort", SqliteType.Integer), upsert.Parameters.Add("$station", SqliteType.Text), upsert.Parameters.Add("$sku", SqliteType.Text));
+            var unavailable = upsert.Parameters.Add("$unavailable", SqliteType.Integer);
             for (var i = 0; i < catalog.Products.Count; i++)
             {
                 var p = catalog.Products[i];
                 (id.Value, name.Value, category.Value, price.Value, currency.Value, sort.Value) = (p.Id, p.Name, p.Category, p.PriceMinor, p.Currency, i);
                 station.Value = (object?)p.StationId ?? DBNull.Value;
                 sku.Value = p.Sku.Length == 0 ? DBNull.Value : p.Sku;
+                unavailable.Value = p.Unavailable ? 1 : 0;
                 upsert.ExecuteNonQuery();
             }
         }

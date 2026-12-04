@@ -352,6 +352,111 @@ public sealed class CatalogProduct
     public DateTimeOffset CreatedAt { get; set; }
     public DateTimeOffset? UpdatedAt { get; set; }
     public DateTimeOffset? ArchivedAt { get; set; }
+
+    /// <summary>Phase 2.4F: the dashboard's "En vente" switch (false: shown "Épuisé" on tills, refused by QR ordering).</summary>
+    public bool IsAvailable { get; set; } = true;
+
+    /// <summary>Phase 2.4F: offered on the customer QR menu (opt-in per product).</summary>
+    public bool QrEnabled { get; set; }
+}
+
+/// <summary>
+/// Phase 2.4F (doc 27): a branch's customer QR ordering. <see cref="Mode"/> is approval (staff accept each submission) or
+/// auto; <see cref="InboxSeq"/> numbers its submissions (the gateway's cursor); <see cref="GatewaySeenAt"/> is the last poll of
+/// its gateway: submissions are refused when it is older than <see cref="Pos.Sync.QrProtocol.PresenceWindow"/>.
+/// </summary>
+public sealed class BranchQrSettings
+{
+    public Guid OrganizationId { get; set; }
+    public Guid BusinessId { get; set; }
+    public Guid BranchId { get; set; }
+    public bool Enabled { get; set; }
+    public string Mode { get; set; } = Pos.Sync.QrProtocol.ModeApproval;
+    public int Version { get; set; } = 1;
+    public DateTimeOffset UpdatedAt { get; set; }
+    public long InboxSeq { get; set; }
+    public long DeliveredSeq { get; set; }
+    public DateTimeOffset? GatewaySeenAt { get; set; }
+
+    /// <summary>The active order of each table as last reported by the gateway (JSON object: table id → order id).</summary>
+    public string TableOrders { get; set; } = "{}";
+}
+
+/// <summary>
+/// The QR code of a table: a random code (only its SHA-256 is searched; the code itself is sealed with the data keys so
+/// the owner can print it again). One active code per table; rotating revokes the previous one at once.
+/// </summary>
+public sealed class QrTableCode
+{
+    public Guid OrganizationId { get; set; }
+    public Guid BusinessId { get; set; }
+    public Guid BranchId { get; set; }
+    public Guid Id { get; set; }
+    public string TableId { get; set; } = "";
+    public string CodeHash { get; set; } = "";
+    public byte[] SealedCode { get; set; } = [];
+    public DateTimeOffset CreatedAt { get; set; }
+    public DateTimeOffset? RevokedAt { get; set; }
+}
+
+/// <summary>
+/// A customer's ordering session at a table (no account): a random token in an HttpOnly cookie, only its hash stored. At
+/// most two hours; ended when its table's order closes or the table is given to another order, or its code is revoked.
+/// </summary>
+public sealed class QrSession
+{
+    public Guid OrganizationId { get; set; }
+    public Guid BusinessId { get; set; }
+    public Guid BranchId { get; set; }
+    public Guid Id { get; set; }
+    public Guid TableCodeId { get; set; }
+    public string TableId { get; set; } = "";
+    public string TokenHash { get; set; } = "";
+    public string? OrderId { get; set; }
+    public DateTimeOffset CreatedAt { get; set; }
+    public DateTimeOffset ExpiresAt { get; set; }
+    public DateTimeOffset? EndedAt { get; set; }
+    public string? EndedReason { get; set; }
+}
+
+/// <summary>
+/// One customer submission, priced by the cloud from the business catalog. Delivered to the gateway in <see cref="Seq"/>
+/// order; its status changes only by the gateway's reports (never shown accepted before), or expires undelivered.
+/// </summary>
+public sealed class QrSubmissionRecord
+{
+    public Guid OrganizationId { get; set; }
+    public Guid BusinessId { get; set; }
+    public Guid BranchId { get; set; }
+    public Guid Id { get; set; }
+    public Guid SessionId { get; set; }
+    public Guid OperationId { get; set; }
+    public string RequestHash { get; set; } = "";
+    public long Seq { get; set; }
+    public string TableId { get; set; } = "";
+    public int? TableNumber { get; set; }
+    public string? CustomerName { get; set; }
+    public string Lines { get; set; } = "[]";
+    public long TotalMinor { get; set; }
+    public string Currency { get; set; } = "";
+    public string Status { get; set; } = QrSubmissionStatus.Sent;
+    public long GatewayVersion { get; set; }
+    public string? Reason { get; set; }
+    public string? OrderId { get; set; }
+    public int? OrderNumber { get; set; }
+    public DateTimeOffset CreatedAt { get; set; }
+    public DateTimeOffset UpdatedAt { get; set; }
+    public DateTimeOffset? DeliveredAt { get; set; }
+}
+
+/// <summary>Cloud-side statuses of a submission, before the gateway's (<see cref="Pos.Sync.QrProtocol"/>).</summary>
+public static class QrSubmissionStatus
+{
+    /// <summary>Stored in the cloud, not yet confirmed received by the gateway.</summary>
+    public const string Sent = "sent";
+
+    /// <summary>Never delivered in time: the restaurant did not receive it (the customer is told to ask a waiter).</summary>
+    public const string Expired = "expired";
 }
 
 /// <summary>Branch catalog as published by its gateway (one-way, reporting only; no cloud → branch catalog sync).</summary>
@@ -402,6 +507,10 @@ public sealed class CloudDb(DbContextOptions<CloudDb> options) : IdentityUserCon
     public DbSet<BranchOrderRefund> OrderRefunds => Set<BranchOrderRefund>();
     public DbSet<BranchProduct> BranchProducts => Set<BranchProduct>();
     public DbSet<BranchFloor> BranchFloors => Set<BranchFloor>();
+    public DbSet<BranchQrSettings> BranchQrSettings => Set<BranchQrSettings>();
+    public DbSet<QrTableCode> QrTableCodes => Set<QrTableCode>();
+    public DbSet<QrSession> QrSessions => Set<QrSession>();
+    public DbSet<QrSubmissionRecord> QrSubmissions => Set<QrSubmissionRecord>();
     public DbSet<CatalogCategory> CatalogCategories => Set<CatalogCategory>();
     public DbSet<CatalogProduct> CatalogProducts => Set<CatalogProduct>();
     public DbSet<ReportKey> ReportKeys => Set<ReportKey>();
@@ -738,6 +847,71 @@ public sealed class CloudDb(DbContextOptions<CloudDb> options) : IdentityUserCon
             e.ToTable("branch_floors", t => t.HasCheckConstraint("ck_branch_floors_revision", "revision >= 1 AND table_count >= 0"));
             e.HasKey(x => x.BranchId);
             e.Property(x => x.Layout).HasColumnType("jsonb");
+            BranchOwned(e);
+        });
+
+        // Phase 2.4F (doc 27): customer QR ordering, owned by the branch (RLS by organization, added by the migration).
+        builder.Entity<BranchQrSettings>(e =>
+        {
+            e.ToTable("branch_qr_settings", t => t.HasCheckConstraint("ck_branch_qr_settings_mode", "mode IN ('approval', 'auto') AND inbox_seq >= 0 AND delivered_seq >= 0"));
+            e.HasKey(x => x.BranchId);
+            e.Property(x => x.Mode).HasMaxLength(10);
+            e.Property(x => x.TableOrders).HasColumnType("jsonb").HasDefaultValueSql("'{}'::jsonb");
+            BranchOwned(e);
+        });
+
+        builder.Entity<QrTableCode>(e =>
+        {
+            e.ToTable("qr_table_codes");
+            e.HasKey(x => x.Id);
+            e.HasAlternateKey(x => new { x.OrganizationId, x.BusinessId, x.BranchId, x.Id });
+            e.Property(x => x.TableId).HasMaxLength(64);
+            e.Property(x => x.CodeHash).HasMaxLength(64);
+            e.HasIndex(x => x.CodeHash).IsUnique();
+            e.HasIndex(x => new { x.BranchId, x.TableId }).HasFilter("revoked_at IS NULL").IsUnique();
+            BranchOwned(e);
+        });
+
+        builder.Entity<QrSession>(e =>
+        {
+            e.ToTable("qr_sessions");
+            e.HasKey(x => x.Id);
+            e.HasAlternateKey(x => new { x.OrganizationId, x.BusinessId, x.BranchId, x.Id });
+            e.Property(x => x.TableId).HasMaxLength(64);
+            e.Property(x => x.TokenHash).HasMaxLength(64);
+            e.Property(x => x.OrderId).HasMaxLength(36);
+            e.Property(x => x.EndedReason).HasMaxLength(32);
+            e.HasIndex(x => x.TokenHash).IsUnique();
+            e.HasIndex(x => new { x.BranchId, x.TableId }).HasFilter("ended_at IS NULL");
+            e.HasOne<QrTableCode>().WithMany()
+                .HasForeignKey(x => new { x.OrganizationId, x.BusinessId, x.BranchId, x.TableCodeId })
+                .HasPrincipalKey(x => new { x.OrganizationId, x.BusinessId, x.BranchId, x.Id })
+                .OnDelete(DeleteBehavior.Restrict);
+            BranchOwned(e);
+        });
+
+        builder.Entity<QrSubmissionRecord>(e =>
+        {
+            e.ToTable("qr_submissions", t =>
+            {
+                t.HasCheckConstraint("ck_qr_submissions_status", "status IN ('sent', 'expired', 'received', 'accepted', 'rejected', 'preparing', 'ready', 'served', 'cancelled')");
+                t.HasCheckConstraint("ck_qr_submissions_amounts", "total_minor >= 0 AND seq >= 1 AND gateway_version >= 0");
+            });
+            e.HasKey(x => x.Id);
+            e.Property(x => x.TableId).HasMaxLength(64);
+            e.Property(x => x.RequestHash).HasMaxLength(64);
+            e.Property(x => x.CustomerName).HasMaxLength(40);
+            e.Property(x => x.Lines).HasColumnType("jsonb");
+            e.Property(x => x.Currency).HasMaxLength(3).IsFixedLength();
+            e.Property(x => x.Status).HasMaxLength(10);
+            e.Property(x => x.Reason).HasMaxLength(120);
+            e.Property(x => x.OrderId).HasMaxLength(36);
+            e.HasIndex(x => new { x.SessionId, x.OperationId }).IsUnique();
+            e.HasIndex(x => new { x.BranchId, x.Seq }).IsUnique();
+            e.HasOne<QrSession>().WithMany()
+                .HasForeignKey(x => new { x.OrganizationId, x.BusinessId, x.BranchId, x.SessionId })
+                .HasPrincipalKey(x => new { x.OrganizationId, x.BusinessId, x.BranchId, x.Id })
+                .OnDelete(DeleteBehavior.Restrict);
             BranchOwned(e);
         });
 

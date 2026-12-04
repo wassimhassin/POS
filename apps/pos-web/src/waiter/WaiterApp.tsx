@@ -1,5 +1,5 @@
 import { type CSSProperties, type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import type { OperatorInfo, Product, SharedOrder } from '../bridge/contracts';
+import { type OperatorInfo, type Product, QR_REJECT_REASONS, type QrRequestInfo, type QrRequestsSnapshot, type SharedOrder } from '../bridge/contracts';
 import { fmt } from '../checkout/checkoutMath';
 import { useTheme } from '../lib/theme';
 import {
@@ -54,7 +54,7 @@ const money = (m: number) => `${fmt(m)} DT`;
 const RETRY_MS = 4000;
 const POLL_MS = 20_000;
 
-const IC = {
+export const IC = {
   check: 'M5 12.5l4.5 4.5L19 7.5',
   back: 'M15 5l-7 7 7 7',
   plus: 'M12 5v14M5 12h14',
@@ -72,7 +72,7 @@ const IC = {
   edit: 'M5 19h4L19 9l-4-4L5 15zM13.5 6.5l4 4',
 };
 
-function Icon({ d, size = 18, w = 1.9 }: { d: string; size?: number; w?: number }) {
+export function Icon({ d, size = 18, w = 1.9 }: { d: string; size?: number; w?: number }) {
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden="true" style={{ flex: 'none', fill: 'none', stroke: 'currentColor', strokeWidth: w, strokeLinecap: 'round', strokeLinejoin: 'round' }}>
       {d.split('M').filter(Boolean).map((p, i) => (
@@ -170,7 +170,7 @@ function Boot({ error }: { error: string }) {
 
 // ------------------------------------------------------------------ shared chrome
 
-function ThemeButton({ theme, toggle }: { theme: string; toggle: () => void }) {
+export function ThemeButton({ theme, toggle }: { theme: string; toggle: () => void }) {
   return (
     <button
       type="button"
@@ -189,7 +189,7 @@ function ThemeButton({ theme, toggle }: { theme: string; toggle: () => void }) {
   );
 }
 
-function Mark({ name, sub }: { name: string; sub: string }) {
+export function Mark({ name, sub }: { name: string; sub: string }) {
   return (
     <div style={css({ display: 'flex', alignItems: 'center', gap: 10, flex: '1 1 auto', minWidth: 0 })}>
       <span style={css({ width: 36, height: 36, borderRadius: 12, background: 'var(--ink)', color: 'var(--canvas)', display: 'grid', placeItems: 'center', fontFamily: 'var(--serif)', fontStyle: 'italic', fontSize: 24, lineHeight: 1, paddingBottom: 4, flex: 'none' })}>
@@ -204,7 +204,7 @@ function Mark({ name, sub }: { name: string; sub: string }) {
 }
 
 /** The design's segmented control: a sunken track and a raised thumb that slides (360 ms). */
-function Segmented<V extends string>({ opts, cur, pick, label, testid }: { opts: [V, string][]; cur: V; pick: (v: V) => void; label: string; testid: string }) {
+export function Segmented<V extends string>({ opts, cur, pick, label, testid }: { opts: [V, string][]; cur: V; pick: (v: V) => void; label: string; testid: string }) {
   const i = Math.max(0, opts.findIndex((o) => o[0] === cur));
   return (
     <div
@@ -245,7 +245,7 @@ function Segmented<V extends string>({ opts, cur, pick, label, testid }: { opts:
 }
 
 /** A bottom sheet (phones) / centred sheet (tablets) with the design's scrim and sheet animation. */
-function Sheet({ title, kicker, onClose, children, footer, testid }: { title: string; kicker?: string; onClose: () => void; children: ReactNode; footer?: ReactNode; testid: string }) {
+export function Sheet({ title, kicker, onClose, children, footer, testid }: { title: string; kicker?: string; onClose: () => void; children: ReactNode; footer?: ReactNode; testid: string }) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
     window.addEventListener('keydown', onKey);
@@ -272,7 +272,7 @@ function Sheet({ title, kicker, onClose, children, footer, testid }: { title: st
   );
 }
 
-function Primary({ children, onClick, disabled, testid, tone = 'accent' }: { children: ReactNode; onClick: () => void; disabled?: boolean; testid: string; tone?: 'accent' | 'ink' | 'sunken' | 'danger' }) {
+export function Primary({ children, onClick, disabled, testid, tone = 'accent' }: { children: ReactNode; onClick: () => void; disabled?: boolean; testid: string; tone?: 'accent' | 'ink' | 'sunken' | 'danger' }) {
   const bg = tone === 'accent' ? 'var(--accent)' : tone === 'ink' ? 'var(--ink)' : tone === 'danger' ? 'var(--dangerSoft)' : 'var(--sunken)';
   const color = tone === 'accent' ? 'var(--onAccent)' : tone === 'ink' ? 'var(--canvas)' : tone === 'danger' ? 'var(--dangerInk)' : 'var(--ink)';
   return (
@@ -308,7 +308,7 @@ function Primary({ children, onClick, disabled, testid, tone = 'accent' }: { chi
   );
 }
 
-function Pill({ text, tone }: { text: string; tone: 'ok' | 'accent' | 'muted' | 'ink' | 'danger' }) {
+export function Pill({ text, tone }: { text: string; tone: 'ok' | 'accent' | 'muted' | 'ink' | 'danger' }) {
   const s = {
     ok: ['var(--okSoft)', 'var(--ok)'],
     accent: ['var(--accentSoft)', 'var(--accentInk)'],
@@ -506,6 +506,10 @@ function Service({ session, operator, onLocked, onUnpaired, say, theme, toggleTh
   const localSeq = useRef(0);
   /** Order id → gateway position of its confirmation: an older state cannot tell that order is gone. */
   const confirmedAt = useRef(new Map<string, number>());
+  // Phase 2.4F: customer QR requests (announced by the "qr" event, decided here or on a till).
+  const [qr, setQr] = useState<QrRequestsSnapshot | null>(null);
+  const [qrOpen, setQrOpen] = useState<string | null>(null);
+  const qrSeen = useRef<Set<string> | null>(null);
 
   // ---- persistence: every change of a draft is written before anything is sent
   const commitDrafts = useCallback(
@@ -589,23 +593,74 @@ function Service({ session, operator, onLocked, onUnpaired, say, theme, toggleTh
     }
   }, [handleAuth]);
 
+  const loadQr = useCallback(async () => {
+    try {
+      const q = await waiterApi.qr();
+      setQr(q);
+      const pending = q.requests.filter((r) => r.status === 'pending');
+      if (qrSeen.current) {
+        const fresh = pending.filter((r) => !qrSeen.current!.has(r.id));
+        if (fresh.length) {
+          say(`Commande client · ${qrPlace(fresh[0]!)} · ${plural(fresh[0]!.itemCount, 'article')}`, true);
+          try {
+            navigator.vibrate?.([60, 50, 60, 50, 60]);
+          } catch {
+            // no vibration on this device
+          }
+        }
+      }
+      qrSeen.current = new Set(pending.map((r) => r.id));
+    } catch (e) {
+      handleAuth(e);
+    }
+  }, [handleAuth, say]);
+
   useEffect(() => {
     void reload();
     void loadCatalog();
+    void loadQr();
     const stop = subscribe(
       (name) => {
         if (name === 'catalog') void loadCatalog();
-        else void reload();
+        else if (name === 'qr') void loadQr();
+        else {
+          void reload();
+          if (name === 'hello') void loadQr();
+        }
       },
       (on) => {
         setLive(on);
         if (on) setReachable(true);
       },
     );
-    const poll = setInterval(() => void reload(), POLL_MS);
+    const poll = setInterval(() => (void reload(), void loadQr()), POLL_MS);
     const clock = setInterval(() => tick((n) => n + 1), 30_000);
     return () => (stop(), clearInterval(poll), clearInterval(clock));
-  }, [reload, loadCatalog]);
+  }, [reload, loadCatalog, loadQr]);
+
+  const acceptQr = async (r: QrRequestInfo) => {
+    try {
+      const res = await waiterApi.qrAccept(r.id);
+      say(`Acceptée · ${qrPlace(r)}${res.request.orderNumber ? ` · N° ${pad(res.request.orderNumber)}` : ''} · envoyée en préparation`, true);
+      setQrOpen(null);
+      void reload();
+    } catch (e) {
+      if (!handleAuth(e)) say(messageOf(e));
+    } finally {
+      void loadQr();
+    }
+  };
+  const rejectQr = async (r: QrRequestInfo, reason: string) => {
+    try {
+      await waiterApi.qrReject(r.id, reason);
+      say(`Refusée · ${qrPlace(r)} · ${reason}`, true);
+      setQrOpen(null);
+    } catch (e) {
+      if (!handleAuth(e)) say(messageOf(e));
+    } finally {
+      void loadQr();
+    }
+  };
 
   // ---- inactivity lock (the gateway also locks a phone left idle for 15 minutes)
   const lock = useCallback(async () => {
@@ -764,6 +819,9 @@ function Service({ session, operator, onLocked, onUnpaired, say, theme, toggleTh
   const takeaway = orders.filter((o) => o.mode !== 'dine_in');
   const takeawayDrafts = drafts.filter((d) => !d.till.orderId && d.till.mode !== 'dine_in');
   const pendingCount = drafts.filter((d) => d.pending).length;
+  const qrPending = (qr?.requests ?? []).filter((r) => r.status === 'pending');
+  const qrDone = (qr?.requests ?? []).filter((r) => r.status !== 'pending').slice(0, 6);
+  const qrCurrent = qrOpen ? (qr?.requests ?? []).find((r) => r.id === qrOpen) ?? null : null;
   const now = Date.now() + skew.current;
   const online = reachable && live;
 
@@ -849,6 +907,37 @@ function Service({ session, operator, onLocked, onUnpaired, say, theme, toggleTh
         {tab === 'suivi' && (
           <>
             <TitleRow title="Suivi" sub={readyCount ? `${plural(readyCount, 'commande')} prête${readyCount > 1 ? 's' : ''}` : 'Préparations en cours'} />
+            {(qr?.enabled || qrPending.length > 0 || qrDone.length > 0) && (
+              <section data-testid="waiter-qr" data-pending={qrPending.length} style={css({ marginBottom: 18 })}>
+                <div style={css({ display: 'flex', alignItems: 'center', gap: 10, margin: '2px 2px 10px' })}>
+                  <span style={css({ flex: 1, fontSize: 10.5, fontWeight: 600, letterSpacing: '.16em', textTransform: 'uppercase', color: 'var(--ink2)' })}>Commandes clients · QR</span>
+                  {qr && <Pill text={qr.cloudOnline ? (qr.mode === 'auto' ? 'Acceptation auto' : 'Validation') : 'QR indisponible'} tone={qr.cloudOnline ? 'muted' : 'danger'} />}
+                </div>
+                <div className="wt-cards">
+                  {qrPending.map((r) => (
+                    <OrderCard
+                      key={r.id}
+                      title={`${qrPlace(r)}${r.customerName ? ` · ${r.customerName}` : ''}`}
+                      sub={`${plural(r.itemCount, 'article')} · ${money(r.totalMinor)} · il y a ${duration(r.receivedAt, now)}`}
+                      right={<Pill text={QR_LABEL[r.status]} tone="accent" />}
+                      onTap={() => setQrOpen(r.id)}
+                      testid="waiter-qr-card"
+                    />
+                  ))}
+                  {qrDone.map((r) => (
+                    <OrderCard
+                      key={r.id}
+                      title={`${qrPlace(r)}${r.customerName ? ` · ${r.customerName}` : ''}`}
+                      sub={r.status === 'rejected' ? `Refusée · ${r.reason ?? ''}` : `${r.orderNumber ? `N° ${pad(r.orderNumber)} · ` : ''}${r.decidedByName ?? ''}`}
+                      right={<Pill text={QR_LABEL[r.status]} tone={r.status === 'rejected' || r.status === 'cancelled' ? 'muted' : r.status === 'ready' ? 'ok' : 'muted'} />}
+                      onTap={() => setQrOpen(r.id)}
+                      testid="waiter-qr-done"
+                    />
+                  ))}
+                  {!qrPending.length && !qrDone.length && <Empty text="Aucune commande client pour le moment." />}
+                </div>
+              </section>
+            )}
             <div className="wt-cards" data-testid="waiter-follow">
               {follow.map((o) => (
                 <FollowCard key={o.id} o={o} now={now} onOpen={() => openOrder(o)} onServed={() => void markServed(o)} />
@@ -864,14 +953,14 @@ function Service({ session, operator, onLocked, onUnpaired, say, theme, toggleTh
           [
             ['salle', 'Salle', IC.floor, 0],
             ['emporter', 'À emporter', IC.bag, takeawayDrafts.length],
-            ['suivi', 'Suivi', IC.bell, readyCount],
+            ['suivi', 'Suivi', IC.bell, readyCount + qrPending.length],
           ] as [Tab, string, string, number][]
         ).map(([id, label, icon, badge]) => (
           <button key={id} type="button" onClick={() => setTab(id)} aria-current={tab === id ? 'page' : undefined} data-testid={`waiter-nav-${id}`} className="wt-tab" data-on={tab === id ? '1' : '0'}>
             <span style={css({ position: 'relative', display: 'grid' })}>
               <Icon d={icon} size={21} w={tab === id ? 2.1 : 1.8} />
               {badge > 0 && (
-                <span data-testid={`waiter-badge-${id}`} style={css({ position: 'absolute', top: -6, right: -11, minWidth: 18, height: 18, padding: '0 5px', borderRadius: 9, background: id === 'suivi' ? 'var(--ok)' : 'var(--accent)', color: 'var(--canvas)', fontSize: 11, fontWeight: 700, display: 'grid', placeItems: 'center' })}>
+                <span data-testid={`waiter-badge-${id}`} style={css({ position: 'absolute', top: -6, right: -11, minWidth: 18, height: 18, padding: '0 5px', borderRadius: 9, background: id === 'suivi' && !qrPending.length ? 'var(--ok)' : 'var(--accent)', color: 'var(--canvas)', fontSize: 11, fontWeight: 700, display: 'grid', placeItems: 'center' })}>
                   {badge}
                 </span>
               )}
@@ -914,6 +1003,8 @@ function Service({ session, operator, onLocked, onUnpaired, say, theme, toggleTh
         />
       )}
 
+      {qrCurrent && <QrSheet key={qrCurrent.id} r={qrCurrent} onClose={() => setQrOpen(null)} onAccept={() => acceptQr(qrCurrent)} onReject={(why) => rejectQr(qrCurrent, why)} />}
+
       {menu && (
         <Sheet title={operator.name} kicker={`${roleLabel(operator.role)} · ${session.deviceName}`} onClose={() => setMenu(false)} testid="waiter-menu">
           <div style={css({ display: 'flex', flexDirection: 'column', gap: 10 })}>
@@ -944,6 +1035,106 @@ function Service({ session, operator, onLocked, onUnpaired, say, theme, toggleTh
   );
 }
 
+// ------------------------------------------------------------------ customer QR requests (Phase 2.4F)
+
+const QR_LABEL: Record<QrRequestInfo['status'], string> = {
+  pending: 'À valider',
+  accepted: 'Acceptée',
+  rejected: 'Refusée',
+  preparing: 'En préparation',
+  ready: 'Prête',
+  served: 'Servie',
+  cancelled: 'Annulée',
+};
+
+const qrPlace = (r: QrRequestInfo) => `Table ${r.tableNumber ?? '?'}${r.spaceName ? ` · ${r.spaceName}` : ''}`;
+
+/** A customer's request: what they asked (with their notes), then accept (sent at once) or refuse with the design's reasons. */
+function QrSheet({ r, onClose, onAccept, onReject }: { r: QrRequestInfo; onClose: () => void; onAccept: () => Promise<void>; onReject: (reason: string) => Promise<void> }) {
+  const [step, setStep] = useState<'view' | 'reject'>('view');
+  const [busy, setBusy] = useState(false);
+  const [other, setOther] = useState('');
+  const run = async (f: () => Promise<void>) => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      await f();
+    } finally {
+      setBusy(false);
+    }
+  };
+  const pending = r.status === 'pending';
+  const footer = !pending ? undefined : step === 'view' ? (
+    <>
+      <TotalRow total={r.totalMinor} items={r.itemCount} />
+      <div style={css({ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1.6fr)', gap: 10, marginTop: 10 })}>
+        <Primary tone="danger" testid="waiter-qr-reject" disabled={busy} onClick={() => setStep('reject')}>
+          <Icon d={IC.close} /> Refuser
+        </Primary>
+        <Primary testid="waiter-qr-accept" disabled={busy} onClick={() => void run(onAccept)}>
+          <Icon d={IC.send} /> {busy ? 'Envoi…' : 'Accepter et envoyer'}
+        </Primary>
+      </div>
+    </>
+  ) : (
+    <div style={css({ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1.6fr)', gap: 10 })}>
+      <Primary tone="sunken" testid="waiter-qr-reject-back" disabled={busy} onClick={() => setStep('view')}>
+        <Icon d={IC.back} /> Retour
+      </Primary>
+      <Primary tone="danger" testid="waiter-qr-reject-other" disabled={busy || !other.trim()} onClick={() => void run(() => onReject(other.trim()))}>
+        Refuser · Autre motif
+      </Primary>
+    </div>
+  );
+  return (
+    <Sheet title={qrPlace(r)} kicker={`Commande client${r.customerName ? ` · ${r.customerName}` : ''}`} onClose={onClose} testid="waiter-qr-sheet" footer={footer}>
+      {step === 'view' ? (
+        <div style={css({ display: 'flex', flexDirection: 'column', gap: 2 })} data-testid="waiter-qr-lines">
+          {!pending && (
+            <div style={css({ marginBottom: 10 })}>
+              <Pill text={QR_LABEL[r.status]} tone={r.status === 'rejected' ? 'danger' : r.status === 'ready' ? 'ok' : 'muted'} />
+              <p style={css({ margin: '8px 2px 0', fontSize: 13, color: 'var(--ink2)', lineHeight: 1.45 })}>
+                {r.status === 'rejected'
+                  ? `Refusée${r.decidedByName ? ` par ${r.decidedByName}` : ''} · ${r.reason ?? ''}`
+                  : `${r.decidedVia === 'auto' ? 'Acceptée automatiquement' : `Acceptée${r.decidedByName ? ` par ${r.decidedByName}` : ''}`}${r.orderNumber ? ` · commande N° ${pad(r.orderNumber)}` : ''}`}
+              </p>
+            </div>
+          )}
+          {r.lines.map((l) => (
+            <div key={l.productId} style={css({ display: 'flex', alignItems: 'baseline', gap: 10, padding: '10px 0', borderBottom: '1px solid var(--line)' })}>
+              <span style={css({ fontFamily: 'var(--serif)', fontSize: 20, minWidth: 30 })}>{l.quantity}×</span>
+              <span style={css({ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 2 })}>
+                <span style={css({ fontSize: 15, fontWeight: 600, overflowWrap: 'anywhere' })}>{l.name}</span>
+                {l.note && <span style={css({ fontSize: 13, color: 'var(--accentInk)', fontStyle: 'italic', overflowWrap: 'anywhere' })}>« {l.note} »</span>}
+              </span>
+              <span style={css({ fontSize: 13.5, color: 'var(--ink2)', fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' })}>{money(l.unitPriceMinor * l.quantity)}</span>
+            </div>
+          ))}
+          {pending && <p style={css({ margin: '10px 2px 0', fontSize: 12.5, color: 'var(--ink2)', lineHeight: 1.45 })}>Accepter ajoute ces articles à la commande de la table et les envoie en préparation (prix de la caisse).</p>}
+        </div>
+      ) : (
+        <div style={css({ display: 'flex', flexDirection: 'column', gap: 10 })} data-testid="waiter-qr-reasons">
+          <p style={css({ margin: '0 2px 4px', fontSize: 13, color: 'var(--ink2)' })}>Le motif est affiché au client.</p>
+          {QR_REJECT_REASONS.map((why) => (
+            <Primary key={why} tone="sunken" testid="waiter-qr-reason" disabled={busy} onClick={() => void run(() => onReject(why))}>
+              {why}
+            </Primary>
+          ))}
+          <input
+            value={other}
+            maxLength={120}
+            onChange={(e) => setOther(e.target.value)}
+            placeholder="Autre motif…"
+            aria-label="Autre motif"
+            data-testid="waiter-qr-reason-text"
+            style={css({ height: 52, borderRadius: 16, background: 'var(--sunken)', padding: '0 16px', fontSize: 15, color: 'var(--ink)', outline: 'none' })}
+          />
+        </div>
+      )}
+    </Sheet>
+  );
+}
+
 function UnpairButton({ onConfirm }: { onConfirm: () => Promise<void> }) {
   const [armed, setArmed] = useState(false);
   useEffect(() => {
@@ -967,7 +1158,7 @@ function TitleRow({ title, sub }: { title: string; sub: string }) {
   );
 }
 
-function Empty({ text }: { text: string }) {
+export function Empty({ text }: { text: string }) {
   return <div style={css({ padding: '28px 12px', textAlign: 'center', color: 'var(--ink2)', fontSize: 14, lineHeight: 1.5 })}>{text}</div>;
 }
 
@@ -1092,7 +1283,8 @@ function OrderScreen({ draft, catalog, state, operator, online, onChange, onSubm
     if (next) onChange(next);
     else if (refused) say(refused);
   };
-  const add = (p: Product) => change(addProduct(t, p));
+  // Phase 2.4F: a product switched off in the cloud catalog shows "Épuisé" and cannot be added (the design's rule).
+  const add = (p: Product) => (p.unavailable ? say(`${p.name} · épuisé pour aujourd’hui`) : change(addProduct(t, p)));
   const step = (productId: string, d: number) => {
     const next = bump(t, productId, d);
     if (next || d > 0) return change(next);
@@ -1316,7 +1508,7 @@ function OrderScreen({ draft, catalog, state, operator, online, onChange, onSubm
   );
 }
 
-function TotalRow({ total, items }: { total: number; items: number }) {
+export function TotalRow({ total, items }: { total: number; items: number }) {
   return (
     <div style={css({ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', margin: '0 2px 12px' })}>
       <span style={css({ fontSize: 13.5, color: 'var(--ink2)' })}>{plural(items, 'article')}</span>
@@ -1329,7 +1521,7 @@ function TotalRow({ total, items }: { total: number; items: number }) {
 }
 
 /** The POS product tile (approved design): hue-tinted card, two-line name, price + DT, accent count badge. */
-function Tile({ p, hue, count, onTap, onLong }: { p: Product; hue: number; count: number; onTap: () => void; onLong: () => void }) {
+export function Tile({ p, hue, count, onTap, onLong }: { p: Product; hue: number; count: number; onTap: () => void; onLong: () => void }) {
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const longFired = useRef(false);
   const down = () => {
@@ -1355,12 +1547,14 @@ function Tile({ p, hue, count, onTap, onLong }: { p: Product; hue: number; count
       onPointerCancel={up}
       onContextMenu={(e) => e.preventDefault()}
       className="pos-press wt-tile"
-      style={css({ background: `oklch(var(--tL) var(--tC) ${hue})` })}
+      data-out={p.unavailable ? '1' : undefined}
+      style={css({ background: `oklch(var(--tL) var(--tC) ${hue})`, opacity: p.unavailable ? 0.5 : 1 })}
     >
       <span style={css({ fontSize: 15, fontWeight: 600, letterSpacing: '-0.012em', lineHeight: 1.22, paddingRight: 28, display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' })}>{p.name}</span>
       <span style={css({ marginTop: 'auto', display: 'flex', alignItems: 'baseline', gap: 3 })}>
         <span style={css({ fontSize: 16.5, fontWeight: 600, fontVariantNumeric: 'tabular-nums', letterSpacing: '-0.01em' })}>{fmt(p.priceMinor)}</span>
         <span style={css({ fontSize: 11, fontWeight: 500, color: 'var(--ink2)' })}>DT</span>
+        {p.unavailable && <span style={css({ marginLeft: 'auto', fontSize: 11.5, fontWeight: 600, color: 'var(--ink2)', letterSpacing: '.01em' })}>Épuisé</span>}
       </span>
       {count > 0 && (
         <span data-badge={p.id} style={css({ position: 'absolute', top: 10, right: 10, minWidth: 26, height: 26, padding: '0 7px', borderRadius: 13, background: 'var(--accent)', color: 'var(--onAccent)', fontSize: 13, fontWeight: 600, display: 'grid', placeItems: 'center', fontVariantNumeric: 'tabular-nums' })}>
@@ -1371,7 +1565,7 @@ function Tile({ p, hue, count, onTap, onLong }: { p: Product; hue: number; count
   );
 }
 
-function Stepper({ value, onMinus, onPlus, disabled, label }: { value: number; onMinus: () => void; onPlus: () => void; disabled?: boolean; label: string }) {
+export function Stepper({ value, onMinus, onPlus, disabled, label }: { value: number; onMinus: () => void; onPlus: () => void; disabled?: boolean; label: string }) {
   const btn = css({ width: 40, height: 40, borderRadius: 13, background: 'var(--sunken)', display: 'grid', placeItems: 'center', flex: 'none', opacity: disabled ? 0.45 : 1 });
   return (
     <span style={css({ display: 'flex', alignItems: 'center', gap: 4, flex: 'none' })}>

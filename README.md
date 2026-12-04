@@ -537,4 +537,20 @@ See [docs/25-KITCHEN-BAR-KDS.md](docs/25-KITCHEN-BAR-KDS.md).
 
 See [docs/26-WAITER-APP.md](docs/26-WAITER-APP.md).
 
-**Next — Phase 2.4F, Customer QR ordering:** prepared, not implemented; see [docs/27-CUSTOMER-QR-PLAN.md](docs/27-CUSTOMER-QR-PLAN.md) (decisions D1–D7 to confirm).
+## Customer QR ordering (Phase 2.4F)
+
+- **What:** customers scan the QR code on their table and order from their phone (no account, no app): the cloud's
+  menu of QR-enabled, available products at server prices, categories and search, notes, optional first name, then the
+  live status of their own orders (Reçue → Acceptée → En préparation → Prête). No online payment.
+- **Owner Dashboard → Commande QR:** open QR ordering per establishment, staff approval (default) or automatic
+  acceptance, a code per table (new code / disable), printable A4 sheet. **Produits:** "En vente" switch per product and
+  the "Commande QR client" option.
+- **Staff:** requests appear on the tills (notification card: Accepter et envoyer / Refuser with a reason) and on the
+  waiter phones (Suivi → Commandes clients). Accepted orders go to the table's order and to Cuisine / Bar / Comptoir
+  (tickets labelled "Commande QR client", printing, KDS).
+- **Reliability and security:** server-side prices and availability, idempotent submissions, one decision per request,
+  ordering refused while the gateway is unreachable (needs internet), sessions limited to two hours and ended with the
+  table, revocable codes, customers see only their own orders, tenant isolation (RLS).
+- **E2E:** `E2E_QR_SCENARIO=approval|auto|outage|session|layout node tests/e2e/qr.mjs` (one scenario per run; `E2E_SHOTS=<dir>` for screenshots).
+
+See [docs/27-CUSTOMER-QR.md](docs/27-CUSTOMER-QR.md).

@@ -16,7 +16,7 @@ public sealed record CategoryInfo(string Id, string BusinessId, string Name, int
 /// </summary>
 public sealed record ProductInfo(string Id, string BusinessId, string CategoryId, string Name, string? Description, string? Sku,
     long PriceMinor, string Currency, string Destination, int SortOrder, int Version, DateTimeOffset CreatedAt, DateTimeOffset? UpdatedAt,
-    string Status, DateTimeOffset? ArchivedAt);
+    string Status, DateTimeOffset? ArchivedAt, bool Available, bool QrEnabled);
 
 /// <summary>A page of products, ordered by category position, product position, name and id.</summary>
 public sealed record ProductPage(List<ProductInfo> Items, int Total, int? NextOffset);
@@ -26,11 +26,14 @@ public sealed record CreateCategoryRequest(string Name, int? SortOrder = null);
 /// <summary>Omitted (null) fields are unchanged.</summary>
 public sealed record UpdateCategoryRequest(int ExpectedVersion, string? Name = null, int? SortOrder = null);
 
-public sealed record CreateProductRequest(string CategoryId, string Name, long PriceMinor, string Destination, string? Description = null, string? Sku = null, int? SortOrder = null);
+/// <param name="Available">"En vente" (default true); false shows it "Épuisé" on tills and keeps it off the QR menu.</param>
+/// <param name="QrEnabled">Offered on the customer QR menu (Phase 2.4F, default false).</param>
+public sealed record CreateProductRequest(string CategoryId, string Name, long PriceMinor, string Destination, string? Description = null, string? Sku = null, int? SortOrder = null,
+    bool? Available = null, bool? QrEnabled = null);
 
 /// <summary>Omitted (null) fields are unchanged; an empty <c>description</c> or <c>sku</c> clears it.</summary>
 public sealed record UpdateProductRequest(int ExpectedVersion, string? CategoryId = null, string? Name = null, long? PriceMinor = null, string? Destination = null,
-    string? Description = null, string? Sku = null, int? SortOrder = null);
+    string? Description = null, string? Sku = null, int? SortOrder = null, bool? Available = null, bool? QrEnabled = null);
 
 /// <summary>Sets the business currency (only while the business has no catalog product).</summary>
 public sealed record SetCurrencyRequest(string Currency, int ExpectedVersion);
@@ -317,6 +320,7 @@ public sealed class CatalogService(CloudDb db, TimeProvider time)
             OrganizationId = member.OrganizationId, BusinessId = businessId, Id = Guid.CreateVersion7(), CategoryId = categoryId, Name = name,
             Description = description, Sku = sku, PriceMinor = price, Currency = business.Currency, Destination = destination,
             SortOrder = sort ?? await db.CatalogProducts.CountAsync(p => p.CategoryId == categoryId, ct), CreatedAt = time.GetUtcNow(),
+            IsAvailable = request.Available ?? true, QrEnabled = request.QrEnabled ?? false,
         };
         db.CatalogProducts.Add(product);
         Audit(member, http, CatalogEvents.ProductCreated, $"business={businessId:D};category={categoryId:D};product={product.Id:D}");
@@ -351,6 +355,8 @@ public sealed class CatalogService(CloudDb db, TimeProvider time)
             Description = request.Description is null ? current.Description : ValidDescription(request.Description),
             Sku = request.Sku is null ? current.Sku : ValidSku(request.Sku),
             SortOrder = sort ?? current.SortOrder,
+            IsAvailable = request.Available ?? current.IsAvailable,
+            QrEnabled = request.QrEnabled ?? current.QrEnabled,
         };
         if (next.CategoryId != current.CategoryId)
         {
@@ -369,6 +375,7 @@ public sealed class CatalogService(CloudDb db, TimeProvider time)
             .ExecuteUpdateAsync(u => u.SetProperty(x => x.CategoryId, next.CategoryId).SetProperty(x => x.Name, next.Name)
                 .SetProperty(x => x.PriceMinor, next.PriceMinor).SetProperty(x => x.Destination, next.Destination)
                 .SetProperty(x => x.Description, next.Description).SetProperty(x => x.Sku, next.Sku).SetProperty(x => x.SortOrder, next.SortOrder)
+                .SetProperty(x => x.IsAvailable, next.IsAvailable).SetProperty(x => x.QrEnabled, next.QrEnabled)
                 .SetProperty(x => x.Version, x => x.Version + 1).SetProperty(x => x.UpdatedAt, now), ct));
         if (updated != 1)
         {
@@ -377,7 +384,7 @@ public sealed class CatalogService(CloudDb db, TimeProvider time)
 
         var fields = Changed(("category", next.CategoryId != current.CategoryId), ("name", next.Name != current.Name), ("price", next.PriceMinor != current.PriceMinor),
             ("destination", next.Destination != current.Destination), ("description", next.Description != current.Description), ("sku", next.Sku != current.Sku),
-            ("sortOrder", next.SortOrder != current.SortOrder));
+            ("sortOrder", next.SortOrder != current.SortOrder), ("available", next.IsAvailable != current.IsAvailable), ("qrEnabled", next.QrEnabled != current.QrEnabled));
         Audit(member, http, CatalogEvents.ProductUpdated, $"business={businessId:D};product={productId:D};version={current.Version + 1};fields={fields}");
         await db.SaveChangesAsync(ct);
         var result = ToInfo(await db.CatalogProducts.AsNoTracking().SingleAsync(x => x.Id == productId, ct)); // inside the tenant transaction (RLS)
@@ -639,7 +646,7 @@ public sealed class CatalogService(CloudDb db, TimeProvider time)
 
     private static ProductInfo ToInfo(CatalogProduct p) =>
         new(p.Id.ToString("D"), p.BusinessId.ToString("D"), p.CategoryId.ToString("D"), p.Name, p.Description, p.Sku, p.PriceMinor, p.Currency,
-            p.Destination, p.SortOrder, p.Version, p.CreatedAt, p.UpdatedAt, Lifecycle.Status(p.ArchivedAt), p.ArchivedAt);
+            p.Destination, p.SortOrder, p.Version, p.CreatedAt, p.UpdatedAt, Lifecycle.Status(p.ArchivedAt), p.ArchivedAt, p.IsAvailable, p.QrEnabled);
 }
 
 /// <summary>Limits shared with the gateway protocol.</summary>

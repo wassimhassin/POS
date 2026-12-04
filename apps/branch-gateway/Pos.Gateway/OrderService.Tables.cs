@@ -19,8 +19,10 @@ public sealed partial class OrderService
     /// <summary>Creates or updates an order as a whole (service and absolute line quantities), optionally sending a round.</summary>
     /// <param name="actorMayVoid">Phase 2.4D: the operator holds <c>orders.cancel</c> (corrections need no approval).</param>
     /// <param name="approveVoid">Consumes a manager's approval for a correction; null when the branch has no staff (refused).</param>
+    /// <param name="within">Phase 2.4F: runs inside the same transaction, after the change (an accepted QR request is marked
+    /// with it: both commit or neither does). Not run when the operation is a replay.</param>
     public OperationResult SaveOrder(TerminalSession session, OperatorRef? actor, SaveOrderRequest request, bool actorMayVoid = false,
-        Func<OperatorRef>? approveVoid = null)
+        Func<OperatorRef>? approveVoid = null, Action<SqliteConnection, SqliteTransaction, string, string>? within = null)
     {
         ArgumentNullException.ThrowIfNull(request);
         if (request.OrderId is not null)
@@ -151,6 +153,7 @@ public sealed partial class OrderService
                 BumpVersion(connection, tx, order.Id, session.TerminalId, actor, now);
             }
 
+            within?.Invoke(connection, tx, order.Id, now);
             return new Applied(order.Id, request.ExpectedVersion, intents, unrouted);
         });
 

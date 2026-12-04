@@ -462,10 +462,10 @@ export function buildPosVm(d: PosData, u: PosUi, a: PosActions, refs: PosRefs, s
       bg: `oklch(var(--tL) var(--tC) ${hueOf(p)})`,
       sigBg: '',
       req: false,
-      out: false,
+      out: !!p.unavailable, // Phase 2.4F: the cloud catalog's "En vente" switch (design: !p.avail)
       skLow: false,
       skTxt: '',
-      op: 1,
+      op: p.unavailable ? 0.5 : 1,
       inCart: n > 0,
       count: n,
       aria: `${p.name}, ${fmt(p.priceMinor)} dinars`,
@@ -1966,5 +1966,5 @@ function menuVals(d: PosData, u: PosUi, a: PosActions, items: number, total: num
   };
 }
 
-export type PosVM = ReturnType<typeof buildPosVm>;
+export type PosVM = ReturnType<typeof buildPosVm> & import('./qrVm').QrBindings;
 export type SettingsVals = ReturnType<typeof settingsVals>;

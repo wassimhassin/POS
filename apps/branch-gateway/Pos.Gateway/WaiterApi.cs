@@ -217,6 +217,23 @@ public static class WaiterApi
             return GatewayApi.SaveOrder(http, ops, orders, hub, request);
         });
 
+        // Phase 2.4F: customer QR requests (the "qr" event announces changes), decided by the signed-in waiter (D3).
+        api.MapGet("/qr/requests", (HttpContext http, OperatorAuth ops, QrService qr) =>
+        {
+            Operator(http, ops);
+            return qr.Snapshot();
+        });
+        api.MapPost("/qr/requests/{requestId}/accept", (string requestId, HttpContext http, OperatorAuth ops, QrService qr) =>
+        {
+            Operator(http, ops);
+            return qr.Accept(GatewayApi.QrStaff(http, ops), requestId).Decision;
+        });
+        api.MapPost("/qr/requests/{requestId}/reject", (string requestId, QrRejectRequest request, HttpContext http, OperatorAuth ops, QrService qr) =>
+        {
+            Operator(http, ops);
+            return qr.Reject(GatewayApi.QrStaff(http, ops), requestId, request.Reason);
+        });
+
         // "Addition": marks the bill as requested (tills and the floor plan show it) and, when asked, prints the provisional
         // bill on the branch's network ticket printer.
         api.MapPost("/orders/{orderId}/bill", (string orderId, WaiterBillRequest request, HttpContext http, OperatorAuth ops, OrderService orders,

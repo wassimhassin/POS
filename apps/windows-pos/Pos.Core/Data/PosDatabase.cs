@@ -170,6 +170,11 @@ public sealed class PosDatabase
         """
         ALTER TABLE print_jobs ADD COLUMN printer_id TEXT NULL;
         """,
+
+        // Phase 2.4F: the cloud catalog's "En vente" switch (1: sold out today, shown "Épuisé" and refused when added).
+        """
+        ALTER TABLE products ADD COLUMN unavailable INTEGER NOT NULL DEFAULT 0 CHECK (unavailable IN (0, 1));
+        """,
     ];
 
     /// <summary>For migration tests: the SQL of each schema version.</summary>

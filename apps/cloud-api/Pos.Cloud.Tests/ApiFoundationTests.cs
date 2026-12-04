@@ -154,14 +154,15 @@ public sealed class ApiFoundationTests : IAsyncLifetime
             var operations = document["paths"]!.AsObject()
                 .SelectMany(p => p.Value!.AsObject().Select(o => (Path: p.Key, Method: o.Key, Operation: o.Value!)))
                 .ToList();
-            Assert.Equal(77, operations.Count); // Phase 2.4B: + branch cash sessions report
+            Assert.Equal(88, operations.Count); // Phase 2.4B: + branch cash sessions report; Phase 2.4F: + 4 customer QR, 2 gateway QR, 5 owner QR
             Assert.All(operations, o => Assert.StartsWith("/v1/", o.Path, StringComparison.Ordinal));
             Assert.All(operations, o => Assert.NotNull(o.Operation["responses"]!["401"]));
             foreach (var (opPath, method, operation) in operations)
             {
                 var schemes = operation["security"]?.AsArray().SelectMany(r => r!.AsObject().Select(s => s.Key)).ToList() ?? [];
                 string[] anonymous = ["/v1/gateways/register", "/v1/auth/register", "/v1/auth/verify-email", "/v1/auth/resend-verification", "/v1/auth/login", "/v1/auth/password/forgot", "/v1/auth/password/reset"];
-                string[] expected = anonymous.Contains(opPath) ? []
+                // Phase 2.4F: the customer QR API is anonymous (an HttpOnly guest cookie scoped to one table, not an account).
+                string[] expected = anonymous.Contains(opPath) || opPath.StartsWith("/v1/qr/", StringComparison.Ordinal) ? []
                     : opPath.StartsWith("/v1/reports/", StringComparison.Ordinal) ? ["ReportKey"]
                     : opPath.StartsWith("/v1/auth/", StringComparison.Ordinal) || opPath.StartsWith("/v1/me", StringComparison.Ordinal)
                         || opPath.StartsWith("/v1/organizations/", StringComparison.Ordinal) || opPath.StartsWith("/v1/invitations/", StringComparison.Ordinal) ? ["Session"]

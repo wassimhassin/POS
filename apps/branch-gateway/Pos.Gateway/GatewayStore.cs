@@ -830,6 +830,50 @@ public sealed partial class GatewayStore
             revoked_at         TEXT NULL
         );
         """,
+        // 13 — Phase 2.4F (doc 27): customer QR ordering. The catalog's availability and QR flags; the submissions pulled
+        // from the cloud (the inbox cursor confirms delivery) and the staff's decisions, reported back with a version.
+        """
+        -- products.unavailable comes with the till schema (PosDatabase, same file); the QR flag is the gateway's.
+        ALTER TABLE products ADD COLUMN qr_enabled INTEGER NOT NULL DEFAULT 0 CHECK (qr_enabled IN (0, 1));
+        CREATE TABLE qr_state (
+            id           INTEGER NOT NULL PRIMARY KEY CHECK (id = 1),
+            cursor       INTEGER NOT NULL DEFAULT 0 CHECK (cursor >= 0),
+            enabled      INTEGER NOT NULL DEFAULT 0 CHECK (enabled IN (0, 1)),
+            mode         TEXT    NOT NULL DEFAULT 'approval' CHECK (mode IN ('approval', 'auto')),
+            last_poll_at TEXT    NULL,
+            last_error   TEXT    NULL
+        );
+        INSERT INTO qr_state (id) VALUES (1);
+        CREATE TABLE qr_requests (
+            id               TEXT    NOT NULL PRIMARY KEY,
+            seq              INTEGER NOT NULL,
+            table_id         TEXT    NOT NULL,
+            table_number     INTEGER NULL,
+            customer_name    TEXT    NULL CHECK (customer_name IS NULL OR length(customer_name) BETWEEN 1 AND 40),
+            lines_json       TEXT    NOT NULL,
+            total_minor      INTEGER NOT NULL CHECK (total_minor >= 0),
+            currency         TEXT    NOT NULL,
+            submitted_at     TEXT    NOT NULL,
+            received_at      TEXT    NOT NULL,
+            status           TEXT    NOT NULL CHECK (status IN ('pending', 'accepted', 'rejected', 'preparing', 'ready', 'served', 'cancelled')),
+            version          INTEGER NOT NULL DEFAULT 1 CHECK (version >= 1),
+            reported_version INTEGER NOT NULL DEFAULT 0 CHECK (reported_version >= 0),
+            reason           TEXT    NULL CHECK (reason IS NULL OR length(reason) BETWEEN 1 AND 120),
+            order_id         TEXT    NULL REFERENCES shared_orders (id),
+            order_number     INTEGER NULL,
+            decided_at       TEXT    NULL,
+            decided_by_id    TEXT    NULL,
+            decided_by_name  TEXT    NULL,
+            decided_via      TEXT    NULL CHECK (decided_via IS NULL OR decided_via IN ('staff', 'auto'))
+        );
+        CREATE INDEX ix_qr_requests_status ON qr_requests (status, received_at);
+        -- What the customer asked never changes once received (only the decision and the progress do).
+        CREATE TRIGGER qr_requests_content_immutable BEFORE UPDATE ON qr_requests
+        WHEN NEW.lines_json IS NOT OLD.lines_json OR NEW.table_id IS NOT OLD.table_id OR NEW.total_minor IS NOT OLD.total_minor
+            OR NEW.customer_name IS NOT OLD.customer_name OR NEW.seq IS NOT OLD.seq
+        BEGIN SELECT RAISE(ABORT, 'qr_request_immutable'); END;
+        CREATE TRIGGER qr_requests_no_delete BEFORE DELETE ON qr_requests BEGIN SELECT RAISE(ABORT, 'qr_request_immutable'); END;
+        """,
     ];
 
     private const string CodeAlphabet = "ABCDEFGHJKMNPQRSTVWXYZ23456789"; // no I/L/O/U/0/1 look-alikes

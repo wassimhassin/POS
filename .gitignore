@@ -10,6 +10,7 @@ node_modules/
 apps/pos-web/dist/
 apps/pos-web/dist-kds/
 apps/pos-web/dist-waiter/
+apps/pos-web/dist-qr/
 apps/owner-dashboard/dist/
 *.tsbuildinfo
 

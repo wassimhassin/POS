@@ -34,7 +34,7 @@ using Pos.Gateway;
 //   Pos.Gateway catalog-adopt                        switch to the business catalog received from the cloud (doc 19)
 //
 //   run also accepts: --waiter-listen https://<ip>:7445|none (default: --listen's address)  --trust-port 7480|0   (waiter phones, doc 26)
-//                     --sync-batch <1..100> --sync-max-backoff <seconds> --sync-timeout <seconds> --catalog-poll <seconds>
+//                     --sync-batch <1..100> --sync-max-backoff <seconds> --sync-timeout <seconds> --catalog-poll <seconds> --qr-wait <0..25>
 //
 // Every command accepts --data-dir <dir> (default: POS_GATEWAY_DATA_DIR, else %LOCALAPPDATA%\PosSaaS\Gateway).
 
@@ -529,6 +529,13 @@ static async Task<int> RunAsync(GatewayStore store, Cli options, string dataDir,
     }
 #endif
     builder.Services.AddSingleton(orders);
+    // Phase 2.4F (doc 27): customer QR requests, relayed from the cloud (long poll + reports, outbound only).
+    var qr = new QrService(store, orders, loggerFactory.CreateLogger<QrService>());
+    var qrRelay = new QrRelayWorker(store, qr, int.Parse(options.One("qr-wait") ?? "20", CultureInfo.InvariantCulture), syncOptions.RequestTimeout,
+        loggerFactory.CreateLogger<QrRelayWorker>());
+    qr.ReportNeeded = qrRelay.Signal;
+    builder.Services.AddSingleton(qr);
+    builder.Services.AddHostedService(_ => qrRelay);
     builder.Services.AddSingleton(new CashSessionService(store, loggerFactory.CreateLogger<CashSessionService>()) { OutboxAppended = syncWorker.Signal });
     builder.Services.AddSingleton(new FloorService(store) { OutboxAppended = syncWorker.Signal }); // Phase 2.4C
     // Phase 2.4D (doc 25): preparation workflow, printer registry and kitchen displays.
@@ -595,7 +602,14 @@ static async Task<int> RunAsync(GatewayStore store, Cli options, string dataDir,
     var app = builder.Build();
     var broadcaster = app.Services.GetRequiredService<Broadcaster>();
     syncWorker.CatalogApplied = broadcaster.CatalogChanged;
-    broadcaster.Notify = waiterEvents.Publish; // Phase 2.4E
+    broadcaster.Notify = name =>
+    {
+        waiterEvents.Publish(name); // Phase 2.4E
+        if (name == "orders")
+        {
+            qrRelay.Signal(); // Phase 2.4F: a table freed or taken ends customers' sessions there
+        }
+    };
     var operators = app.Services.GetRequiredService<OperatorAuth>();
     operators.StaffChanged = broadcaster.StaffChanged;
     syncWorker.StaffApplied = operators.Reload;
@@ -603,7 +617,11 @@ static async Task<int> RunAsync(GatewayStore store, Cli options, string dataDir,
     {
         broadcaster.PrepChanged(orderIds.Select(prep.OrderState).ToList());
         kdsEvents.Publish(prep.Revision());
+        qrRelay.Signal(); // Phase 2.4F: customers follow their order's preparation
     }
+
+    qr.Changed = broadcaster.QrChanged;
+    qr.OrderSaved = result => broadcaster.Publish(result);
 
     prep.Changed = PrepMoved;
     orders.PrepChanged = PrepMoved;

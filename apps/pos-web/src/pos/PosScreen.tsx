@@ -45,8 +45,9 @@ import {
 } from './posModel';
 import { settingsVals } from './settingsVm';
 import { useSettingsCtl } from './useSettingsCtl';
-import { buildPosVm, CLOUD_MODS, initialUi, MODS, occupancy, prepOf, type PosActions, type PosRefs, type PosUi, tillState } from './posVm';
+import { buildPosVm, CLOUD_MODS, initialUi, MODS, occupancy, prepOf, type PosActions, type PosRefs, type PosUi, type PosVM, tillState } from './posVm';
 import { PosView, PosViewCss } from './PosView';
+import { useQrOverlay } from './qrVm';
 import './pos.css';
 
 /**
@@ -664,6 +665,10 @@ export function PosScreen({ products: initialProducts, business, onUnpaired }: {
     // ---------------- order view
     tileTap: (p, el) => {
       if (ctl.suppressed() || !guard(false)) return;
+      if (p.unavailable) {
+        shake(el);
+        return toast(`${p.name} · épuisé pour aujourd’hui`);
+      }
       const l = tillRef.current.lines.find((x) => x.productId === p.id);
       if (l && l.quantity >= 99) {
         shake(el);
@@ -1117,7 +1122,10 @@ export function PosScreen({ products: initialProducts, business, onUnpaired }: {
   }, []);
 
   // ------------------------------------------------------------ render
-  const vm = buildPosVm(
+  const qr = useQrOverlay(gateway?.qr, toast); // Phase 2.4F: customer QR requests (design notification + alert dialog)
+  const vm: PosVM = {
+    ...qr,
+    ...buildPosVm(
     {
       now,
       theme,
@@ -1161,7 +1169,8 @@ export function PosScreen({ products: initialProducts, business, onUnpaired }: {
       ctl.refs,
       () => toast('Lecture seule pour votre rôle'),
     ),
-  );
+  ),
+  };
   vmRef.current = vm;
   const tillOrder = till.orderId ? (gateway?.orders.find((o) => o.id === till.orderId) ?? null) : null;
   const style = useMemo(() => <style>{PosViewCss}</style>, []);

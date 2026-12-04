@@ -98,6 +98,10 @@ export interface Product {
   version: number;
   status: 'active' | 'archived';
   updatedAt: string | null;
+  /** Phase 2.4F: "En vente" (false: "Épuisé" on the tills, off the QR menu). */
+  available: boolean;
+  /** Phase 2.4F: offered on the customer QR menu. */
+  qrEnabled: boolean;
 }
 
 export interface ProductPage {
