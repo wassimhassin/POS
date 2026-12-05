@@ -132,6 +132,9 @@ public static class SyncEventTypes
     /// <summary>Phase 2.4G (doc 28): stock movements and the resulting product states (carries <see cref="SyncEvent.Stock"/>).</summary>
     public const string StockChanged = "stock_changed";
 
+    /// <summary>Phase 2.4H (doc 29): the branch's tills and waiter devices (carries <see cref="SyncEvent.Terminals"/>), when the list changes.</summary>
+    public const string TerminalsPublished = "terminals_published";
+
     public static readonly IReadOnlySet<string> OrderEvents = new HashSet<string>(StringComparer.Ordinal)
     {
         CreateOrder, AddItem, SetQuantity, Submit, OrderImported, CancelOrder, RecordPayment, SetDiscount, Refund,
@@ -144,7 +147,7 @@ public static class SyncEventTypes
         CashSessionOpened, CashMovement, CashCount, CashSessionClosed,
     };
 
-    public static bool IsKnown(string type) => OrderEvents.Contains(type) || CashEvents.Contains(type) || type == CatalogPublished || type == FloorPublished || type == StockChanged;
+    public static bool IsKnown(string type) => OrderEvents.Contains(type) || CashEvents.Contains(type) || type == CatalogPublished || type == FloorPublished || type == StockChanged || type == TerminalsPublished;
 }
 
 public static class SyncOrderStatus
@@ -344,7 +347,8 @@ public sealed record SyncEvent(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] SyncOperator? Operator = null, // Phase 2.2C: who performed it
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] SyncCashSession? CashSession = null, // Phase 2.4B
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] SyncFloor? Floor = null, // Phase 2.4C
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] SyncStock? Stock = null); // Phase 2.4G
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] SyncStock? Stock = null, // Phase 2.4G
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<SyncTerminal>? Terminals = null); // Phase 2.4H
 
 public sealed record SyncBatch(IReadOnlyList<SyncEvent> Events);
 
@@ -437,3 +441,9 @@ public sealed record ReportOrder(string BranchId, long LastSequence, SyncOrder O
 public sealed record ReportCashSession(string BranchId, long LastSequence, SyncCashSession Session);
 
 public sealed record ReportCatalog(string BranchId, long LastSequence, IReadOnlyList<SyncProduct> Products);
+
+/// <summary>
+/// Phase 2.4H: a till or waiter device registered on the branch gateway. <see cref="LastSeenAt"/> is rounded down to 10
+/// minutes so the list is republished at most every 10 minutes per active device.
+/// </summary>
+public sealed record SyncTerminal(string Id, string Name, string Kind, string Status, string EnrolledAt, string? RevokedAt, string? LastSeenAt);

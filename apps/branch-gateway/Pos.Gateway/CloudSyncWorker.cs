@@ -119,6 +119,10 @@ public sealed partial class CloudSyncWorker(GatewayStore store, SyncOptions opti
                 await CatalogStepAsync(link, stoppingToken);
                 await StaffStepAsync(link, stoppingToken);
                 await StockStepAsync(link, stoppingToken);
+                if (store.PublishTerminalsIfChanged()) // Phase 2.4H: the cloud's view of the branch's tills and phones
+                {
+                    Signal();
+                }
                 store.PublishCatalogIfChanged();
                 more = await PushAsync(link, stoppingToken);
                 failures = 0;

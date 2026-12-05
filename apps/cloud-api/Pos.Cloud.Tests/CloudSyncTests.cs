@@ -35,8 +35,8 @@ public sealed class CloudSyncTests : IAsyncLifetime
 
         await branch.WaitSyncedAsync(_cloud);
 
-        // 1 catalog snapshot + 4 order operations, each exactly once.
-        Assert.Equal(5, branch.OutboxCount);
+        // 1 catalog snapshot + 4 order operations, each exactly once (Phase 2.4H: + the branch's device list, published apart).
+        Assert.Equal(5, branch.Gateway.Count("SELECT COUNT(*) FROM sync_outbox WHERE type <> 'terminals_published'"));
         await branch.AssertCloudMatchesAsync(_cloud, [submitted]);
         Assert.Equal(branch.Gateway.Count("SELECT COUNT(*) FROM products"), _cloud.Count("SELECT COUNT(*) FROM branch_products WHERE branch_id = @p0", branch.BranchId));
         Assert.Equal(2, _cloud.Count("SELECT COUNT(*) FROM order_lines WHERE branch_id = @p0 AND order_id = @p1", branch.BranchId, Guid.Parse(order.Id)));

@@ -359,8 +359,10 @@ const SCENARIOS = {
     await d.send('Network.setCookie', { name: '__Host-pos_session', value: ctx.api.jar.get('__Host-pos_session'), url: origin, path: '/', secure: true, httpOnly: true, sameSite: 'Strict' });
     await viewport(d, 1366, 768, false);
     await d.send('Page.navigate', { url: `${origin}/app/` });
-    await waitUntil(() => exists(d, '[data-testid="nav-qr"]'), 'dashboard: signed in');
-    await click(d, '[data-testid="nav-qr"]');
+    await waitUntil(() => exists(d, '[data-testid="nav-places"]'), 'dashboard: signed in');
+    // Phase 2.4H: QR ordering is a tab of Établissements.
+    await click(d, '[data-testid="nav-places"]');
+    await click(d, '[data-testid="places-tabs-qr"]');
     await waitUntil(() => $(d, `document.querySelectorAll('[data-testid="qr-table"][data-has-code="1"]').length === 3`), 'dashboard: table codes');
     assertEqual(await data(d, '[data-testid="qr-gateway"]', 'online'), '1', 'dashboard: main till online');
     for (const theme of ['light', 'dark']) {
@@ -369,8 +371,7 @@ const SCENARIOS = {
         await viewport(d, width, height, width < 900);
         const overflow = await $(d, `(() => { const p = document.querySelector('[data-testid="qr-page"]'); return p.scrollWidth > p.clientWidth + 1; })()`);
         await shot(d, `dashboard-qr-${width}x${height}-${theme}`);
-        if (width >= 1024) assert(!overflow, `dashboard QR @ ${width}×${height} ${theme}: no horizontal overflow`);
-        else log(`dashboard QR @ ${width}×${height} ${theme}: ${overflow ? 'overflows (the dashboard shell has no mobile layout yet)' : 'fits'}`);
+        assert(!overflow, `dashboard QR @ ${width}×${height} ${theme}: no horizontal overflow`);
       }
     }
     // Produits: the design's availability switch.
@@ -380,9 +381,10 @@ const SCENARIOS = {
     await waitUntil(() => exists(d, '[data-testid="product-available"]'), 'dashboard: product rows with the switch');
     await $(d, `[...document.querySelectorAll('[data-testid="product-row"]')].find((r) => r.dataset.product === 'Thé à la menthe').querySelector('[data-testid="product-available"]').click()`);
     await waitUntil(async () => (await $(d, `[...document.querySelectorAll('[data-testid="product-row"]')].find((r) => r.dataset.product === 'Thé à la menthe')?.dataset.available`)) === '0', 'dashboard: switched to "Indisponible"');
-    assert((await $(d, `document.querySelector('[data-testid="toast"]')?.textContent ?? ''`)).includes('indisponible sur toutes les caisses'), 'dashboard: the design\'s toast');
+    await waitUntil(async () => (await $(d, `document.querySelector('[data-testid="toast"]')?.textContent ?? ''`)).includes('indisponible sur toutes les caisses'), 'dashboard: the design\'s toast');
     await shot(d, 'dashboard-products-switch-1366x768-light');
-    await click(d, '[data-testid="nav-qr"]');
+    await click(d, '[data-testid="nav-places"]');
+    await click(d, '[data-testid="places-tabs-qr"]');
     await waitUntil(() => exists(d, '[data-testid="qr-tables"]'), 'dashboard: QR screen');
     await d.send('Emulation.setEmulatedMedia', { media: 'print' });
     await sleep(300);

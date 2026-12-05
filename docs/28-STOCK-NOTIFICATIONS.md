@@ -228,7 +228,7 @@ What the stock E2E scenarios covered:
   reasons are kept as labels; there is no inter-branch transfer (out of scope).
 - **The dashboard's "Corriger".** It sends an adjustment, and the dashboard inventory sends counts. Both are applied by the
   branch, so the dashboard shows "en attente" for a few seconds.
-- **Email preference.** The opt-in sits in the notification popover: the dashboard design has no settings screen yet.
+- **Email preference.** The opt-in sat in the notification popover until Phase 2.4H; it is now in Paramètres → Notifications (doc 29).
 - **Oversell checks.** They count reservations of active orders. Two tills adding the last unit at the same instant are
   serialized by the gateway; one is refused.
 - **QR mirror freshness.** The QR menu uses the cloud mirror, which can lag the branch by a sync cycle (seconds). The

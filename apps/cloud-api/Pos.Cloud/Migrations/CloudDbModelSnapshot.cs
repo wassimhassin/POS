@@ -132,6 +132,11 @@ namespace Pos.Cloud.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("organization_id");
 
+                    b.Property<string>("TimeZone")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("time_zone");
+
                     b.Property<DateTimeOffset?>("UpdatedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("updated_at");
@@ -1272,6 +1277,72 @@ namespace Pos.Cloud.Migrations
                     b.ToTable("branch_sync_states", t =>
                         {
                             t.HasCheckConstraint("ck_branch_sync_states_last_sequence", "last_sequence >= 0");
+                        });
+                });
+
+            modelBuilder.Entity("Pos.Cloud.BranchTerminal", b =>
+                {
+                    b.Property<Guid>("BranchId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("branch_id");
+
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("BusinessId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("business_id");
+
+                    b.Property<DateTimeOffset>("EnrolledAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("enrolled_at");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)")
+                        .HasColumnName("kind");
+
+                    b.Property<DateTimeOffset?>("LastSeenAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("last_seen_at");
+
+                    b.Property<long>("LastSequence")
+                        .HasColumnType("bigint")
+                        .HasColumnName("last_sequence");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)")
+                        .HasColumnName("name");
+
+                    b.Property<Guid>("OrganizationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("organization_id");
+
+                    b.Property<DateTimeOffset?>("RevokedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("revoked_at");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)")
+                        .HasColumnName("status");
+
+                    b.HasKey("BranchId", "Id")
+                        .HasName("pk_branch_terminals");
+
+                    b.HasIndex("OrganizationId", "BusinessId", "BranchId")
+                        .HasDatabaseName("ix_branch_terminals_organization_id_business_id_branch_id");
+
+                    b.ToTable("branch_terminals", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_branch_terminals_kind", "kind IN ('till', 'waiter')");
+
+                            t.HasCheckConstraint("ck_branch_terminals_status", "status IN ('active', 'revoked')");
                         });
                 });
 
@@ -3123,6 +3194,17 @@ namespace Pos.Cloud.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_branch_sync_states_branches_organization_id_business_id_bra~");
+                });
+
+            modelBuilder.Entity("Pos.Cloud.BranchTerminal", b =>
+                {
+                    b.HasOne("Pos.Cloud.Branch", null)
+                        .WithMany()
+                        .HasForeignKey("OrganizationId", "BusinessId", "BranchId")
+                        .HasPrincipalKey("OrganizationId", "BusinessId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_branch_terminals_branches_organization_id_business_id_branc~");
                 });
 
             modelBuilder.Entity("Pos.Cloud.Business", b =>

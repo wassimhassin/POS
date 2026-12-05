@@ -70,6 +70,7 @@ public sealed class RowLevelSecurityTests(RlsFixture fixture) : IClassFixture<Rl
         "staff_members", "staff_branch_assignments", "order_payments", "order_refunds", "cash_sessions", "cash_movements", "cash_counts",
         "branch_floors", "branch_qr_settings", "qr_table_codes", "qr_sessions", "qr_submissions",
         "branch_stock_items", "branch_stock_states", "stock_movements", "stock_commands", "notifications", "notification_reads", "notification_preferences",
+        "branch_terminals",
     ];
 
     private const string InsufficientPrivilege = "42501";

@@ -1,0 +1,220 @@
+<div style="display:contents">
+<div style="display:flex;min-height:100vh;background:var(--bg);color:var(--ink);font-family:'Geist',system-ui,sans-serif">
+
+<div data-testid="nav-backdrop" onClick="{{ closeMobileNav }}" style="position:fixed;inset:0;z-index:45;background:rgba(20,16,12,.38);opacity:{{ ui.mBackOp }};pointer-events:{{ ui.mBackPe }};transition:opacity .35s"></div>
+
+<div data-pop="org" style="position:fixed;top:70px;left:12px;width:292px;z-index:70;background:var(--pop);border:1px solid var(--line);border-radius:18px;box-shadow:var(--shadow-pop);padding:8px;opacity:{{ p.org.op }};transform:{{ p.org.tf }};pointer-events:{{ p.org.pe }};transform-origin:top left;transition:opacity .2s ease,transform .3s cubic-bezier(.2,.9,.3,1)">
+  <div style="padding:10px 12px 8px;font-size:11px;font-weight:500;letter-spacing:.09em;text-transform:uppercase;color:var(--ink-3)">Organisations</div>
+  <sc-for list="{{ orgList }}" as="o" hint-placeholder-count="2">
+    <button onClick="{{ o.pick }}" style="width:100%;display:flex;align-items:center;gap:12px;padding:10px 12px;border-radius:12px;text-align:left;background:{{ o.bg }}" style-hover="background:var(--hover)">
+      <span style="width:32px;height:32px;flex:none;border-radius:10px;background:var(--solid);color:var(--solid-ink);display:grid;place-items:center;font-family:'Instrument Serif',serif;font-style:italic;font-size:20px;line-height:1;padding-bottom:2px">{{ o.mark }}</span>
+      <span style="flex:1;min-width:0"><span style="display:block;font-size:14px;font-weight:600">{{ o.name }}</span><span style="display:block;font-size:12px;color:var(--ink-3);margin-top:2px">{{ o.sub }}</span></span>
+      <span style="font-family:'Material Symbols Rounded';font-weight:300;font-size:18px;line-height:1;color:var(--accent);opacity:{{ o.check }}">check</span>
+    </button>
+  </sc-for>
+</div>
+
+<aside data-testid="sidebar" data-open="{{ sbOpen }}" style="position:{{ ui.sbPos }};top:0;left:0;align-self:flex-start;height:100vh;width:{{ ui.sbW }}px;flex:none;z-index:50;transform:{{ ui.sbTf }};transition:width .5s cubic-bezier(.7,0,.2,1),transform .45s cubic-bezier(.7,0,.2,1);background:var(--bg-2);border-right:1px solid var(--line);display:flex;flex-direction:column;overflow:hidden">
+  <div data-pop="org" style="padding:14px 12px 6px">
+    <button onClick="{{ toggleOrg }}" title="{{ org.name }}" style="width:100%;display:flex;align-items:center;gap:12px;padding:8px;border-radius:14px;text-align:left;white-space:nowrap" style-hover="background:var(--hover)">
+      <span style="width:36px;height:36px;flex:none;border-radius:11px;background:var(--solid);color:var(--solid-ink);display:grid;place-items:center;font-family:'Instrument Serif',serif;font-style:italic;font-size:23px;line-height:1;padding-bottom:3px">{{ org.mark }}</span>
+      <span style="flex:1;min-width:0;opacity:{{ ui.lblOp }};transition:opacity .25s"><span style="display:block;font-size:14px;font-weight:600;overflow:hidden;text-overflow:ellipsis">{{ org.name }}</span><span style="display:block;font-size:12px;color:var(--ink-3);margin-top:1px">{{ org.sub }}</span></span>
+      <span style="font-family:'Material Symbols Rounded';font-weight:300;font-size:18px;line-height:1;color:var(--ink-3);opacity:{{ ui.lblOp }}">unfold_more</span>
+    </button>
+  </div>
+  <nav class="dc-nav" style="flex:1;min-height:0;overflow-y:auto;scrollbar-width:none;overflow-x:hidden;padding:0 12px 12px">
+    <sc-for list="{{ navGroups }}" as="g" hint-placeholder-count="3">
+      <div style="padding-top:10px">
+        <div style="height:28px;padding:0 16px;display:flex;align-items:center;font-size:11px;font-weight:500;letter-spacing:.09em;text-transform:uppercase;color:var(--ink-3);white-space:nowrap;opacity:{{ ui.lblOp }};transition:opacity .25s">{{ g.label }}</div>
+        <div style="display:flex;flex-direction:column;gap:2px">
+          <sc-for list="{{ g.items }}" as="it" hint-placeholder-count="4">
+            <button data-testid="{{ it.tid }}" onClick="{{ it.go }}" title="{{ it.label }}" style="position:relative;width:100%;height:40px;flex:none;display:flex;align-items:center;gap:14px;padding:0 16px;border-radius:12px;background:{{ it.bg }};color:{{ it.color }};box-shadow:{{ it.shadow }};white-space:nowrap;text-align:left;transition:background .2s,color .2s,box-shadow .2s" style-hover="color:var(--ink)">
+              <span style="font-family:'Material Symbols Rounded';font-weight:300;font-size:20px;line-height:1;flex:none;font-variation-settings:'FILL' {{ it.fill }}">{{ it.icon }}</span>
+              <span style="flex:1;font-size:14px;font-weight:{{ it.fw }};opacity:{{ ui.lblOp }};transition:opacity .25s;overflow:hidden;text-overflow:ellipsis">{{ it.label }}</span>
+              <sc-if value="{{ it.badge }}" hint-placeholder-val="{{ false }}">
+                <span style="min-width:20px;height:20px;padding:0 6px;border-radius:10px;background:{{ it.badgeBg }};color:var(--accent-ink);font-size:11px;font-weight:600;display:grid;place-items:center;opacity:{{ ui.lblOp }}">{{ it.badge }}</span>
+              </sc-if>
+              <sc-if value="{{ it.dot }}" hint-placeholder-val="{{ false }}">
+                <span style="position:absolute;top:9px;left:33px;width:7px;height:7px;border-radius:50%;background:{{ it.badgeBg }};box-shadow:0 0 0 2px var(--bg-2)"></span>
+              </sc-if>
+            </button>
+          </sc-for>
+        </div>
+      </div>
+    </sc-for>
+  </nav>
+  <div style="padding:12px;border-top:1px solid var(--line)">
+    <button onClick="{{ toggleCollapse }}" title="{{ collapseLabel }}" style="width:100%;height:40px;display:flex;align-items:center;gap:14px;padding:0 16px;border-radius:12px;color:var(--ink-2);white-space:nowrap" style-hover="background:var(--hover);color:var(--ink)">
+      <span style="font-family:'Material Symbols Rounded';font-weight:300;font-size:20px;line-height:1;flex:none">{{ collapseIcon }}</span>
+      <span style="font-size:13.5px;opacity:{{ ui.lblOp }};transition:opacity .25s">{{ collapseLabel }}</span>
+    </button>
+  </div>
+</aside>
+
+<div style="flex:1;min-width:0;display:flex;flex-direction:column">
+  <header style="position:sticky;top:0;z-index:30;background:var(--glass);backdrop-filter:blur(14px) saturate(1.2);-webkit-backdrop-filter:blur(14px);border-bottom:1px solid var(--line)">
+    <div style="max-width:1440px;margin:0 auto;padding:{{ ui.topPad }};display:flex;flex-wrap:wrap;align-items:center;gap:10px">
+      <sc-if value="{{ ui.mobile }}" hint-placeholder-val="{{ false }}">
+        <button data-testid="nav-open" onClick="{{ openMobileNav }}" aria-label="Menu" style="width:40px;height:40px;border-radius:12px;display:grid;place-items:center" style-hover="background:var(--hover)"><span style="font-family:'Material Symbols Rounded';font-weight:300;font-size:22px;line-height:1">menu</span></button>
+      </sc-if>
+
+      <div data-pop="biz" style="position:relative;min-width:0;flex:{{ ui.bizFlex }}">
+        <button onClick="{{ toggleBiz }}" style="height:44px;display:flex;align-items:center;gap:10px;padding:0 10px 0 6px;border-radius:12px;max-width:100%" style-hover="background:var(--hover)">
+          <span style="width:30px;height:30px;border-radius:9px;flex:none;background:var(--accent-soft);color:var(--accent);display:grid;place-items:center;font-family:'Instrument Serif',serif;font-style:italic;font-size:20px;line-height:1;padding-bottom:2px">{{ biz.mark }}</span>
+          <span style="display:flex;flex-direction:column;align-items:stretch;min-width:0;overflow:hidden;line-height:1.2;text-align:left">
+            <span style="font-size:14px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:200px">{{ biz.name }}</span>
+            <span style="font-size:11.5px;color:var(--ink-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%">{{ biz.kindLine }}</span>
+          </span>
+          <span style="font-family:'Material Symbols Rounded';font-weight:300;font-size:18px;line-height:1;color:var(--ink-3);flex:none">expand_more</span>
+        </button>
+        <div style="position:absolute;top:calc(100% + 8px);left:0;width:310px;max-width:calc(100vw - 32px);z-index:60;background:var(--pop);border:1px solid var(--line);border-radius:18px;box-shadow:var(--shadow-pop);padding:8px;opacity:{{ p.biz.op }};transform:{{ p.biz.tf }};pointer-events:{{ p.biz.pe }};transform-origin:top left;transition:opacity .2s ease,transform .3s cubic-bezier(.2,.9,.3,1)">
+          <div style="padding:10px 12px 8px;font-size:11px;font-weight:500;letter-spacing:.09em;text-transform:uppercase;color:var(--ink-3)">Entreprises · {{ org.name }}</div>
+          <sc-for list="{{ bizList }}" as="b" hint-placeholder-count="2">
+            <button onClick="{{ b.pick }}" style="width:100%;display:flex;align-items:center;gap:12px;padding:10px 12px;border-radius:12px;text-align:left;background:{{ b.bg }}" style-hover="background:var(--hover)">
+              <span style="width:32px;height:32px;border-radius:9px;flex:none;background:var(--accent-soft);color:var(--accent);display:grid;place-items:center;font-family:'Instrument Serif',serif;font-style:italic;font-size:20px;line-height:1;padding-bottom:2px">{{ b.mark }}</span>
+              <span style="flex:1;min-width:0"><span style="display:block;font-size:14px;font-weight:600">{{ b.name }}</span><span style="display:block;font-size:12px;color:var(--ink-3);margin-top:2px">{{ b.sub }}</span></span>
+              <span style="font-family:'Material Symbols Rounded';font-weight:300;font-size:18px;line-height:1;color:var(--accent);opacity:{{ b.check }}">check</span>
+            </button>
+          </sc-for>
+        </div>
+      </div>
+
+      <div data-pop="branch" style="position:relative;order:{{ ui.brOrder }};flex-basis:{{ ui.brBasis }};min-width:0">
+        <sc-if value="{{ multiBranch }}" hint-placeholder-val="{{ true }}">
+          <button onClick="{{ toggleBranch }}" style="height:40px;display:flex;align-items:center;gap:9px;padding:0 12px;border-radius:12px;background:var(--surface);border:1px solid var(--line);white-space:nowrap;width:{{ ui.brW }}" style-hover="border-color:var(--line-2)">
+            <span style="font-family:'Material Symbols Rounded';font-weight:300;font-size:18px;line-height:1;color:var(--ink-2)">storefront</span>
+            <span style="font-size:13.5px;font-weight:500">{{ branchLabel }}</span>
+            <span style="font-size:12px;color:var(--ink-3);flex:1;text-align:left">{{ branchCount }}</span>
+            <span style="font-family:'Material Symbols Rounded';font-weight:300;font-size:18px;line-height:1;color:var(--ink-3)">expand_more</span>
+          </button>
+          <div style="position:absolute;top:calc(100% + 8px);left:0;width:330px;max-width:calc(100vw - 32px);z-index:60;background:var(--pop);border:1px solid var(--line);border-radius:18px;box-shadow:var(--shadow-pop);padding:8px;opacity:{{ p.branch.op }};transform:{{ p.branch.tf }};pointer-events:{{ p.branch.pe }};transform-origin:top left;transition:opacity .2s ease,transform .3s cubic-bezier(.2,.9,.3,1)">
+            <sc-for list="{{ branchList }}" as="b" hint-placeholder-count="4">
+              <button onClick="{{ b.pick }}" style="width:100%;display:flex;align-items:center;gap:12px;padding:10px 12px;border-radius:12px;text-align:left;background:{{ b.bg }}" style-hover="background:var(--hover)">
+                <span style="width:8px;height:8px;border-radius:50%;flex:none;background:{{ b.dot }}"></span>
+                <span style="flex:1;min-width:0"><span style="display:block;font-size:14px;font-weight:{{ b.fw }}">{{ b.name }}</span><span style="display:block;font-size:12px;color:var(--ink-3);margin-top:2px">{{ b.sub }}</span></span>
+                <span style="font-family:'Material Symbols Rounded';font-weight:300;font-size:18px;line-height:1;color:var(--accent);opacity:{{ b.check }}">check</span>
+              </button>
+            </sc-for>
+          </div>
+        </sc-if>
+        <sc-if value="{{ singleBiz }}" hint-placeholder-val="{{ false }}">
+          <div style="height:40px;display:flex;align-items:center;gap:9px;padding:0 12px;border-radius:12px;border:1px dashed var(--line-2);white-space:nowrap">
+            <span style="font-family:'Material Symbols Rounded';font-weight:300;font-size:18px;line-height:1;color:var(--ink-2)">storefront</span>
+            <span style="font-size:13.5px;font-weight:500">{{ soloName }}</span>
+            <span style="font-size:12px;color:var(--ink-3)">Établissement unique</span>
+          </div>
+        </sc-if>
+      </div>
+
+      <div style="flex:1"></div>
+
+      <div data-pop="sync" style="position:relative">
+        <button onClick="{{ toggleSync }}" aria-label="Synchronisation" style="height:38px;display:flex;align-items:center;gap:9px;padding:{{ ui.syncPad }};border-radius:999px;background:var(--surface);border:1px solid var(--line);font-size:12.5px;color:var(--ink-2);white-space:nowrap" style-hover="border-color:var(--line-2)">
+          <span style="position:relative;width:8px;height:8px;flex:none">
+            <span style="position:absolute;inset:0;border-radius:50%;background:{{ sync.color }}"></span>
+            <span style="position:absolute;inset:-4px;border-radius:50%;border:1.5px solid {{ sync.color }};animation:pulse 2.4s ease-out infinite"></span>
+          </span>
+          <sc-if value="{{ ui.notMobile }}" hint-placeholder-val="{{ true }}"><span><span style="font-weight:600;color:var(--ink)">{{ sync.title }}</span> · {{ sync.when }}</span></sc-if>
+        </button>
+        <div style="position:absolute;top:calc(100% + 8px);right:0;width:370px;max-width:calc(100vw - 32px);z-index:60;background:var(--pop);border:1px solid var(--line);border-radius:20px;box-shadow:var(--shadow-pop);padding:20px;opacity:{{ p.sync.op }};transform:{{ p.sync.tf }};pointer-events:{{ p.sync.pe }};transform-origin:top right;transition:opacity .2s ease,transform .3s cubic-bezier(.2,.9,.3,1)">
+          <div style="font-family:'Instrument Serif',serif;font-size:24px;line-height:1.1">État des caisses</div>
+          <div style="font-size:12.5px;color:var(--ink-3);margin-top:4px">Dernière mise à jour · {{ sync.at }}</div>
+          <div style="margin-top:14px;display:flex;flex-direction:column">
+            <sc-for list="{{ sync.rows }}" as="r" hint-placeholder-count="3">
+              <div style="display:flex;align-items:flex-start;gap:12px;padding:12px 0;border-top:1px solid var(--line)">
+                <span style="width:8px;height:8px;border-radius:50%;flex:none;margin-top:6px;background:{{ r.color }}"></span>
+                <span style="flex:1;min-width:0"><span style="display:block;font-size:13.5px;font-weight:600">{{ r.name }}</span><span style="display:block;font-size:12px;color:{{ r.subColor }};margin-top:2px">{{ r.sub }}</span></span>
+                <span style="font-size:12px;color:var(--ink-3);white-space:nowrap;font-variant-numeric:tabular-nums">{{ r.terms }}</span>
+              </div>
+            </sc-for>
+          </div>
+          <div style="display:flex;align-items:center;gap:10px;font-size:12px;color:var(--ink-3);padding:12px 0 16px;border-top:1px solid var(--line)">
+            <span style="width:22px;height:12px;border-radius:3px;flex:none;background:repeating-linear-gradient(135deg,var(--warn) 0 2px,transparent 2px 5px)"></span>
+            Hachures = chiffres pas encore à jour
+          </div>
+          <button onClick="{{ syncNow }}" style="width:100%;height:44px;border-radius:14px;background:var(--solid);color:var(--solid-ink);font-size:14px;font-weight:600;display:flex;align-items:center;justify-content:center;gap:8px">
+            <span style="font-family:'Material Symbols Rounded';font-weight:300;font-size:18px;line-height:1;animation:{{ sync.spin }}">sync</span>{{ sync.btn }}
+          </button>
+        </div>
+      </div>
+
+      <div data-pop="notif" style="position:relative">
+        <button data-testid="notif-bell" onClick="{{ toggleNotif }}" aria-label="Notifications" style="position:relative;width:38px;height:38px;border-radius:50%;background:var(--surface);border:1px solid var(--line);display:grid;place-items:center" style-hover="border-color:var(--line-2)">
+          <span style="font-family:'Material Symbols Rounded';font-weight:300;font-size:19px;line-height:1">notifications</span>
+          <sc-if value="{{ notif.unread }}" hint-placeholder-val="{{ false }}"><span data-testid="notif-unread" style="position:absolute;top:-3px;right:-3px;min-width:17px;height:17px;padding:0 4px;border-radius:9px;background:var(--accent);color:var(--accent-ink);font-size:10px;font-weight:700;display:grid;place-items:center;box-shadow:0 0 0 2px var(--bg)">{{ notif.unread }}</span></sc-if>
+        </button>
+        <div style="position:absolute;top:calc(100% + 8px);right:{{ ui.notifRight }};width:390px;max-width:calc(100vw - 32px);z-index:60;background:var(--pop);border:1px solid var(--line);border-radius:20px;box-shadow:var(--shadow-pop);padding:8px;opacity:{{ p.notif.op }};transform:{{ p.notif.tf }};pointer-events:{{ p.notif.pe }};transform-origin:top right;transition:opacity .2s ease,transform .3s cubic-bezier(.2,.9,.3,1)">
+          <div style="display:flex;align-items:center;justify-content:space-between;padding:12px 12px 8px">
+            <span style="font-family:'Instrument Serif',serif;font-size:24px;line-height:1.1">Notifications</span>
+            <button data-testid="notif-read-all" onClick="{{ readAll }}" style="font-size:12.5px;font-weight:500;color:var(--accent)">Tout marquer comme lu</button>
+          </div>
+          <sc-for list="{{ notif.items }}" as="n" hint-placeholder-count="5">
+            <button data-testid="notif-item" data-kind="{{ n.kind }}" onClick="{{ n.open }}" style="width:100%;display:flex;gap:12px;align-items:flex-start;padding:12px;border-radius:14px;text-align:left" style-hover="background:var(--hover)">
+              <span style="width:34px;height:34px;border-radius:10px;flex:none;display:grid;place-items:center;background:var(--hover);color:var(--ink-2)"><span style="font-family:'Material Symbols Rounded';font-weight:300;font-size:18px;line-height:1">{{ n.icon }}</span></span>
+              <span style="flex:1;min-width:0"><span style="display:block;font-size:13.5px;font-weight:{{ n.fw }}">{{ n.title }}</span><span style="display:block;font-size:12.5px;color:var(--ink-3);margin-top:2px;line-height:1.4">{{ n.body }}</span></span>
+              <span style="display:flex;flex-direction:column;align-items:flex-end;gap:8px;flex:none"><span style="font-size:11.5px;color:var(--ink-3)">{{ n.time }}</span><span style="width:7px;height:7px;border-radius:50%;background:var(--accent);opacity:{{ n.dot }}"></span></span>
+            </button>
+          </sc-for>
+        </div>
+      </div>
+
+      <button onClick="{{ toggleTheme }}" aria-label="Changer de thème" title="Changer de thème" style="display:{{ ui.deskFlex }};width:38px;height:38px;border-radius:50%;background:var(--surface);border:1px solid var(--line);align-items:center;justify-content:center" style-hover="border-color:var(--line-2)">
+        <span style="font-family:'Material Symbols Rounded';font-weight:300;font-size:19px;line-height:1;transform:rotate({{ themeRot }}deg);transition:transform .7s cubic-bezier(.5,1.6,.4,1)">{{ themeIcon }}</span>
+      </button>
+
+      <div data-pop="profile" style="position:relative">
+        <button onClick="{{ toggleProfile }}" style="height:42px;display:flex;align-items:center;gap:10px;padding:0 4px;border-radius:999px" style-hover="background:var(--hover)">
+          <span style="width:34px;height:34px;border-radius:50%;flex:none;background:var(--solid);color:var(--solid-ink);display:grid;place-items:center;font-size:12px;font-weight:600;letter-spacing:.02em">AS</span>
+          <sc-if value="{{ ui.wide }}" hint-placeholder-val="{{ true }}"><span style="display:flex;flex-direction:column;align-items:flex-start;line-height:1.2;padding-right:8px"><span style="font-size:13.5px;font-weight:600;white-space:nowrap">Amira Ben Salah</span><span style="font-size:11.5px;color:var(--ink-3)">Propriétaire</span></span></sc-if>
+        </button>
+        <div style="position:absolute;top:calc(100% + 8px);right:0;width:290px;z-index:60;background:var(--pop);border:1px solid var(--line);border-radius:20px;box-shadow:var(--shadow-pop);padding:8px;opacity:{{ p.profile.op }};transform:{{ p.profile.tf }};pointer-events:{{ p.profile.pe }};transform-origin:top right;transition:opacity .2s ease,transform .3s cubic-bezier(.2,.9,.3,1)">
+          <div style="display:flex;gap:12px;align-items:center;padding:12px 12px 14px;border-bottom:1px solid var(--line);margin-bottom:6px">
+            <span style="width:42px;height:42px;border-radius:50%;flex:none;background:var(--solid);color:var(--solid-ink);display:grid;place-items:center;font-size:14px;font-weight:600">AS</span>
+            <span style="min-width:0"><span style="display:block;font-size:14px;font-weight:600">Amira Ben Salah</span><span style="display:block;font-size:12px;color:var(--ink-3);margin-top:2px">amira@daryasmine.tn</span></span>
+          </div>
+          <sc-for list="{{ profileItems }}" as="m" hint-placeholder-count="5">
+            <button data-testid="{{ m.tid }}" onClick="{{ m.run }}" style="width:100%;height:42px;display:flex;align-items:center;gap:12px;padding:0 12px;border-radius:12px;text-align:left;color:{{ m.color }}" style-hover="background:var(--hover)">
+              <span style="font-family:'Material Symbols Rounded';font-weight:300;font-size:19px;line-height:1">{{ m.icon }}</span>
+              <span style="flex:1;font-size:13.5px">{{ m.label }}</span>
+              <span style="font-size:12.5px;color:var(--ink-3)">{{ m.hint }}</span>
+            </button>
+          </sc-for>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <main style="flex:1;width:100%;max-width:1440px;margin:0 auto;padding:{{ ui.mainPad }}">
+    {{ page }}
+  </main>
+</div>
+
+<div onClick="{{ dlgClose }}" style="position:fixed;inset:0;z-index:110;background:rgba(20,16,12,.4);opacity:{{ dl.op }};pointer-events:{{ dl.pe }};transition:opacity .3s"></div>
+<div role="dialog" data-testid="dialog" style="position:fixed;left:50%;top:50%;z-index:111;width:min(430px,calc(100vw - 32px));transform:translate(-50%,-50%) scale({{ dl.sc }});opacity:{{ dl.op }};pointer-events:{{ dl.pe }};transition:opacity .25s ease,transform .4s cubic-bezier(.2,.9,.3,1.15);background:var(--pop);border-radius:24px;box-shadow:var(--shadow-pop);padding:28px">
+  <span style="width:48px;height:48px;border-radius:15px;display:grid;place-items:center;background:{{ dl.tint }};color:{{ dl.c }}"><span style="font-family:'Material Symbols Rounded';font-weight:300;font-size:24px;line-height:1">{{ dl.icon }}</span></span>
+  <div style="margin-top:18px;font-family:'Instrument Serif',serif;font-size:30px;line-height:1.08;text-wrap:pretty">{{ dl.title }}</div>
+  <p style="margin:10px 0 0;font-size:14px;line-height:1.55;color:var(--ink-2);text-wrap:pretty">{{ dl.body }}</p>
+  <div style="display:flex;gap:10px;margin-top:24px;flex-wrap:wrap">
+    <sc-for list="{{ dl.actions }}" as="a" hint-placeholder-count="2">
+      <button onClick="{{ a.run }}" style="flex:1 1 140px;height:46px;border-radius:14px;background:{{ a.bg }};color:{{ a.color }};border:1px solid {{ a.border }};font-size:13.5px;font-weight:600;white-space:nowrap">{{ a.label }}</button>
+    </sc-for>
+  </div>
+</div>
+
+<sc-if value="{{ ui.mobile }}" hint-placeholder-val="{{ false }}">
+<nav style="position:fixed;left:0;right:0;bottom:0;z-index:40;background:var(--glass);backdrop-filter:blur(14px) saturate(1.2);-webkit-backdrop-filter:blur(14px);border-top:1px solid var(--line);display:grid;grid-template-columns:repeat(5,minmax(0,1fr));padding:6px 6px calc(6px + env(safe-area-inset-bottom))">
+  <sc-for list="{{ tabBar }}" as="tb" hint-placeholder-count="5">
+    <button data-testid="{{ tb.tid }}" onClick="{{ tb.go }}" style="position:relative;height:54px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;border-radius:12px;color:{{ tb.color }};transition:color .2s">
+      <span style="font-family:'Material Symbols Rounded';font-weight:300;font-size:23px;line-height:1;font-variation-settings:'FILL' {{ tb.fill }}">{{ tb.icon }}</span>
+      <span style="font-size:11px;font-weight:{{ tb.fw }};white-space:nowrap">{{ tb.label }}</span>
+      <sc-if value="{{ tb.dot }}" hint-placeholder-val="{{ false }}"><span style="position:absolute;top:8px;left:calc(50% + 6px);width:7px;height:7px;border-radius:50%;background:var(--warn);box-shadow:0 0 0 2px var(--bg)"></span></sc-if>
+    </button>
+  </sc-for>
+</nav>
+</sc-if>
+
+<div data-testid="toast" role="status" style="position:fixed;left:50%;bottom:{{ ui.toastB }}px;z-index:100;transform:translateX(-50%) translateY({{ toast.y }}px);opacity:{{ toast.op }};pointer-events:none;transition:opacity .3s,transform .5s cubic-bezier(.22,1,.36,1);background:var(--solid);color:var(--solid-ink);border-radius:999px;padding:12px 20px 12px 16px;font-size:13.5px;display:flex;align-items:center;gap:10px;box-shadow:var(--shadow-pop);max-width:calc(100vw - 32px)">
+  <span style="font-family:'Material Symbols Rounded';font-weight:300;font-size:19px;line-height:1">{{ toast.icon }}</span><span>{{ toast.text }}</span>
+</div>
+</div>
+</div>

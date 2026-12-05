@@ -76,6 +76,9 @@ public sealed class Branch
 
     public DateTimeOffset? UpdatedAt { get; set; }
     /// <summary>Archived (doc 17): history kept, no new provisioning or operations; null = active.</summary>
+    /// <summary>Phase 2.4H: IANA time zone of the branch: its reporting days and hours are local (default Tunisia).</summary>
+    public string TimeZone { get; set; } = "Africa/Tunis";
+
     public DateTimeOffset? ArchivedAt { get; set; }
 }
 
@@ -449,6 +452,22 @@ public sealed class QrSubmissionRecord
     public DateTimeOffset? DeliveredAt { get; set; }
 }
 
+/// <summary>Phase 2.4H (doc 29): a till or waiter device of a branch, as last published by its gateway.</summary>
+public sealed class BranchTerminal
+{
+    public Guid OrganizationId { get; set; }
+    public Guid BusinessId { get; set; }
+    public Guid BranchId { get; set; }
+    public Guid Id { get; set; }
+    public string Name { get; set; } = "";
+    public string Kind { get; set; } = "till";
+    public string Status { get; set; } = "active";
+    public DateTimeOffset EnrolledAt { get; set; }
+    public DateTimeOffset? RevokedAt { get; set; }
+    public DateTimeOffset? LastSeenAt { get; set; }
+    public long LastSequence { get; set; }
+}
+
 /// <summary>Phase 2.4G (doc 28): a product's stock at a branch, mirrored from the gateway's last stock event.</summary>
 public sealed class BranchStockItem
 {
@@ -615,6 +634,7 @@ public sealed class CloudDb(DbContextOptions<CloudDb> options) : IdentityUserCon
     public DbSet<QrSession> QrSessions => Set<QrSession>();
     public DbSet<QrSubmissionRecord> QrSubmissions => Set<QrSubmissionRecord>();
     public DbSet<BranchStockItem> BranchStockItems => Set<BranchStockItem>();
+    public DbSet<BranchTerminal> BranchTerminals => Set<BranchTerminal>();
     public DbSet<BranchStockState> BranchStockStates => Set<BranchStockState>();
     public DbSet<StockMovementRecord> StockMovements => Set<StockMovementRecord>();
     public DbSet<StockCommandRecord> StockCommands => Set<StockCommandRecord>();
@@ -1022,6 +1042,20 @@ public sealed class CloudDb(DbContextOptions<CloudDb> options) : IdentityUserCon
                 .HasForeignKey(x => new { x.OrganizationId, x.BusinessId, x.BranchId, x.SessionId })
                 .HasPrincipalKey(x => new { x.OrganizationId, x.BusinessId, x.BranchId, x.Id })
                 .OnDelete(DeleteBehavior.Restrict);
+            BranchOwned(e);
+        });
+
+        builder.Entity<BranchTerminal>(e =>
+        {
+            e.ToTable("branch_terminals", t =>
+            {
+                t.HasCheckConstraint("ck_branch_terminals_kind", "kind IN ('till', 'waiter')");
+                t.HasCheckConstraint("ck_branch_terminals_status", "status IN ('active', 'revoked')");
+            });
+            e.HasKey(x => new { x.BranchId, x.Id });
+            e.Property(x => x.Name).HasMaxLength(80);
+            e.Property(x => x.Kind).HasMaxLength(10);
+            e.Property(x => x.Status).HasMaxLength(10);
             BranchOwned(e);
         });
 

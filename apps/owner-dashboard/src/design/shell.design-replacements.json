@@ -1,0 +1,18 @@
+[
+ [
+  ">AS<",
+  ">{{ me.initials }}<"
+ ],
+ [
+  ">Amira Ben Salah<",
+  ">{{ me.name }}<"
+ ],
+ [
+  ">Propriétaire<",
+  ">{{ me.role }}<"
+ ],
+ [
+  ">amira@daryasmine.tn<",
+  ">{{ me.email }}<"
+ ]
+]

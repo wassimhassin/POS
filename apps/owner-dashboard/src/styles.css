@@ -36,3 +36,4 @@ a{color:var(--accent);text-decoration:none}a:hover{color:var(--ink)}
   .qr-print{display:grid;position:absolute;left:0;top:0;width:100%;grid-template-columns:repeat(3,1fr);gap:8mm}
   .qr-print-card{break-inside:avoid;border:1px solid #d9d3ca;border-radius:6mm;padding:6mm 4mm;display:flex;flex-direction:column;align-items:center;gap:3mm;text-align:center}
 }
+.hov-row:hover{background:color-mix(in oklab,var(--hover) 70%,transparent)}

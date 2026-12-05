@@ -942,6 +942,13 @@ public sealed partial class GatewayStore
         );
         CREATE UNIQUE INDEX ux_stock_inventory_draft ON stock_inventories (status) WHERE status = 'draft';
         """,
+        // 15 — Phase 2.4H (doc 29): the hash of the terminal list last published to the cloud (republished when it changes).
+        """
+        CREATE TABLE terminal_publication (
+            id   INTEGER NOT NULL PRIMARY KEY CHECK (id = 1),
+            hash TEXT    NOT NULL
+        );
+        """,
     ];
 
     private const string CodeAlphabet = "ABCDEFGHJKMNPQRSTVWXYZ23456789"; // no I/L/O/U/0/1 look-alikes

@@ -63,10 +63,11 @@ public sealed partial class GatewayStore
         SyncOperator? actor = null,
         SyncCashSession? cashSession = null,
         SyncFloor? floor = null,
-        SyncStock? stock = null)
+        SyncStock? stock = null,
+        IReadOnlyList<SyncTerminal>? terminals = null)
     {
         var sequence = Convert.ToInt64(Scalar(connection, tx, "SELECT COALESCE(MAX(sequence), 0) + 1 FROM sync_outbox;"), CultureInfo.InvariantCulture);
-        var e = new SyncEvent(sequence, eventId, type, SyncProtocol.SchemaVersion, now, terminalId, order, printStations, catalog, actor, cashSession, floor, stock);
+        var e = new SyncEvent(sequence, eventId, type, SyncProtocol.SchemaVersion, now, terminalId, order, printStations, catalog, actor, cashSession, floor, stock, terminals);
         using var insert = Command(connection, tx, """
             INSERT INTO sync_outbox (sequence, event_id, type, operation_position, payload, created_at)
             VALUES ($seq, $id, $type, $position, $payload, $now);
@@ -411,5 +412,53 @@ public sealed partial class GatewayStore
         update.Parameters.AddWithValue("$error", error.Length > 500 ? error[..500] : error);
         update.Parameters.AddWithValue("$blocked", (object?)blockedSequence ?? DBNull.Value);
         update.ExecuteNonQuery();
+    }
+
+    /// <summary>
+    /// Phase 2.4H (doc 29): appends a <c>terminals_published</c> event when the registered tills and waiter devices (the
+    /// reserved QR terminal excepted) differ from the last publication. Returns true when an event was appended.
+    /// </summary>
+    public bool PublishTerminalsIfChanged()
+    {
+        lock (WriteLock)
+        {
+            using var connection = Database.OpenConnection();
+            using var tx = connection.BeginTransaction();
+            var list = new List<SyncTerminal>();
+            using (var q = Command(connection, tx, "SELECT id, name, kind, status, enrolled_at, revoked_at, last_seen_at FROM terminals WHERE id <> $qr ORDER BY enrolled_at, id;"))
+            {
+                q.Parameters.AddWithValue("$qr", QrService.TerminalId);
+                using var r = q.ExecuteReader();
+                while (r.Read())
+                {
+                    list.Add(new SyncTerminal(r.GetString(0), r.GetString(1), r.GetString(2), r.GetString(3), r.GetString(4), r.IsDBNull(5) ? null : r.GetString(5),
+                        r.IsDBNull(6) ? null : Round10(r.GetString(6))));
+                }
+            }
+
+            var json = JsonSerializer.Serialize(list, SyncProtocol.Json);
+            var hash = SyncProtocol.Sha256Hex(System.Text.Encoding.UTF8.GetBytes(json));
+            if (Convert.ToString(Scalar(connection, tx, "SELECT hash FROM terminal_publication WHERE id = 1;"), CultureInfo.InvariantCulture) == hash)
+            {
+                return false;
+            }
+
+            var now = Now();
+            AppendOutbox(connection, tx, Guid.NewGuid().ToString("D"), SyncEventTypes.TerminalsPublished, null, null, null, null, null, now, terminals: list);
+            using (var upsert = Command(connection, tx, "INSERT INTO terminal_publication (id, hash) VALUES (1, $h) ON CONFLICT (id) DO UPDATE SET hash = $h;"))
+            {
+                upsert.Parameters.AddWithValue("$h", hash);
+                upsert.ExecuteNonQuery();
+            }
+
+            tx.Commit();
+            return true;
+        }
+    }
+
+    private static string Round10(string iso)
+    {
+        var t = DateTimeOffset.Parse(iso, CultureInfo.InvariantCulture).ToUniversalTime();
+        return new DateTimeOffset(t.Year, t.Month, t.Day, t.Hour, t.Minute / 10 * 10, 0, TimeSpan.Zero).ToString("O", CultureInfo.InvariantCulture);
     }
 }

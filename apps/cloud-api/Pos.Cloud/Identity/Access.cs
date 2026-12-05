@@ -47,7 +47,16 @@ public static class Permissions
     /// <summary>Create, edit, deactivate and reactivate staff and issue their PINs, for a business one's scope covers (doc 20).</summary>
     public const string StaffManage = "staff.manage";
 
-    public static readonly IReadOnlyList<string> All = [OrganizationRead, MembersRead, MembersInvite, MembersManage, OrganizationManage, BusinessesManage, BranchesManage, BusinessesArchive, BranchesArchive, CatalogRead, CatalogManage, StaffRead, StaffManage];
+    /// <summary>Phase 2.4H: sales, transactions, cash sessions and reports of the covered branches (read-only).</summary>
+    public const string SalesRead = "sales.read";
+
+    /// <summary>Phase 2.4H: CSV exports of sales and reports.</summary>
+    public const string SalesExport = "sales.export";
+
+    /// <summary>Phase 2.4H: the organization's security history (sign-ins, access changes, sensitive actions).</summary>
+    public const string AuditRead = "audit.read";
+
+    public static readonly IReadOnlyList<string> All = [OrganizationRead, MembersRead, MembersInvite, MembersManage, OrganizationManage, BusinessesManage, BranchesManage, BusinessesArchive, BranchesArchive, CatalogRead, CatalogManage, StaffRead, StaffManage, SalesRead, SalesExport, AuditRead];
 }
 
 /// <summary>Roles, ranked. A role can only be granted, changed or revoked by a strictly higher role, except by owners.</summary>
@@ -67,8 +76,8 @@ public static class MembershipRoles
         [Owner] = (4, [.. Identity.Permissions.All]),
         [Admin] = (3, [.. Identity.Permissions.All.Where(p => p != Identity.Permissions.OrganizationManage)]),
         [Manager] = (2, [Identity.Permissions.OrganizationRead, Identity.Permissions.MembersRead, Identity.Permissions.BranchesManage, Identity.Permissions.CatalogRead, Identity.Permissions.CatalogManage,
-            Identity.Permissions.StaffRead, Identity.Permissions.StaffManage]),
-        [Viewer] = (1, [Identity.Permissions.OrganizationRead, Identity.Permissions.CatalogRead]),
+            Identity.Permissions.StaffRead, Identity.Permissions.StaffManage, Identity.Permissions.SalesRead, Identity.Permissions.SalesExport]),
+        [Viewer] = (1, [Identity.Permissions.OrganizationRead, Identity.Permissions.CatalogRead, Identity.Permissions.SalesRead]),
     };
 
     public static bool IsKnown(string? role) => role is not null && s_roles.ContainsKey(role);

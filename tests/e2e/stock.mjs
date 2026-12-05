@@ -199,13 +199,19 @@ const SCENARIOS = {
     await waitUntil(async () => (await $(d, `document.querySelector('[data-testid="notif-unread"]')?.textContent ?? ''`)) === '1', 'bell: 1 unread', 60_000);
     await click(d, '[data-testid="notif-bell"]');
     await waitUntil(() => exists(d, '[data-testid="notif-item"][data-kind="stock_low"]'), 'low-stock notification');
-    await click(d, '[data-testid="notif-email"]');
-    await waitUntil(() => $(d, `document.querySelector('[data-testid="notif-email"]').getAttribute('aria-checked') === 'true'`), 'email alerts on');
-    assertEqual(Number(ctx.sql('SELECT COUNT(*) FROM notification_preferences WHERE stock_email')), 1, 'opt-in stored');
     await shot(d, 'dashboard-notifications-1366x768-light');
     await click(d, '[data-testid="notif-read-all"]');
     await waitUntil(async () => !(await exists(d, '[data-testid="notif-unread"]')), 'all read');
     await $(d, `document.body.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))`);
+    // Phase 2.4H: the e-mail opt-in lives in Paramètres → Notifications.
+    await click(d, '[data-testid="nav-settings"]');
+    await click(d, '[data-testid="settings-tabs-notifications"]');
+    await waitUntil(() => $(d, `document.querySelector('[data-testid="pref-stock-email"]')?.disabled === false`), 'email preference loaded');
+    await click(d, '[data-testid="pref-stock-email"]');
+    await waitUntil(() => $(d, `document.querySelector('[data-testid="pref-stock-email"]').getAttribute('aria-checked') === 'true'`), 'email alerts on');
+    await waitUntil(() => Number(ctx.sql('SELECT COUNT(*) FROM notification_preferences WHERE stock_email')) === 1, 'opt-in stored');
+    await click(d, '[data-testid="nav-stock"]');
+    await waitUntil(() => $(d, `document.body.textContent.includes('Couscous au poisson')`), 'back to the stock list');
 
     // History tab: the ledger as recorded by the branch.
     await clickHas(d, 'button', 'Historique');

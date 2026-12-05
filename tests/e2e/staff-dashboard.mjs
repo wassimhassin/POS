@@ -289,15 +289,18 @@ await runTest('staff-dashboard', async (session) => {
     used = second.step;
     await fill(edgeCdp, 'sign-in-code', second.code);
     await click(edgeCdp, '[data-testid="sign-in-submit"]');
+    // Phase 2.4H: the dashboard opens on "Vue d'ensemble"; Produits is in the sidebar.
+    await waitUntil(() => exists(edgeCdp, '[data-testid="nav-products"]'), 'dashboard: signed in');
+    await click(edgeCdp, '[data-testid="nav-products"]');
     await waitUntil(() => $(edgeCdp, `document.querySelectorAll('[data-testid="product-row"]').length === 2`), 'dashboard: products listed from the catalog API');
     const cookieJs = await $(edgeCdp, 'document.cookie');
     assert(!cookieJs.includes('pos_session'), 'session cookie not readable by scripts (HttpOnly)');
 
     await click(edgeCdp, `[data-product="Café express"]`);
-    await waitUntil(() => exists(edgeCdp, '[data-testid="product-editor"]'), 'dashboard: editor opened');
+    await waitUntil(() => $(edgeCdp, `document.querySelector('[data-testid="product-editor"]')?.dataset.open === '1'`), 'dashboard: editor opened');
     await fill(edgeCdp, 'editor-price', '3,2');
     await click(edgeCdp, '[data-testid="editor-save"]');
-    await waitUntil(() => exists(edgeCdp, '[data-testid="toast"]'), 'dashboard: saved');
+    await waitUntil(() => $(edgeCdp, `(document.querySelector('[data-testid="toast"]')?.textContent ?? '').includes('enregistré')`), 'dashboard: saved');
     assertEqual(Number(pg.psql(`SELECT price_minor FROM catalog_products WHERE id = '${espresso}'`)), 3200, 'cloud: price changed from the dashboard');
 
     // --- Live grid refresh on the POS ---

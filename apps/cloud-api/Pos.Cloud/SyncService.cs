@@ -237,6 +237,19 @@ public sealed partial class SyncService(CloudDb db, TimeProvider time, ILogger<S
                 ? ValidateFloor(e.Floor) : "Plan de salle manquant.";
         }
 
+        if (e.Type == SyncEventTypes.TerminalsPublished)
+        {
+            return e.Order is null && e.Catalog is null && e.CashSession is null && e.Floor is null && e.Stock is null && e.Terminals is { Count: <= 500 } list
+                && list.All(t => t is not null && SyncProtocol.IsId(t.Id) && ValidText(t.Name, 80) && t.Kind is "till" or "waiter" && t.Status is "active" or "revoked"
+                    && Timestamp(t.EnrolledAt) is not null && (t.RevokedAt is null || Timestamp(t.RevokedAt) is not null) && (t.LastSeenAt is null || Timestamp(t.LastSeenAt) is not null))
+                ? null : "Liste des terminaux invalide.";
+        }
+
+        if (e.Terminals is not null)
+        {
+            return "Terminaux inattendus.";
+        }
+
         if (e.Type == SyncEventTypes.StockChanged)
         {
             return ValidOperator(e.Operator) ? Stock.StockCloud.ValidateEvent(e) : "Opérateur invalide.";
@@ -591,6 +604,26 @@ public sealed partial class SyncService(CloudDb db, TimeProvider time, ILogger<S
         if (e.Stock is not null)
         {
             return await stock.ApplyEventAsync(gateway, e, ct); // Phase 2.4G
+        }
+
+        if (e.Terminals is { } terminals) // Phase 2.4H: the branch's tills and waiter devices (the list replaces the previous one)
+        {
+            var known = await db.BranchTerminals.Where(t => t.BranchId == gateway.BranchId).ToDictionaryAsync(t => t.Id, ct);
+            foreach (var t in terminals)
+            {
+                var id = Guid.Parse(t.Id);
+                if (!known.Remove(id, out var row))
+                {
+                    row = new BranchTerminal { OrganizationId = gateway.OrganizationId, BusinessId = gateway.BusinessId, BranchId = gateway.BranchId, Id = id };
+                    db.BranchTerminals.Add(row);
+                }
+
+                (row.Name, row.Kind, row.Status, row.EnrolledAt, row.RevokedAt, row.LastSeenAt, row.LastSequence) =
+                    (t.Name, t.Kind, t.Status, Timestamp(t.EnrolledAt)!.Value, Timestamp(t.RevokedAt), Timestamp(t.LastSeenAt), e.Sequence);
+            }
+
+            db.BranchTerminals.RemoveRange(known.Values);
+            return null;
         }
 
         if (e.Floor is { } floor)

@@ -567,3 +567,18 @@ See [docs/27-CUSTOMER-QR.md](docs/27-CUSTOMER-QR.md).
 - **E2E:** `E2E_STOCK_SCENARIO=pos|dashboard|offline node tests/e2e/stock.mjs`.
 
 See [docs/28-STOCK-NOTIFICATIONS.md](docs/28-STOCK-NOTIFICATIONS.md).
+
+## Owner Dashboard (Phase 2.4H)
+
+- **What:** the nine modules of the approved design on real data — Vue d'ensemble, Ventes, Produits, Stocks, Équipe,
+  Établissements, Rapports, Abonnement, Paramètres — in the design's shell (organisation / business / branch selectors,
+  sync status, notifications, profile, mobile drawer and tab bar, light and dark themes).
+- **Figures:** paid orders on each branch's local day (reporting time zone per branch), net = sales − discounts − refunds,
+  cancellations apart, millimes end to end; comparisons as in the design.
+- **Security:** `sales.read` / `sales.export` / `audit.read`, scope enforced in the queries, tenant isolation (RLS), CSV
+  formula neutralization.
+- **Connectivity:** the branch publishes its tills and phones; online = contact under 2 minutes; stale figures and pending
+  changes are shown.
+- **E2E:** `E2E_DASHBOARD_SCENARIO=overview|sales|catalog-team|places-settings|layout node tests/e2e/dashboard.mjs`.
+
+See [docs/29-OWNER-DASHBOARD.md](docs/29-OWNER-DASHBOARD.md).

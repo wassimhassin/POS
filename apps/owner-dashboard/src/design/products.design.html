@@ -1,0 +1,258 @@
+<div style="display:contents">
+<div style="display:flex;flex-direction:column;gap:{{ ui.gap }}px;animation:rise .5s cubic-bezier(.22,1,.36,1) both">
+  <section style="display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:24px">
+    <div style="min-width:0;flex:1 1 420px">
+      <div style="font-size:12px;font-weight:500;letter-spacing:.09em;text-transform:uppercase;color:var(--ink-3)">Produits · {{ biz.name }}</div>
+      <h1 style="margin:12px 0 0;font-family:'Instrument Serif',serif;font-weight:400;font-size:{{ ui.h1 }}px;line-height:1;letter-spacing:-.015em">Votre <em style="font-style:italic">carte</em></h1>
+      <p style="margin:14px 0 0;max-width:640px;font-size:15px;line-height:1.55;color:var(--ink-2);text-wrap:pretty">{{ pr.sub }}</p>
+    </div>
+    <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+      <button onClick="{{ openCats }}" style="height:42px;display:flex;align-items:center;gap:8px;padding:0 14px;border-radius:14px;background:var(--surface);border:1px solid var(--line-2);font-size:13px;font-weight:500;white-space:nowrap" style-hover="border-color:var(--ink-3)"><span style="font-family:'Material Symbols Rounded';font-weight:300;font-size:18px;line-height:1;color:var(--ink-2)">category</span>Catégories</button>
+      <button onClick="{{ newProduct }}" style="height:42px;display:flex;align-items:center;gap:8px;padding:0 16px;border-radius:14px;background:var(--solid);color:var(--solid-ink);font-size:13px;font-weight:600;white-space:nowrap"><span style="font-family:'Material Symbols Rounded';font-weight:300;font-size:18px;line-height:1">add</span>Ajouter un produit</button>
+    </div>
+  </section>
+
+  <sc-if value="{{ pr.wait.show }}" hint-placeholder-val="{{ false }}">
+    <div style="display:flex;align-items:center;gap:14px;padding:12px 16px;border-radius:16px;border:1px dashed var(--line-2);font-size:13px;color:var(--ink-2);flex-wrap:wrap;animation:rise .5s ease both">
+      <span style="width:30px;height:16px;border-radius:4px;flex:none;background:repeating-linear-gradient(135deg,var(--warn) 0 2px,transparent 2px 5px)"></span>
+      <span style="flex:1;min-width:220px;line-height:1.5"><span style="font-weight:600;color:var(--ink)">{{ pr.wait.title }}</span> {{ pr.wait.body }}<span style="display:block;font-size:12px;color:var(--ink-3);margin-top:3px">{{ pr.wait.items }}</span></span>
+      <button onClick="{{ pr.wait.open }}" style="white-space:nowrap;height:32px;padding:0 14px;border-radius:999px;border:1px solid var(--line-2);font-size:12.5px;font-weight:500" style-hover="background:var(--hover)">Voir la caisse</button>
+    </div>
+  </sc-if>
+
+  <section style="display:flex;flex-direction:column;gap:12px">
+    <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center">
+      <label style="display:flex;align-items:center;flex:{{ ui.prSearchFlex }};height:42px;border-radius:14px;background:var(--surface);border:1px solid var(--line-2)">
+        <span style="font-family:'Material Symbols Rounded';font-weight:300;font-size:19px;line-height:1;color:var(--ink-3);margin-left:13px">search</span>
+        <input value="{{ pr.q }}" onChange="{{ pr.setQ }}" placeholder="Rechercher un produit" aria-label="Rechercher un produit" style="flex:1;min-width:0;height:100%;border:0;outline:0;background:transparent;padding:0 10px;font-size:13.5px">
+        <sc-if value="{{ pr.qOn }}" hint-placeholder-val="{{ false }}"><button onClick="{{ pr.clearQ }}" aria-label="Effacer" style="width:30px;height:30px;margin-right:6px;border-radius:50%;display:grid;place-items:center;color:var(--ink-2)" style-hover="background:var(--hover)"><span style="font-family:'Material Symbols Rounded';font-weight:300;font-size:17px;line-height:1">close</span></button></sc-if>
+      </label>
+      <div style="flex:1"></div>
+      <span style="display:flex;align-items:center;gap:8px;font-size:12.5px;color:var(--ink-3);white-space:nowrap">
+        <sc-if value="{{ pr.st.spin }}" hint-placeholder-val="{{ false }}"><span style="font-family:'Material Symbols Rounded';font-weight:300;font-size:16px;line-height:1;color:var(--accent);animation:spin 1.2s linear infinite">sync</span></sc-if>
+        <sc-if value="{{ pr.st.dot }}" hint-placeholder-val="{{ true }}"><span style="width:7px;height:7px;border-radius:50%;background:{{ pr.st.c }}"></span></sc-if>
+        {{ pr.st.txt }}
+      </span>
+    </div>
+    <div style="display:flex;flex-wrap:{{ ui.prChipWrap }};gap:6px;overflow-x:{{ ui.prChipOx }};margin:0 -2px;padding:2px">
+      <sc-for list="{{ pr.chips }}" as="f" hint-placeholder-count="6">
+        <button onClick="{{ f.pick }}" style="flex:none;height:32px;padding:0 13px;border-radius:999px;font-size:12.5px;font-weight:500;background:{{ f.bg }};color:{{ f.color }};border:1px solid {{ f.border }};display:flex;gap:6px;align-items:center;white-space:nowrap;transition:background .2s,color .2s,border-color .2s">{{ f.label }}<span style="opacity:.6;font-variant-numeric:tabular-nums">{{ f.n }}</span></button>
+      </sc-for>
+    </div>
+  </section>
+
+  <section style="background:var(--surface);border-radius:24px;padding:{{ ui.tp }};min-width:0">
+    <sc-if value="{{ loading }}" hint-placeholder-val="{{ false }}">
+      <sc-for list="{{ sales.skel }}" as="sk" hint-placeholder-count="8">
+        <div style="height:64px;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:14px"><div style="width:44px;height:44px;border-radius:12px;flex:none;background:linear-gradient(90deg,var(--sk) 0%,var(--sk-2) 50%,var(--sk) 100%);background-size:200% 100%;animation:shimmer 1.3s linear infinite"></div><div style="width:{{ sk.w }}%;height:12px;border-radius:6px;background:linear-gradient(90deg,var(--sk) 0%,var(--sk-2) 50%,var(--sk) 100%);background-size:200% 100%;animation:shimmer 1.3s linear infinite"></div></div>
+      </sc-for>
+    </sc-if>
+    <sc-if value="{{ pr.showList }}" hint-placeholder-val="{{ true }}">
+      <div style="opacity:{{ sales.tb.op }};transform:translateY({{ sales.tb.y }}px);transition:{{ sales.tb.tr }}">
+        <sc-for list="{{ pr.groups }}" as="g" hint-placeholder-count="3">
+          <div style="padding-bottom:8px">
+            <div style="display:flex;align-items:baseline;gap:10px;padding:14px 0 10px;border-bottom:1px solid var(--line)">
+              <span style="font-family:'Instrument Serif',serif;font-size:23px;line-height:1.1">{{ g.name }}</span>
+              <span style="font-size:12px;color:var(--ink-3)">{{ g.n }}</span>
+            </div>
+            <sc-for list="{{ g.rows }}" as="r" hint-placeholder-count="4">
+              <div data-testid="product-row" data-product="{{ r.name }}" data-available="{{ r.avail }}" onClick="{{ r.edit }}" style="display:grid;grid-template-columns:{{ ui.prCols }};gap:16px;align-items:center;padding:10px;margin:2px -10px 0;border-radius:12px;cursor:pointer;transition:background .2s" style-hover="background:var(--hover)">
+                <span style="width:44px;height:44px;border-radius:12px;overflow:hidden;background:var(--accent-soft);color:var(--accent);display:grid;place-items:center;font-family:'Instrument Serif',serif;font-style:italic;font-size:22px;line-height:1;opacity:{{ r.thOp }};transition:opacity .3s">
+                  <sc-if value="{{ r.hasPhoto }}" hint-placeholder-val="{{ false }}">{{ r.img }}</sc-if>
+                  <sc-if value="{{ r.noPhoto }}" hint-placeholder-val="{{ true }}"><span style="padding-bottom:2px">{{ r.letter }}</span></sc-if>
+                </span>
+                <span style="min-width:0">
+                  <span style="display:flex;align-items:center;gap:6px;min-width:0"><span style="font-size:14px;font-weight:600;color:{{ r.nc }};white-space:nowrap;overflow:hidden;text-overflow:ellipsis;transition:color .3s">{{ r.name }}</span><sc-if value="{{ r.syncShow }}" hint-placeholder-val="{{ false }}"><span title="{{ r.syncTitle }}" style="font-family:'Material Symbols Rounded';font-weight:300;font-size:15px;line-height:1;flex:none;color:{{ r.syncC }};animation:{{ r.syncAnim }}">{{ r.syncIcon }}</span></sc-if></span>
+                  <sc-if value="{{ r.hasSub }}" hint-placeholder-val="{{ false }}"><span style="display:block;font-size:12px;color:{{ r.subC }};margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{ r.sub }}</span></sc-if>
+                </span>
+                <span style="display:{{ ui.prCatD }};font-size:13px;color:var(--ink-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{ r.cat }}</span>
+                <span style="display:{{ ui.prPriceD }};text-align:right;font-size:14px;font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap;color:{{ r.nc }}">{{ r.price }} <span style="font-size:11.5px;font-weight:500;color:var(--ink-3)">DT</span></span>
+                <button data-testid="product-available" onClick="{{ r.toggle }}" aria-label="{{ r.swAria }}" style="display:flex;align-items:center;justify-content:flex-end;gap:9px;height:36px;font-size:12.5px;color:{{ r.swC }};white-space:nowrap">
+                  <span style="display:{{ ui.prSwLbl }}">{{ r.swLabel }}</span><span style="position:relative;width:30px;height:18px;border-radius:9px;flex:none;background:{{ r.swTrack }};transition:background .25s"><span style="position:absolute;top:2px;left:{{ r.swX }}px;width:14px;height:14px;border-radius:50%;background:#fff;box-shadow:0 1px 2px rgba(0,0,0,.25);transition:left .35s cubic-bezier(.3,1.5,.5,1)"></span></span>
+                </button>
+                <div data-pop="{{ r.pk }}" onClick="{{ r.stop }}" style="position:relative;display:{{ ui.prMenuD }}">
+                  <button onClick="{{ r.menu }}" aria-label="Plus d’actions" style="width:34px;height:34px;border-radius:10px;display:grid;place-items:center;color:var(--ink-2)" style-hover="background:var(--hover);color:var(--ink)"><span style="font-family:'Material Symbols Rounded';font-weight:300;font-size:20px;line-height:1">more_horiz</span></button>
+                  <div style="position:absolute;top:calc(100% + 6px);right:0;width:210px;z-index:24;background:var(--pop);border:1px solid var(--line);border-radius:16px;box-shadow:var(--shadow-pop);padding:6px;transition:opacity .2s ease,transform .3s cubic-bezier(.2,.9,.3,1);opacity:{{ r.p.op }};transform:{{ r.p.tf }};pointer-events:{{ r.p.pe }};transform-origin:top right">
+                    <sc-for list="{{ r.acts }}" as="m" hint-placeholder-count="3">
+                      <button onClick="{{ m.run }}" style="width:100%;height:40px;display:flex;align-items:center;gap:12px;padding:0 12px;border-radius:10px;text-align:left;font-size:13.5px;color:{{ m.c }}" style-hover="background:var(--hover)"><span style="font-family:'Material Symbols Rounded';font-weight:300;font-size:18px;line-height:1">{{ m.icon }}</span>{{ m.label }}</button>
+                    </sc-for>
+                  </div>
+                </div>
+              </div>
+            </sc-for>
+          </div>
+        </sc-for>
+        <sc-if value="{{ pr.archOpen }}" hint-placeholder-val="{{ false }}">
+          <div style="padding-top:6px;animation:rise .4s cubic-bezier(.22,1,.36,1) both">
+            <div style="display:flex;align-items:baseline;gap:10px;padding:14px 0 10px;border-bottom:1px solid var(--line)"><span style="font-family:'Instrument Serif',serif;font-size:23px;line-height:1.1;color:var(--ink-2)">Archivés</span><span style="font-size:12px;color:var(--ink-3)">Retirés des caisses · historique conservé</span></div>
+            <sc-for list="{{ pr.archRows }}" as="r" hint-placeholder-count="1">
+              <div style="display:flex;align-items:center;gap:14px;padding:10px 0;border-bottom:1px solid var(--line)">
+                <span style="width:44px;height:44px;border-radius:12px;flex:none;background:var(--hover);color:var(--ink-3);display:grid;place-items:center;font-family:'Instrument Serif',serif;font-style:italic;font-size:22px;line-height:1">{{ r.letter }}</span>
+                <span style="flex:1;min-width:0"><span style="display:block;font-size:14px;font-weight:500;color:var(--ink-2)">{{ r.name }}</span><span style="display:block;font-size:12px;color:var(--ink-3);margin-top:3px">{{ r.sub }}</span></span>
+                <button onClick="{{ r.restore }}" style="height:32px;padding:0 14px;border-radius:999px;border:1px solid var(--line-2);font-size:12.5px;font-weight:500;white-space:nowrap" style-hover="background:var(--hover)">Restaurer</button>
+              </div>
+            </sc-for>
+          </div>
+        </sc-if>
+      </div>
+    </sc-if>
+    <sc-if value="{{ pr.state.show }}" hint-placeholder-val="{{ false }}">
+      <div style="min-height:320px;border-radius:18px;border:1px dashed var(--line-2);display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:28px;gap:10px;animation:rise .45s ease both">
+        <span style="font-family:'Material Symbols Rounded';font-weight:300;font-size:30px;line-height:1;color:var(--ink-3)">{{ pr.state.icon }}</span>
+        <div style="font-family:'Instrument Serif',serif;font-size:28px;line-height:1.1">{{ pr.state.title }}</div>
+        <p style="margin:0;max-width:420px;font-size:13.5px;line-height:1.55;color:var(--ink-2);text-wrap:pretty">{{ pr.state.body }}</p>
+        <button onClick="{{ pr.state.run }}" style="margin-top:8px;height:38px;padding:0 18px;border-radius:999px;background:var(--solid);color:var(--solid-ink);font-size:13px;font-weight:600">{{ pr.state.cta }}</button>
+      </div>
+    </sc-if>
+    <sc-if value="{{ pr.archLink.show }}" hint-placeholder-val="{{ false }}">
+      <div style="display:flex;justify-content:center;padding-top:16px"><button onClick="{{ pr.archLink.run }}" style="font-size:12.5px;font-weight:500;color:var(--ink-3);display:flex;align-items:center;gap:6px;height:32px;padding:0 10px;border-radius:999px" style-hover="color:var(--ink);background:var(--hover)"><span style="font-family:'Material Symbols Rounded';font-weight:300;font-size:17px;line-height:1">inventory</span>{{ pr.archLink.label }}</button></div>
+    </sc-if>
+  </section>
+
+  <div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:4px 2px 8px;font-size:12px;color:var(--ink-3)">
+    <span>Prix en dinars (DT), TVA incluse. Un nouveau prix s’applique aux prochaines commandes ; les commandes passées gardent leur prix d’origine.</span>
+    <span>{{ pr.foot }}</span>
+  </div>
+</div>
+
+<div onClick="{{ closeEditor }}" style="position:fixed;inset:0;z-index:83;background:rgba(20,16,12,.34);opacity:{{ pe.op }};pointer-events:{{ pe.pe }};transition:opacity .4s"></div>
+<aside data-testid="product-editor" data-open="{{ pe.op }}" style="position:fixed;top:0;right:0;bottom:0;z-index:93;width:{{ ui.edW }};background:var(--surface-2);box-shadow:var(--shadow-pop);transform:{{ pe.tf }};transition:transform .6s cubic-bezier(.22,1,.36,1);display:flex;flex-direction:column">
+  <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 18px 14px 28px;border-bottom:1px solid var(--line)">
+    <span style="font-size:12px;font-weight:500;letter-spacing:.09em;text-transform:uppercase;color:var(--ink-3);white-space:nowrap">{{ pe.kicker }}</span>
+    <button onClick="{{ closeEditor }}" aria-label="Fermer" style="width:36px;height:36px;border-radius:50%;display:grid;place-items:center" style-hover="background:var(--hover)"><span style="font-family:'Material Symbols Rounded';font-weight:300;font-size:20px;line-height:1">close</span></button>
+  </div>
+  <div style="flex:1;overflow-y:auto">
+    <sc-if value="{{ pe.has }}" hint-placeholder-val="{{ false }}">
+      <div style="padding:{{ ui.odPad }};display:flex;flex-direction:column;gap:24px">
+        <div style="display:flex;gap:18px;align-items:flex-start;animation:rise .5s cubic-bezier(.22,1,.36,1) .08s both">
+          <div style="flex:1;min-width:0">
+            <div style="display:flex;justify-content:space-between;align-items:baseline;gap:10px;font-size:12.5px;font-weight:500;color:var(--ink-2);margin-bottom:8px;white-space:nowrap"><span>Nom du produit</span></div>
+            <input data-testid="editor-name" value="{{ pe.d.name }}" onChange="{{ pe.setName }}" placeholder="ex. Café Yasmine" style="width:100%;height:52px;border-radius:12px;border:1px solid {{ pe.nameBd }};background:var(--surface);padding:0 14px;font-family:'Instrument Serif',serif;font-size:24px;outline:0;transition:border-color .2s,box-shadow .2s" style-focus="border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)">
+            <sc-if value="{{ pe.hasNameErr }}" hint-placeholder-val="{{ false }}"><div style="display:flex;align-items:center;gap:6px;font-size:12.5px;color:var(--neg);margin-top:7px;animation:rise .3s ease both"><span style="font-family:'Material Symbols Rounded';font-weight:300;font-size:15px;line-height:1">error</span>{{ pe.nameErr }}</div></sc-if>
+          </div>
+        </div>
+        <div style="display:grid;grid-template-columns:{{ ui.edCols }};gap:14px;animation:rise .5s cubic-bezier(.22,1,.36,1) .12s both">
+          <div>
+            <div style="display:flex;justify-content:space-between;align-items:baseline;gap:10px;font-size:12.5px;font-weight:500;color:var(--ink-2);margin-bottom:8px;white-space:nowrap"><span>Catégorie</span></div>
+            <div data-pop="ed-cat" style="position:relative">
+              <button onClick="{{ pe.toggleCat }}" style="width:100%;height:46px;display:flex;align-items:center;gap:8px;padding:0 12px 0 14px;border-radius:12px;border:1px solid var(--line-2);background:var(--surface);font-size:14px;text-align:left" style-hover="border-color:var(--ink-3)"><span style="flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{ pe.catLabel }}</span><span style="font-family:'Material Symbols Rounded';font-weight:300;font-size:18px;line-height:1;color:var(--ink-3)">expand_more</span></button>
+              <div style="position:absolute;top:calc(100% + 6px);left:0;right:0;z-index:5;max-height:280px;overflow-y:auto;background:var(--pop);border:1px solid var(--line);border-radius:16px;box-shadow:var(--shadow-pop);padding:6px;transition:opacity .2s ease,transform .3s cubic-bezier(.2,.9,.3,1);opacity:{{ pe.catPop.op }};transform:{{ pe.catPop.tf }};pointer-events:{{ pe.catPop.pe }};transform-origin:top left">
+                <sc-for list="{{ pe.catOpts }}" as="co" hint-placeholder-count="5">
+                  <button onClick="{{ co.pick }}" style="width:100%;height:40px;display:flex;align-items:center;gap:10px;padding:0 12px;border-radius:10px;text-align:left;font-size:13.5px;background:{{ co.bg }}" style-hover="background:var(--hover)"><span style="flex:1">{{ co.name }}</span><span style="font-family:'Material Symbols Rounded';font-weight:300;font-size:17px;line-height:1;color:var(--accent);opacity:{{ co.check }}">check</span></button>
+                </sc-for>
+              </div>
+            </div>
+          </div>
+          <div>
+            <div style="display:flex;justify-content:space-between;align-items:baseline;gap:10px;font-size:12.5px;font-weight:500;color:var(--ink-2);margin-bottom:8px;white-space:nowrap"><span>Prix de vente</span><span style="font-weight:400;color:var(--ink-3);min-width:0;overflow:hidden;text-overflow:ellipsis">TVA incluse</span></div>
+            <label style="display:flex;align-items:center;height:46px;border-radius:12px;border:1px solid {{ pe.priceBd }};background:var(--surface);padding:0 14px;gap:8px;transition:border-color .2s">
+              <input data-testid="editor-price" value="{{ pe.d.price }}" onChange="{{ pe.setPrice }}" onBlur="{{ pe.fmtPrice }}" inputMode="decimal" placeholder="0,000" style="flex:1;min-width:0;border:0;outline:0;background:transparent;font-size:16px;font-weight:600;font-variant-numeric:tabular-nums">
+              <span style="font-size:13px;font-weight:600;color:var(--ink-3)">DT</span>
+            </label>
+            <sc-if value="{{ pe.hasPriceErr }}" hint-placeholder-val="{{ false }}"><div style="display:flex;align-items:center;gap:6px;font-size:12.5px;color:var(--neg);margin-top:7px;animation:rise .3s ease both"><span style="font-family:'Material Symbols Rounded';font-weight:300;font-size:15px;line-height:1">error</span>{{ pe.priceErr }}</div></sc-if>
+          </div>
+        </div>
+        <sc-if value="{{ pe.pNote.show }}" hint-placeholder-val="{{ false }}">
+          <div style="display:flex;gap:12px;align-items:flex-start;margin-top:-8px;padding:13px 16px;border-radius:14px;background:var(--accent-soft);font-size:12.5px;line-height:1.5;color:var(--ink);animation:rise .35s ease both"><span style="font-family:'Material Symbols Rounded';font-weight:300;font-size:18px;line-height:1;color:var(--accent)">history</span><span>{{ pe.pNote.text }}</span></div>
+        </sc-if>
+        <div style="animation:rise .5s cubic-bezier(.22,1,.36,1) .16s both">
+          <div style="display:flex;justify-content:space-between;align-items:baseline;gap:10px;font-size:12.5px;font-weight:500;color:var(--ink-2);margin-bottom:8px;white-space:nowrap"><span>Description</span><span style="font-weight:400;color:var(--ink-3);min-width:0;overflow:hidden;text-overflow:ellipsis">Facultatif</span></div>
+          <textarea value="{{ pe.d.desc }}" onChange="{{ pe.setDesc }}" rows="2" placeholder="Quelques mots affichés sur la caisse et le menu" style="width:100%;border-radius:12px;border:1px solid var(--line-2);background:var(--surface);padding:12px 14px;font:inherit;font-size:14px;line-height:1.5;resize:vertical;outline:0;transition:border-color .2s,box-shadow .2s" style-focus="border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)"></textarea>
+        </div>
+        <div style="animation:rise .5s cubic-bezier(.22,1,.36,1) .2s both">
+          <div style="display:flex;justify-content:space-between;align-items:baseline;gap:10px;font-size:12.5px;font-weight:500;color:var(--ink-2);margin-bottom:8px;white-space:nowrap"><span>Préparation</span><span style="font-weight:400;color:var(--ink-3);min-width:0;overflow:hidden;text-overflow:ellipsis">Où le bon est imprimé</span></div>
+          <div style="display:flex;padding:4px;border-radius:14px;background:var(--bg-2);border:1px solid var(--line);gap:2px">
+            <sc-for list="{{ pe.dests }}" as="ds" hint-placeholder-count="3">
+              <button onClick="{{ ds.pick }}" style="flex:1;height:38px;border-radius:10px;font-size:13px;font-weight:{{ ds.fw }};background:{{ ds.bg }};color:{{ ds.color }};box-shadow:{{ ds.shadow }};display:flex;align-items:center;justify-content:center;gap:7px;transition:background .25s,color .25s,box-shadow .25s"><span style="font-family:'Material Symbols Rounded';font-weight:300;font-size:17px;line-height:1">{{ ds.icon }}</span>{{ ds.label }}</button>
+            </sc-for>
+          </div>
+        </div>
+        <div style="animation:rise .5s cubic-bezier(.22,1,.36,1) .24s both">
+          <div style="display:flex;justify-content:space-between;align-items:baseline;gap:10px;font-size:12.5px;font-weight:500;color:var(--ink-2);margin-bottom:8px;white-space:nowrap"><span>{{ pe.brTitle }}</span><span style="font-weight:400;color:var(--ink-3);min-width:0;overflow:hidden;text-overflow:ellipsis">{{ pe.brCount }}</span></div>
+          <div style="border-top:1px solid var(--line)">
+            <sc-for list="{{ pe.brs }}" as="b" hint-placeholder-count="3">
+              <button onClick="{{ b.toggle }}" style="width:100%;display:flex;align-items:center;gap:12px;padding:12px 0;border-bottom:1px solid var(--line);text-align:left">
+                <span style="flex:1;min-width:0"><span style="display:block;font-size:14px;font-weight:500">{{ b.name }}</span><span style="display:block;font-size:12px;color:{{ b.subC }};margin-top:2px">{{ b.sub }}</span></span>
+                <span style="position:relative;width:30px;height:18px;border-radius:9px;flex:none;background:{{ b.track }};transition:background .25s"><span style="position:absolute;top:2px;left:{{ b.x }}px;width:14px;height:14px;border-radius:50%;background:#fff;box-shadow:0 1px 2px rgba(0,0,0,.25);transition:left .35s cubic-bezier(.3,1.5,.5,1)"></span></span>
+              </button>
+            </sc-for>
+          </div>
+          <sc-if value="{{ pe.hasBrErr }}" hint-placeholder-val="{{ false }}"><div style="display:flex;align-items:center;gap:6px;font-size:12.5px;color:var(--neg);margin-top:7px;animation:rise .3s ease both"><span style="font-family:'Material Symbols Rounded';font-weight:300;font-size:15px;line-height:1">error</span>{{ pe.brErr }}</div></sc-if>
+        </div>
+        <sc-if value="{{ pe.isEdit }}" hint-placeholder-val="{{ false }}">
+          <div style="display:flex;gap:12px;align-items:flex-start;padding:14px 16px;border-radius:14px;background:var(--hover);font-size:12.5px;line-height:1.5;color:var(--ink-2)">
+            <span style="font-family:'Material Symbols Rounded';font-weight:300;font-size:18px;line-height:1;color:{{ pe.sync.c }};animation:{{ pe.sync.anim }}">{{ pe.sync.icon }}</span><span>{{ pe.sync.text }}</span>
+          </div>
+        </sc-if>
+      </div>
+    </sc-if>
+  </div>
+  <sc-if value="{{ pe.confirm }}" hint-placeholder-val="{{ false }}">
+    <div style="padding:16px 28px 20px;border-top:1px solid var(--line);display:flex;gap:10px;align-items:center;flex-wrap:wrap;animation:rise .3s ease both">
+      <span style="flex:1 1 180px;font-size:13.5px"><span style="display:block;font-weight:600">Modifications non enregistrées</span><span style="display:block;font-size:12px;color:var(--ink-3);margin-top:2px">Elles seront perdues si vous fermez.</span></span>
+      <button onClick="{{ pe.keep }}" style="height:46px;padding:0 18px;border-radius:14px;border:1px solid var(--line-2);font-size:13.5px;font-weight:600">Continuer</button>
+      <button onClick="{{ pe.discard }}" style="height:46px;padding:0 18px;border-radius:14px;background:var(--neg);color:#fff;font-size:13.5px;font-weight:600">Abandonner</button>
+    </div>
+  </sc-if>
+  <sc-if value="{{ pe.noConfirm }}" hint-placeholder-val="{{ true }}">
+    <div style="padding:16px 28px 20px;border-top:1px solid var(--line);display:flex;gap:10px;align-items:center">
+      <sc-if value="{{ pe.isEdit }}" hint-placeholder-val="{{ false }}">
+        <button onClick="{{ pe.archive }}" title="Archiver" aria-label="Archiver" style="width:46px;height:46px;flex:none;border-radius:14px;border:1px solid var(--line-2);display:grid;place-items:center;color:var(--ink-2)" style-hover="color:var(--neg);border-color:var(--neg)"><span style="font-family:'Material Symbols Rounded';font-weight:300;font-size:19px;line-height:1">archive</span></button>
+        <button onClick="{{ pe.duplicate }}" title="Dupliquer" aria-label="Dupliquer" style="width:46px;height:46px;flex:none;border-radius:14px;border:1px solid var(--line-2);display:grid;place-items:center;color:var(--ink-2)" style-hover="color:var(--ink);border-color:var(--ink-3)"><span style="font-family:'Material Symbols Rounded';font-weight:300;font-size:19px;line-height:1">content_copy</span></button>
+      </sc-if>
+      <div style="flex:1"></div>
+      <button onClick="{{ closeEditor }}" style="height:46px;padding:0 18px;border-radius:14px;border:1px solid var(--line-2);font-size:13.5px;font-weight:600">Annuler</button>
+      <button data-testid="editor-save" onClick="{{ pe.save }}" style="height:46px;padding:0 20px;border-radius:14px;background:var(--solid);color:var(--solid-ink);font-size:13.5px;font-weight:600;display:flex;align-items:center;gap:8px;white-space:nowrap"><span style="font-family:'Material Symbols Rounded';font-weight:300;font-size:18px;line-height:1;animation:{{ pe.saveSpin }}">{{ pe.saveIcon }}</span>{{ pe.saveLabel }}</button>
+    </div>
+  </sc-if>
+</aside>
+
+<div onClick="{{ closeCats }}" style="position:fixed;inset:0;z-index:83;background:rgba(20,16,12,.34);opacity:{{ pc.op }};pointer-events:{{ pc.pe }};transition:opacity .4s"></div>
+<aside style="position:fixed;top:0;right:0;bottom:0;z-index:93;width:min(460px,100vw);background:var(--surface-2);box-shadow:var(--shadow-pop);transform:{{ pc.tf }};transition:transform .6s cubic-bezier(.22,1,.36,1);display:flex;flex-direction:column">
+  <div style="display:flex;align-items:center;justify-content:space-between;padding:14px 18px 14px 28px;border-bottom:1px solid var(--line)">
+    <span style="font-size:12px;font-weight:500;letter-spacing:.09em;text-transform:uppercase;color:var(--ink-3)">Catégories · {{ biz.name }}</span>
+    <button onClick="{{ closeCats }}" aria-label="Fermer" style="width:36px;height:36px;border-radius:50%;display:grid;place-items:center" style-hover="background:var(--hover)"><span style="font-family:'Material Symbols Rounded';font-weight:300;font-size:20px;line-height:1">close</span></button>
+  </div>
+  <div style="flex:1;overflow-y:auto;padding:{{ ui.odPad }}">
+    <h3 style="margin:0;font-family:'Instrument Serif',serif;font-weight:400;font-size:36px;line-height:1.05">Catégories</h3>
+    <p style="margin:8px 0 0;font-size:13.5px;line-height:1.5;color:var(--ink-2)">L’ordre ci-dessous est celui des onglets sur vos caisses.</p>
+    <div style="margin-top:20px;border-top:1px solid var(--line)">
+      <sc-for list="{{ pc.rows }}" as="c" hint-placeholder-count="6">
+        <div style="display:flex;align-items:center;gap:10px;min-height:60px;padding:8px 10px;margin:0 -10px;border-bottom:1px solid var(--line);border-radius:12px;background:{{ c.bg }};transition:background .8s ease">
+          <span style="width:26px;flex:none;font-family:'Instrument Serif',serif;font-size:20px;line-height:1;color:var(--ink-3);font-variant-numeric:tabular-nums">{{ c.idx }}</span>
+          <sc-if value="{{ c.editing }}" hint-placeholder-val="{{ false }}">
+            <input value="{{ pc.name }}" onChange="{{ pc.setName }}" onKeyDown="{{ pc.key }}" autoFocus="{{ true }}" aria-label="Nom de la catégorie" style="flex:1;min-width:0;height:40px;border-radius:10px;border:1px solid var(--accent);box-shadow:0 0 0 3px var(--accent-soft);background:var(--surface);padding:0 12px;font-size:14px;outline:0">
+            <button onClick="{{ pc.commit }}" aria-label="Valider" style="width:34px;height:34px;border-radius:10px;display:grid;place-items:center;background:var(--solid);color:var(--solid-ink)"><span style="font-family:'Material Symbols Rounded';font-weight:300;font-size:18px;line-height:1">check</span></button>
+            <button onClick="{{ pc.cancel }}" aria-label="Annuler" style="width:34px;height:34px;border-radius:10px;display:grid;place-items:center;color:var(--ink-2)" style-hover="background:var(--hover)"><span style="font-family:'Material Symbols Rounded';font-weight:300;font-size:18px;line-height:1">close</span></button>
+          </sc-if>
+          <sc-if value="{{ c.idle }}" hint-placeholder-val="{{ true }}">
+            <span style="flex:1;min-width:0"><span style="display:block;font-size:14px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{ c.name }}</span><span style="display:block;font-size:12px;color:var(--ink-3);margin-top:2px">{{ c.count }}</span></span>
+            <span style="display:flex;gap:2px;flex:none">
+              <button onClick="{{ c.up }}" aria-label="Monter" style="width:32px;height:32px;border-radius:9px;display:grid;place-items:center;color:var(--ink-2);opacity:{{ c.upOp }}" style-hover="background:var(--hover)"><span style="font-family:'Material Symbols Rounded';font-weight:300;font-size:18px;line-height:1">arrow_upward</span></button>
+              <button onClick="{{ c.down }}" aria-label="Descendre" style="width:32px;height:32px;border-radius:9px;display:grid;place-items:center;color:var(--ink-2);opacity:{{ c.downOp }}" style-hover="background:var(--hover)"><span style="font-family:'Material Symbols Rounded';font-weight:300;font-size:18px;line-height:1">arrow_downward</span></button>
+              <button onClick="{{ c.rename }}" aria-label="Renommer" style="width:32px;height:32px;border-radius:9px;display:grid;place-items:center;color:var(--ink-2)" style-hover="background:var(--hover)"><span style="font-family:'Material Symbols Rounded';font-weight:300;font-size:17px;line-height:1">edit</span></button>
+              <button onClick="{{ c.archive }}" aria-label="Archiver" style="width:32px;height:32px;border-radius:9px;display:grid;place-items:center;color:var(--ink-2)" style-hover="background:var(--neg-soft);color:var(--neg)"><span style="font-family:'Material Symbols Rounded';font-weight:300;font-size:17px;line-height:1">archive</span></button>
+            </span>
+          </sc-if>
+        </div>
+      </sc-for>
+    </div>
+    <div style="margin-top:20px">
+      <div style="display:flex;justify-content:space-between;align-items:baseline;gap:10px;font-size:12.5px;font-weight:500;color:var(--ink-2);margin-bottom:8px;white-space:nowrap"><span>Nouvelle catégorie</span></div>
+      <div style="display:flex;gap:8px">
+        <input value="{{ pc.newName }}" onChange="{{ pc.setNew }}" onKeyDown="{{ pc.newKey }}" placeholder="ex. Desserts" style="flex:1;min-width:0;height:46px;border-radius:12px;border:1px solid {{ pc.newBd }};background:var(--surface);padding:0 14px;font-size:14px;outline:0;transition:border-color .2s,box-shadow .2s" style-focus="border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)">
+        <button onClick="{{ pc.add }}" style="height:46px;padding:0 18px;border-radius:12px;background:var(--solid);color:var(--solid-ink);font-size:13.5px;font-weight:600;white-space:nowrap">Ajouter</button>
+      </div>
+      <sc-if value="{{ pc.hasErr }}" hint-placeholder-val="{{ false }}"><div style="display:flex;align-items:center;gap:6px;font-size:12.5px;color:var(--neg);margin-top:7px;animation:rise .3s ease both"><span style="font-family:'Material Symbols Rounded';font-weight:300;font-size:15px;line-height:1">error</span>{{ pc.err }}</div></sc-if>
+    </div>
+    <sc-if value="{{ pc.hasArch }}" hint-placeholder-val="{{ false }}">
+      <div style="margin-top:30px">
+        <div style="font-size:11px;font-weight:500;letter-spacing:.09em;text-transform:uppercase;color:var(--ink-3);padding-bottom:8px;border-bottom:1px solid var(--line)">Archivées</div>
+        <sc-for list="{{ pc.arch }}" as="c" hint-placeholder-count="1">
+          <div style="display:flex;align-items:center;gap:12px;padding:12px 0;border-bottom:1px solid var(--line)"><span style="flex:1;font-size:14px;color:var(--ink-2)">{{ c.name }}</span><button onClick="{{ c.restore }}" style="height:32px;padding:0 14px;border-radius:999px;border:1px solid var(--line-2);font-size:12.5px;font-weight:500" style-hover="background:var(--hover)">Restaurer</button></div>
+        </sc-for>
+      </div>
+    </sc-if>
+  </div>
+</aside>
+</div>
