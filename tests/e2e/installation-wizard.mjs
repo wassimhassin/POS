@@ -261,12 +261,12 @@ await runTest('installation-wizard', async (session) => {
     await waitUntil(() => exists(pos.cdp, '[data-testid="setup-done"]'), 'setup done');
 
     // --- The till opens locked: staff PIN required ---
-    await waitUntil(() => $(pos.cdp, `document.querySelectorAll('[data-testid="product-card"]').length === 3`), 'POS grid: cloud catalog (3 products)', 30_000);
+    await waitUntil(() => $(pos.cdp, `(async () => { const ids = new Set([...document.querySelectorAll('[data-tile]')].map((t) => t.dataset.tile)); for (const b of document.querySelectorAll('[data-testid="pos"] [data-dock]')) { b.click(); await new Promise((r) => setTimeout(r, 80)); document.querySelectorAll('[data-tile]').forEach((t) => ids.add(t.dataset.tile)); } return ids.size === 3; })()`), 'POS grid: cloud catalog (3 products)', 30_000);
     await waitUntil(() => exists(pos.cdp, '[data-testid="pin-dialog"]'), 'till locked: PIN dialog');
     await typePin(pos.cdp, amel.pin === '0000' ? '1111' : '0000');
     await waitUntil(() => $(pos.cdp, `document.querySelector('[data-testid="pin-message"]')?.dataset.tone === 'danger'`), 'wrong PIN refused');
     await typePin(pos.cdp, amel.pin);
-    await waitUntil(() => $(pos.cdp, `document.querySelector('[data-testid="operator-chip"]')?.dataset.operator === 'Amel Gharbi'`), 'manager signed in');
+    await waitUntil(() => $(pos.cdp, `!document.querySelector('[data-testid="pin-dialog"]') && [...document.querySelectorAll('[aria-label^="Opérateur : "]')].some((e) => e.getAttribute('aria-label').startsWith('Opérateur : Amel Gharbi'))`), 'manager signed in');
 
     // --- Offline restart: no cloud; gateway (service) and POS restarted ---
     await session.stop(pos, { force: false });
@@ -276,9 +276,9 @@ await runTest('installation-wizard', async (session) => {
     gateway = await startGateway();
     pos = await session.launch(posExe, posPort, '[data-testid="pin-dialog"]');
     assert(!(await exists(pos.cdp, '[data-testid="setup-wizard"]')), 'no setup wizard after restart');
-    assertEqual(await $(pos.cdp, `document.querySelectorAll('[data-testid="product-card"]').length`), 3, 'catalog available offline');
+    assertEqual(await $(pos.cdp, `(async () => { const ids = new Set([...document.querySelectorAll('[data-tile]')].map((t) => t.dataset.tile)); for (const b of document.querySelectorAll('[data-testid="pos"] [data-dock]')) { b.click(); await new Promise((r) => setTimeout(r, 80)); document.querySelectorAll('[data-tile]').forEach((t) => ids.add(t.dataset.tile)); } return ids.size; })()`), 3, 'catalog available offline');
     await typePin(pos.cdp, amel.pin);
-    await waitUntil(() => $(pos.cdp, `document.querySelector('[data-testid="operator-chip"]')?.dataset.operator === 'Amel Gharbi'`), 'offline: PIN sign-in through the local gateway');
+    await waitUntil(() => $(pos.cdp, `!document.querySelector('[data-testid="pin-dialog"]') && [...document.querySelectorAll('[aria-label^="Opérateur : "]')].some((e) => e.getAttribute('aria-label').startsWith('Opérateur : Amel Gharbi'))`), 'offline: PIN sign-in through the local gateway');
     assertEqual(gwValue('PRAGMA integrity_check'), 'ok', 'gateway SQLite intact');
 
     await session.stop(pos, { force: false });

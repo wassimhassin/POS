@@ -362,6 +362,7 @@ const SCENARIOS = {
     await waitUntil(() => exists(d, '[data-testid="nav-places"]'), 'dashboard: signed in');
     // Phase 2.4H: QR ordering is a tab of Établissements.
     await click(d, '[data-testid="nav-places"]');
+    await waitUntil(() => exists(d, '[data-testid="places-tabs-qr"]'), 'Établissements: tabs');
     await click(d, '[data-testid="places-tabs-qr"]');
     await waitUntil(() => $(d, `document.querySelectorAll('[data-testid="qr-table"][data-has-code="1"]').length === 3`), 'dashboard: table codes');
     assertEqual(await data(d, '[data-testid="qr-gateway"]', 'online'), '1', 'dashboard: main till online');
@@ -384,6 +385,7 @@ const SCENARIOS = {
     await waitUntil(async () => (await $(d, `document.querySelector('[data-testid="toast"]')?.textContent ?? ''`)).includes('indisponible sur toutes les caisses'), 'dashboard: the design\'s toast');
     await shot(d, 'dashboard-products-switch-1366x768-light');
     await click(d, '[data-testid="nav-places"]');
+    await waitUntil(() => exists(d, '[data-testid="places-tabs-qr"]'), 'Établissements: tabs');
     await click(d, '[data-testid="places-tabs-qr"]');
     await waitUntil(() => exists(d, '[data-testid="qr-tables"]'), 'dashboard: QR screen');
     await d.send('Emulation.setEmulatedMedia', { media: 'print' });

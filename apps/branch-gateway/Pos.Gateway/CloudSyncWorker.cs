@@ -92,6 +92,7 @@ public sealed partial class CloudSyncWorker(GatewayStore store, SyncOptions opti
             var catalogChecked = false;
             try
             {
+                Licensing?.PersistClock(); // Phase 2.5: outside any transaction, linked or not
                 if (!store.GetRecoveryState().IsNormal)
                 {
                     await IdleAsync(stoppingToken); // recovery: the operator reconciles explicitly (« reconcile »)
@@ -245,10 +246,7 @@ public sealed partial class CloudSyncWorker(GatewayStore store, SyncOptions opti
     /// Phase 2.2C (doc 20): pulls the branch staff with the catalog cadence. Like the catalog, a problem never stops event
     /// synchronization and the staff in force stays (PIN sign-in keeps working offline).
     /// </summary>
-    /// <summary>
-    /// Phase 2.4G: pulls the dashboard's stock commands after the applied cursor and applies them in order (each one
-    /// idempotent, its outcome reported by a stock event). A failure only delays them: they stay queued in the cloud.
-    /// </summary>
+    /// <summary>Phase 2.5: pulls the branch's signed license and the trusted keys (every poll in tests, else every 10 min).</summary>
     private async Task LicenseStepAsync(CloudLink link, CancellationToken ct)
     {
         if (Licensing is null || DateTimeOffset.UtcNow < _nextLicensePull)
@@ -277,6 +275,10 @@ public sealed partial class CloudSyncWorker(GatewayStore store, SyncOptions opti
     [LoggerMessage(Level = LogLevel.Warning, Message = "License pull failed: {Error}")]
     private static partial void LogLicenseFailed(ILogger logger, string error);
 
+    /// <summary>
+    /// Phase 2.4G: pulls the dashboard's stock commands after the applied cursor and applies them in order (each one
+    /// idempotent, its outcome reported by a stock event). A failure only delays them: they stay queued in the cloud.
+    /// </summary>
     private async Task StockStepAsync(CloudLink link, CancellationToken ct)
     {
         if (Stock is null || DateTimeOffset.UtcNow < _nextStockPull)

@@ -321,9 +321,12 @@ body,
 }
 /* Phones held sideways: shorter keys and slots so the keypad stays on screen. */
 @media (max-height: 560px) {
+  .wt-pin [data-testid='pin-dialog'] {
+    padding: 0;
+  }
   .wt-pin .pin-sheet {
     width: 100% !important;
-    height: 100% !important;
+    height: 100dvh !important;
     border-radius: 0 !important;
   }
   .wt-pin .pin-side {

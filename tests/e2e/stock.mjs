@@ -250,6 +250,8 @@ const SCENARIOS = {
     await cmd({ kind: 'settings', productId: P.espresso, tracked: true, threshold: 3, unit: 'pièce' });
     await cmd({ kind: 'move', productId: P.espresso, moveKind: 'in', quantity: 5, reason: 'Livraison' });
     await waitUntil(() => gwValue('SELECT quantity FROM stock_items WHERE product_id = ?', P.espresso) === 5, 'branch at 5', 45_000);
+    // Applied is not yet acknowledged: the gateway's stock events must reach the cloud before it goes down.
+    await waitUntil(async () => (await api('GET', `${base}/stock`)).branches[0].pendingCommands === 0, 'cloud: both changes acknowledged', 45_000);
 
     // The branch gateway goes down: the change waits in the cloud, the branch shows disconnected.
     ctx.gateway.kill();

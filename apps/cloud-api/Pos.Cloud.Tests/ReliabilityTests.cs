@@ -160,7 +160,9 @@ public sealed class ReliabilityTests : IAsyncLifetime
         })));
         produce.Stop();
         var backlog = branch.OutboxCount - ackedBefore;
-        Assert.Equal(Terminals * OrdersPerTerminal * 3, backlog);
+        // Order events only: the branch also publishes its device list (Phase 2.4H) once the new tills are seen; it drains too.
+        Assert.Equal(Terminals * OrdersPerTerminal * 3, branch.Gateway.Count(
+            "SELECT COUNT(*) FROM sync_outbox WHERE sequence > @a AND type <> 'terminals_published'", ("@a", ackedBefore)));
         var databaseBytes = new FileInfo(Path.Combine(branch.Gateway.DataDir, "gateway.db")).Length + WalBytes(branch);
 
         await using var gatewayMemory = new MemorySampler(() => branch.Gateway.CurrentProcess);

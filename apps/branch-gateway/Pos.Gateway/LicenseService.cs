@@ -337,23 +337,54 @@ public sealed partial class LicenseService(GatewayStore store, TimeProvider time
     private DateTimeOffset LocalNow() => time.GetUtcNow() + ClockOffset;
 
     /// <summary>max(local + skew, high water); the high water is persisted as time passes (a reboot keeps it).</summary>
+    /// <summary>
+    /// max(local + skew, high water). Never writes: it runs inside order and enrolment transactions (a write on another
+    /// connection would wait for them). The high water is raised in memory here and persisted by <see cref="PersistClock"/>.
+    /// </summary>
     private DateTimeOffset Trusted(State s, out bool rollback)
     {
         var local = LocalNow() + TimeSpan.FromMilliseconds(s.SkewMs);
-        var high = LicenseProtocol.Parse(s.HighWater);
+        var high = Max(LicenseProtocol.Parse(s.HighWater), _highWater);
         rollback = local < high - RollbackTolerance;
-        if (local > high + HighWaterStep)
+        var now = Max(local, high);
+        lock (_lock)
         {
-            lock (store.WriteLock)
+            if (now > _highWater)
             {
-                using var connection = store.Database.OpenConnection();
-                using var update = GatewayStore.Command(connection, null, "UPDATE license_state SET high_water = $t WHERE id = 1 AND high_water < $t;");
-                update.Parameters.AddWithValue("$t", LicenseProtocol.Iso(local));
-                update.ExecuteNonQuery();
+                _highWater = now;
             }
         }
 
-        return Max(local, high);
+        return now;
+    }
+
+    private DateTimeOffset _highWater = DateTimeOffset.MinValue;
+    private DateTimeOffset _persisted = DateTimeOffset.MinValue;
+
+    /// <summary>Persists the licensing clock's high water (sync worker loop, outside any transaction); a restart keeps it.</summary>
+    public void PersistClock()
+    {
+        State s;
+        using (var connection = store.Database.OpenConnection())
+        {
+            s = Read(connection, null);
+        }
+
+        var now = Trusted(s, out _);
+        if (now < _persisted + HighWaterStep)
+        {
+            return;
+        }
+
+        lock (store.WriteLock)
+        {
+            using var connection = store.Database.OpenConnection();
+            using var update = GatewayStore.Command(connection, null, "UPDATE license_state SET high_water = $t WHERE id = 1 AND high_water < $t;");
+            update.Parameters.AddWithValue("$t", LicenseProtocol.Iso(now));
+            update.ExecuteNonQuery();
+        }
+
+        _persisted = now;
     }
 
     private static State Read(SqliteConnection connection, SqliteTransaction? tx)
