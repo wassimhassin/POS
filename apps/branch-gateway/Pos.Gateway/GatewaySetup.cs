@@ -291,6 +291,8 @@ internal static partial class GatewaySetup
         CloudErrorCodes.GatewayAlreadyActive => "Cet établissement a déjà une caisse principale active. Pour la remplacer, générez un code de remplacement dans le tableau de bord.",
         "branch_archived" => "Cet établissement est archivé : restaurez-le dans le tableau de bord avant d'installer une caisse.",
         "key_already_registered" => "Cette passerelle est déjà enregistrée. Contactez le support.",
+        "subscription_expired" => "Abonnement expiré : l’abonnement associé a pris fin. Renouvelez-le depuis votre espace client (Abonnement), puis réessayez avec le même code.",
+        "subscription_suspended" => "Abonnement suspendu : contactez votre conseiller pour le réactiver, puis réessayez avec le même code.",
         _ => $"Activation refusée par le cloud ({code}).",
     };
 

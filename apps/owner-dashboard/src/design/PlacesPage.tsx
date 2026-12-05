@@ -134,6 +134,20 @@ export function PlacesPage({ ctx, onBusinessesChanged }: { ctx: Ctx; onBusinesse
           ],
         });
 
+  // Phase 2.5 (doc 30): a lost or replaced device stops working on the branch with its next license (signed by the cloud).
+  const revokeDevice = (b: BranchStatus, t: BranchStatus['terminals'][number]) =>
+    ctx.dialog({
+      icon: 'phonelink_erase', tone: 'neg', title: `Révoquer « ${t.name} » ?`,
+      body: `${t.kind === 'waiter' ? 'Ce téléphone serveur' : 'Cette caisse'} ne pourra plus se connecter à ${b.name}. La révocation est transmise à la caisse principale avec sa prochaine licence${b.online ? ' (dans quelques minutes)' : ', dès sa reconnexion'}. Les ventes déjà enregistrées sont conservées.`,
+      actions: [
+        { label: 'Annuler', run: ctx.closeDialog },
+        {
+          label: 'Révoquer', kind: 'neg',
+          run: () => (ctx.closeDialog(), void run('rv-' + t.id, () => api('POST', `${org}/branches/${b.id}/terminals/${t.id}/revoke`), `« ${t.name} » révoqué · appliqué par ${b.name} à sa prochaine licence`, 'phonelink_erase')),
+        },
+      ],
+    });
+
   const list = status?.branches ?? [];
   const active = list.filter((b) => !b.archived);
   const online = active.filter((b) => b.gatewayActive && b.online).length;
@@ -287,6 +301,11 @@ export function PlacesPage({ ctx, onBusinessesChanged }: { ctx: Ctx; onBusinesse
                                 <span>
                                   {t.kind === 'waiter' ? 'Téléphone serveur' : 'Caisse'} · {t.status === 'revoked' ? 'retiré' : 'vu ' + when(t.lastSeenAt)}
                                 </span>
+                                {t.status === 'active' && canBranches && (
+                                  <button data-testid={`revoke-${t.id}`} onClick={() => revokeDevice(b, t)} style={{ fontSize: 12.5, fontWeight: 600, color: 'var(--neg)', padding: '4px 0' }}>
+                                    Révoquer
+                                  </button>
+                                )}
                               </span>
                             ))}
                           </span>

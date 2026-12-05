@@ -56,7 +56,10 @@ public static class Permissions
     /// <summary>Phase 2.4H: the organization's security history (sign-ins, access changes, sensitive actions).</summary>
     public const string AuditRead = "audit.read";
 
-    public static readonly IReadOnlyList<string> All = [OrganizationRead, MembersRead, MembersInvite, MembersManage, OrganizationManage, BusinessesManage, BranchesManage, BusinessesArchive, BranchesArchive, CatalogRead, CatalogManage, StaffRead, StaffManage, SalesRead, SalesExport, AuditRead];
+    /// <summary>Phase 2.5 (doc 30): the subscription (plan changes, invoices). Owners only, as the design's role descriptions say.</summary>
+    public const string BillingManage = "billing.manage";
+
+    public static readonly IReadOnlyList<string> All = [OrganizationRead, MembersRead, MembersInvite, MembersManage, OrganizationManage, BusinessesManage, BranchesManage, BusinessesArchive, BranchesArchive, CatalogRead, CatalogManage, StaffRead, StaffManage, SalesRead, SalesExport, AuditRead, BillingManage];
 }
 
 /// <summary>Roles, ranked. A role can only be granted, changed or revoked by a strictly higher role, except by owners.</summary>
@@ -74,7 +77,7 @@ public static class MembershipRoles
     private static readonly Dictionary<string, (int Rank, string[] Permissions)> s_roles = new(StringComparer.Ordinal)
     {
         [Owner] = (4, [.. Identity.Permissions.All]),
-        [Admin] = (3, [.. Identity.Permissions.All.Where(p => p != Identity.Permissions.OrganizationManage)]),
+        [Admin] = (3, [.. Identity.Permissions.All.Where(p => p is not Identity.Permissions.OrganizationManage and not Identity.Permissions.BillingManage)]),
         [Manager] = (2, [Identity.Permissions.OrganizationRead, Identity.Permissions.MembersRead, Identity.Permissions.BranchesManage, Identity.Permissions.CatalogRead, Identity.Permissions.CatalogManage,
             Identity.Permissions.StaffRead, Identity.Permissions.StaffManage, Identity.Permissions.SalesRead, Identity.Permissions.SalesExport]),
         [Viewer] = (1, [Identity.Permissions.OrganizationRead, Identity.Permissions.CatalogRead, Identity.Permissions.SalesRead]),

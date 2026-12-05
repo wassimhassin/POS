@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useState } from 'react';
 import { api, ApiError, type Me } from '../api';
 import type { Ctx } from './context';
-import { clock, dShort, nf0, plu, tnd } from './dash';
+import { clock, dShort, plu, tnd } from './dash';
 import { downloadReport } from './download';
-import { Btn, Dot, Empty, Field, Head, Icon, inputStyle, Note, Page, Pill, Row, Section, Seg, Skel, Switch } from './kit';
+import { Btn, Dot, Empty, Field, Head, Icon, inputStyle, Page, Pill, Row, Section, Seg, Skel, Switch } from './kit';
 import type { Overview } from './overviewVm';
 
 /** Phase 2.4H (doc 29): Rapports, Abonnement and Paramètres, built from the design's drawn patterns (kit.tsx). */
@@ -261,46 +261,7 @@ export function PeriodBar({ ctx }: { ctx: Ctx }) {
   );
 }
 
-// ============================================================================================== Abonnement
-
-interface Subscription {
-  status: string;
-  plan: string | null;
-  message: string;
-  usage: { key: string; label: string; value: number }[];
-  features: { key: string; label: string; value: number }[];
-}
-
-export function BillingPage({ ctx }: { ctx: Ctx }) {
-  const { ui } = ctx;
-  const [s, setS] = useState<Subscription | null>(null);
-  const [err, setErr] = useState(false);
-  useEffect(() => {
-    api<Subscription>('GET', `/v1/organizations/${ctx.orgId}/subscription`)
-      .then(setS)
-      .catch(() => setErr(true));
-  }, [ctx.orgId]);
-  return (
-    <Page ui={ui} testid="billing-page">
-      <Head ui={ui} eyebrow="Abonnement · Organisation" title="Votre" em="abonnement" sub={s ? s.message : err ? 'Informations indisponibles pour le moment.' : 'Chargement…'} />
-      <div style={{ display: 'grid', gridTemplateColumns: ui.wide ? 'minmax(0,1fr) minmax(0,1fr)' : 'minmax(0,1fr)', gap: ui.gap, alignItems: 'start' }}>
-        <Section ui={ui} title="Utilisation" sub="Ce que votre organisation utilise aujourd’hui." testid="billing-usage">
-          {!s ? <Skel rows={4} /> : s.usage.map((u, i) => <Row key={u.key} first={i === 0} title={u.label} right={<span style={{ fontFamily: "'Instrument Serif',serif", fontSize: 28 }}>{nf0.format(u.value)}</span>} />)}
-        </Section>
-        <Section ui={ui} title="Fonctionnalités" sub="Modules actifs sur votre compte." testid="billing-features">
-          {!s ? (
-            <Skel rows={4} />
-          ) : (
-            s.features.map((f, i) => (
-              <Row key={f.key} first={i === 0} icon={f.value ? 'check_circle' : 'radio_button_unchecked'} iconC={f.value ? 'var(--pos)' : 'var(--ink-3)'} title={f.label} right={<span style={{ fontFamily: "'Instrument Serif',serif", fontSize: 28 }}>{nf0.format(f.value)}</span>} />
-            ))
-          )}
-        </Section>
-      </div>
-      <Note icon="credit_card">La facturation, les formules et les moyens de paiement arrivent avec la prochaine étape (Phase 2.5). Aucun montant n’est prélevé d’ici là.</Note>
-    </Page>
-  );
-}
+// Abonnement: see BillingPage.tsx (Phase 2.5).
 
 // ============================================================================================== Paramètres
 

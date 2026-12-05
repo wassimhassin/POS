@@ -1126,6 +1126,15 @@ public sealed partial class GatewayClient : IAsyncDisposable
         return (await response.Content.ReadFromJsonAsync<BranchStatusResponse>(GatewayProtocol.Json, ct).ConfigureAwait(false))!;
     }
 
+    /// <summary>Phase 2.5 (doc 30): the branch's subscription as the gateway's signed license says (states of the POS design).</summary>
+    public async Task<TillLicenseStatus> LicenseAsync(CancellationToken ct = default)
+    {
+        var link = RequireConnected();
+        using var response = await SendAsync(link, HttpMethod.Get, "license", null, ct).ConfigureAwait(false);
+        await EnsureSuccess(response).ConfigureAwait(false);
+        return (await response.Content.ReadFromJsonAsync<TillLicenseStatus>(GatewayProtocol.Json, ct).ConfigureAwait(false))!;
+    }
+
     /// <summary>A one-time pairing code for a new till (needs an operator with the terminals permission once staff exists).</summary>
     public async Task<EnrollmentCodeResponse> IssueEnrollmentCodeAsync(string name, CancellationToken ct = default)
     {

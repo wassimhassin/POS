@@ -55,6 +55,11 @@ public sealed partial class CloudSyncWorker(GatewayStore store, SyncOptions opti
     /// <summary>Phase 2.4G: applies the stock commands of the Owner Dashboard (pulled like the catalog).</summary>
     public StockService? Stock { get; set; }
 
+    /// <summary>Phase 2.5 (doc 30): the signed license, pulled with the other snapshots (every 10 minutes, faster in tests).</summary>
+    public LicenseService? Licensing { get; set; }
+
+    private DateTimeOffset _nextLicensePull = DateTimeOffset.MinValue;
+
     /// <summary>Called after a cloud catalog revision was applied (terminals are notified).</summary>
     public Action<long>? CatalogApplied { get; set; }
 
@@ -103,7 +108,8 @@ public sealed partial class CloudSyncWorker(GatewayStore store, SyncOptions opti
 
                 if (!link.IsLinked)
                 {
-                    await _cloud.RegisterAsync(link, stoppingToken);
+                    var registration = await _cloud.RegisterAsync(link, stoppingToken);
+                    Licensing?.TrustKeys(registration.LicenseKeys);
                     store.RecordSyncSuccess();
                     failures = 0;
                     continue;
@@ -119,6 +125,7 @@ public sealed partial class CloudSyncWorker(GatewayStore store, SyncOptions opti
                 await CatalogStepAsync(link, stoppingToken);
                 await StaffStepAsync(link, stoppingToken);
                 await StockStepAsync(link, stoppingToken);
+                await LicenseStepAsync(link, stoppingToken);
                 if (store.PublishTerminalsIfChanged()) // Phase 2.4H: the cloud's view of the branch's tills and phones
                 {
                     Signal();
@@ -242,6 +249,34 @@ public sealed partial class CloudSyncWorker(GatewayStore store, SyncOptions opti
     /// Phase 2.4G: pulls the dashboard's stock commands after the applied cursor and applies them in order (each one
     /// idempotent, its outcome reported by a stock event). A failure only delays them: they stay queued in the cloud.
     /// </summary>
+    private async Task LicenseStepAsync(CloudLink link, CancellationToken ct)
+    {
+        if (Licensing is null || DateTimeOffset.UtcNow < _nextLicensePull)
+        {
+            return;
+        }
+
+        _nextLicensePull = DateTimeOffset.UtcNow + (options.CatalogPoll <= TimeSpan.FromSeconds(5) ? options.CatalogPoll : TimeSpan.FromMinutes(10));
+        try
+        {
+            var pull = await _cloud.GetAsync<LicensePull>(link, "/v1/sync/license", ct);
+            Licensing.TrustKeys(pull.Keys);
+            if (pull.License is { } license)
+            {
+                Licensing.Receive(license, link.GatewayId);
+            }
+        }
+        catch (Exception ex) when (ex is SyncFailureException or HttpRequestException or IOException or AuthenticationException or JsonException or GatewayException
+            || ex is TaskCanceledException && !ct.IsCancellationRequested)
+        {
+            _nextLicensePull = DateTimeOffset.UtcNow + TimeSpan.FromSeconds(Math.Min(60, options.CatalogPoll.TotalSeconds));
+            LogLicenseFailed(logger, ex.GetType().Name);
+        }
+    }
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "License pull failed: {Error}")]
+    private static partial void LogLicenseFailed(ILogger logger, string error);
+
     private async Task StockStepAsync(CloudLink link, CancellationToken ct)
     {
         if (Stock is null || DateTimeOffset.UtcNow < _nextStockPull)

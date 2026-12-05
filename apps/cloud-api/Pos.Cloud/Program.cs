@@ -30,6 +30,11 @@ using Pos.Sync;
 //   Pos.Cloud check-config    --listen https://<ip>:<port> --certificate <file.pfx>   validates settings + database, no listener
 //   Pos.Cloud openapi         --out <file.json>                                       writes the OpenAPI document (no database)
 //   Pos.Cloud platform-grants --role <name>                                           prints the platform role's exact GRANTs (no database)
+//   Phase 2.5 platform billing (POS_CLOUD_ADMIN_DB, --operator <name>): plans | plan-set --code ... | addons | addon-set --code ... | customers |
+//     subscription --org | subscription-set --org [--plan --interval --extra-* --tills-per-branch --phones-per-branch --grace-days --offline-hours --features a,b|plan --period-end]
+//     subscription-suspend --org --reason | subscription-resume --org | subscription-cancel --org | request-apply --org --request
+//     invoice-create --org [--kind period|addons --addons code=qty,...] | payment-confirm --org --invoice N --method transfer|cash|cheque|card_terminal
+//     --reference <ref> --amount-minor <millimes> | invoice-void --org --invoice N | terminal-revoke --org --branch --terminal | billing-reminders
 //   Pos.Cloud name-conflicts                                                          lists legacy duplicate business/branch names (ids; platform role)
 //   Pos.Cloud enforce-unique-names                                                    creates the name unique indexes once conflicts are resolved (schema owner)
 //
@@ -344,6 +349,9 @@ try
             Console.WriteLine($"name_uniqueness={(enforced ? "enforced" : "not_enforced")}");
             return enforced ? 0 : 1;
         }
+
+        case var billing when BillingCli.Commands.Contains(billing):
+            return await BillingCli.RunAsync(command, options, loggerFactory); // Phase 2.5 (doc 30): platform billing administration
 
         case "platform-grants":
         {

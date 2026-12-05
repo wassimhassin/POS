@@ -91,6 +91,13 @@ public sealed partial class OrderService
                     $"Des paiements sont enregistrés sur la commande n°{order.Number} : ses articles ne peuvent plus être modifiés.", order);
             }
 
+            // Phase 2.5: an expired subscription stops new sales (a new order, more items, a round sent); removing items does not.
+            if (Licensing is { } licensing && (isNew || request.Send
+                || request.Lines.Any(l => l.Quantity > (order.Lines.FirstOrDefault(x => x.ProductId == l.ProductId)?.Quantity ?? 0))))
+            {
+                licensing.EnsureCanSell();
+            }
+
             // Phase 2.4D: sent units taken back are a correction, sent with the round (and approved like a cancellation).
             var voids = Voids(order, request.Lines);
             if (voids.Count > 0)

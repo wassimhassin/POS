@@ -48,6 +48,7 @@ import { useSettingsCtl } from './useSettingsCtl';
 import { buildPosVm, CLOUD_MODS, initialUi, MODS, occupancy, prepOf, type PosActions, type PosRefs, type PosUi, type PosVM, tillState } from './posVm';
 import { PosView, PosViewCss } from './PosView';
 import { useQrOverlay } from './qrVm';
+import { useLicense, useSubscriptionOverlay } from './subscriptionVm';
 import { stockTile, useStockCtl } from './useStockCtl';
 import './pos.css';
 
@@ -91,6 +92,7 @@ export function PosScreen({ products: initialProducts, business, onUnpaired }: {
   const { snapshot: gateway } = useGateway();
   const gwRef = useRef(gateway);
   gwRef.current = gateway;
+  const license = useLicense(!!gateway && gateway.status.state === 'connected'); // Phase 2.5 (doc 30)
   const connected = canMutate(gateway?.status ?? null);
 
   // ------------------------------------------------------------ UI state, toast
@@ -667,6 +669,7 @@ export function PosScreen({ products: initialProducts, business, onUnpaired }: {
     // ---------------- order view
     tileTap: (p, el) => {
       if (ctl.suppressed() || !guard(false)) return;
+      if (sub.guardSale()) return shake(el); // Phase 2.5: sales suspended (the gateway refuses them too)
       if (p.unavailable) {
         shake(el);
         return toast(`${p.name} · épuisé pour aujourd’hui`);
@@ -1140,6 +1143,7 @@ export function PosScreen({ products: initialProducts, business, onUnpaired }: {
     return m;
   }, [gateway?.stock, gateway?.orders, till]);
   const qr = useQrOverlay(gateway?.qr, toast); // Phase 2.4F: customer QR requests (design notification + alert dialog)
+  const sub = useSubscriptionOverlay(license, qr); // Phase 2.5: subscription states (pill, card, "Prise de commande suspendue")
   const stockCtl = useStockCtl({
     snapshot: gateway?.stock,
     cats,
@@ -1154,7 +1158,7 @@ export function PosScreen({ products: initialProducts, business, onUnpaired }: {
     back: () => set({ menuOpen: true }),
   });
   const vm: PosVM = {
-    ...qr,
+    ...sub.bindings,
     ...stockCtl,
     ...buildPosVm(
     {
@@ -1181,6 +1185,7 @@ export function PosScreen({ products: initialProducts, business, onUnpaired }: {
       grants,
       canEditFloor: true,
       stockTiles,
+      license,
     },
     ui,
     a,

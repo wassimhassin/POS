@@ -103,6 +103,831 @@ namespace Pos.Cloud.Migrations
                     b.ToTable("user_tokens", (string)null);
                 });
 
+            modelBuilder.Entity("Pos.Cloud.Billing.BillingInvoice", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Currency")
+                        .IsRequired()
+                        .HasMaxLength(3)
+                        .HasColumnType("character(3)")
+                        .HasColumnName("currency")
+                        .IsFixedLength();
+
+                    b.Property<DateTimeOffset>("DueAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("due_at");
+
+                    b.Property<string>("Interval")
+                        .HasMaxLength(5)
+                        .HasColumnType("character varying(5)")
+                        .HasColumnName("interval");
+
+                    b.Property<DateTimeOffset>("IssuedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("issued_at");
+
+                    b.Property<string>("IssuedBy")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)")
+                        .HasColumnName("issued_by");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(12)
+                        .HasColumnType("character varying(12)")
+                        .HasColumnName("kind");
+
+                    b.Property<int>("Number")
+                        .HasColumnType("integer")
+                        .HasColumnName("number");
+
+                    b.Property<Guid>("OrganizationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("organization_id");
+
+                    b.Property<DateTimeOffset?>("PaidAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("paid_at");
+
+                    b.Property<DateTimeOffset?>("PeriodEnd")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("period_end");
+
+                    b.Property<DateTimeOffset?>("PeriodStart")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("period_start");
+
+                    b.Property<string>("PlanCode")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("plan_code");
+
+                    b.Property<string>("Provider")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("provider");
+
+                    b.Property<string>("ProviderReference")
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)")
+                        .HasColumnName("provider_reference");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(8)
+                        .HasColumnType("character varying(8)")
+                        .HasColumnName("status");
+
+                    b.Property<Guid>("SubscriptionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("subscription_id");
+
+                    b.Property<long>("TotalMinor")
+                        .HasColumnType("bigint")
+                        .HasColumnName("total_minor");
+
+                    b.Property<DateTimeOffset?>("VoidedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("voided_at");
+
+                    b.HasKey("Id")
+                        .HasName("pk_billing_invoices");
+
+                    b.HasIndex("SubscriptionId")
+                        .HasDatabaseName("ix_billing_invoices_subscription_id");
+
+                    b.HasIndex("OrganizationId", "Number")
+                        .IsUnique()
+                        .HasDatabaseName("ix_billing_invoices_organization_id_number");
+
+                    b.ToTable("billing_invoices", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_billing_invoices_paid", "(status = 'paid') = (paid_at IS NOT NULL) AND (status = 'void') = (voided_at IS NOT NULL)");
+
+                            t.HasCheckConstraint("ck_billing_invoices_values", "total_minor >= 0 AND number >= 1 AND kind IN ('period', 'addons', 'adjustment') AND status IN ('issued', 'paid', 'void')");
+                        });
+                });
+
+            modelBuilder.Entity("Pos.Cloud.Billing.BillingInvoiceLine", b =>
+                {
+                    b.Property<Guid>("InvoiceId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("invoice_id");
+
+                    b.Property<int>("LineNo")
+                        .HasColumnType("integer")
+                        .HasColumnName("line_no");
+
+                    b.Property<string>("Label")
+                        .IsRequired()
+                        .HasMaxLength(160)
+                        .HasColumnType("character varying(160)")
+                        .HasColumnName("label");
+
+                    b.Property<Guid>("OrganizationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("organization_id");
+
+                    b.Property<int>("Quantity")
+                        .HasColumnType("integer")
+                        .HasColumnName("quantity");
+
+                    b.Property<long>("TotalMinor")
+                        .HasColumnType("bigint")
+                        .HasColumnName("total_minor");
+
+                    b.Property<long>("UnitMinor")
+                        .HasColumnType("bigint")
+                        .HasColumnName("unit_minor");
+
+                    b.HasKey("InvoiceId", "LineNo")
+                        .HasName("pk_billing_invoice_lines");
+
+                    b.ToTable("billing_invoice_lines", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_billing_invoice_lines_values", "quantity >= 1 AND unit_minor >= 0 AND total_minor = quantity * unit_minor");
+                        });
+                });
+
+            modelBuilder.Entity("Pos.Cloud.Billing.BillingPayment", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<long>("AmountMinor")
+                        .HasColumnType("bigint")
+                        .HasColumnName("amount_minor");
+
+                    b.Property<DateTimeOffset>("ConfirmedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("confirmed_at");
+
+                    b.Property<string>("ConfirmedBy")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)")
+                        .HasColumnName("confirmed_by");
+
+                    b.Property<Guid>("InvoiceId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("invoice_id");
+
+                    b.Property<string>("Method")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("method");
+
+                    b.Property<Guid>("OrganizationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("organization_id");
+
+                    b.Property<string>("Provider")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("provider");
+
+                    b.Property<DateTimeOffset>("ReceivedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("received_at");
+
+                    b.Property<string>("Reference")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)")
+                        .HasColumnName("reference");
+
+                    b.HasKey("Id")
+                        .HasName("pk_billing_payments");
+
+                    b.HasIndex("InvoiceId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_billing_payments_invoice_id");
+
+                    b.ToTable("billing_payments", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_billing_payments_values", "amount_minor > 0 AND method IN ('transfer', 'cash', 'cheque', 'card_terminal')");
+                        });
+                });
+
+            modelBuilder.Entity("Pos.Cloud.Billing.LicenseIssue", b =>
+                {
+                    b.Property<Guid>("GatewayId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("gateway_id");
+
+                    b.Property<long>("Serial")
+                        .HasColumnType("bigint")
+                        .HasColumnName("serial");
+
+                    b.Property<Guid>("BranchId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("branch_id");
+
+                    b.Property<string>("Hash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("hash");
+
+                    b.Property<DateTimeOffset>("IssuedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("issued_at");
+
+                    b.Property<Guid>("OrganizationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("organization_id");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)")
+                        .HasColumnName("status");
+
+                    b.Property<DateTimeOffset>("ValidUntil")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("valid_until");
+
+                    b.HasKey("GatewayId", "Serial")
+                        .HasName("pk_license_issues");
+
+                    b.HasIndex("OrganizationId", "IssuedAt")
+                        .HasDatabaseName("ix_license_issues_organization_id_issued_at");
+
+                    b.ToTable("license_issues", (string)null);
+                });
+
+            modelBuilder.Entity("Pos.Cloud.Billing.LicenseSigningKey", b =>
+                {
+                    b.Property<string>("Kid")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("kid");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<byte[]>("PrivateKeyProtected")
+                        .IsRequired()
+                        .HasColumnType("bytea")
+                        .HasColumnName("private_key_protected");
+
+                    b.Property<byte[]>("PublicKey")
+                        .IsRequired()
+                        .HasColumnType("bytea")
+                        .HasColumnName("public_key");
+
+                    b.Property<DateTimeOffset?>("RetiredAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("retired_at");
+
+                    b.HasKey("Kid")
+                        .HasName("pk_license_signing_keys");
+
+                    b.ToTable("license_signing_keys", (string)null);
+                });
+
+            modelBuilder.Entity("Pos.Cloud.Billing.Plan", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<long>("AnnualMinor")
+                        .HasColumnType("bigint")
+                        .HasColumnName("annual_minor");
+
+                    b.Property<string>("Code")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("code");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("Currency")
+                        .IsRequired()
+                        .HasMaxLength(3)
+                        .HasColumnType("character(3)")
+                        .HasColumnName("currency")
+                        .IsFixedLength();
+
+                    b.Property<string>("Description")
+                        .IsRequired()
+                        .HasMaxLength(400)
+                        .HasColumnType("character varying(400)")
+                        .HasColumnName("description");
+
+                    b.Property<long>("ExtraBranchMonthlyMinor")
+                        .HasColumnType("bigint")
+                        .HasColumnName("extra_branch_monthly_minor");
+
+                    b.Property<long>("ExtraBusinessMonthlyMinor")
+                        .HasColumnType("bigint")
+                        .HasColumnName("extra_business_monthly_minor");
+
+                    b.Property<long>("ExtraTerminalMonthlyMinor")
+                        .HasColumnType("bigint")
+                        .HasColumnName("extra_terminal_monthly_minor");
+
+                    b.Property<string>("Features")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("features");
+
+                    b.Property<int>("IncludedBranches")
+                        .HasColumnType("integer")
+                        .HasColumnName("included_branches");
+
+                    b.Property<int>("IncludedBusinesses")
+                        .HasColumnType("integer")
+                        .HasColumnName("included_businesses");
+
+                    b.Property<int>("MaxBranches")
+                        .HasColumnType("integer")
+                        .HasColumnName("max_branches");
+
+                    b.Property<int>("MaxBusinesses")
+                        .HasColumnType("integer")
+                        .HasColumnName("max_businesses");
+
+                    b.Property<long>("MonthlyMinor")
+                        .HasColumnType("bigint")
+                        .HasColumnName("monthly_minor");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(60)
+                        .HasColumnType("character varying(60)")
+                        .HasColumnName("name");
+
+                    b.Property<int>("OfflineGraceHours")
+                        .HasColumnType("integer")
+                        .HasColumnName("offline_grace_hours");
+
+                    b.Property<int>("PaymentGraceDays")
+                        .HasColumnType("integer")
+                        .HasColumnName("payment_grace_days");
+
+                    b.Property<bool>("Public")
+                        .HasColumnType("boolean")
+                        .HasColumnName("public");
+
+                    b.Property<int>("SortOrder")
+                        .HasColumnType("integer")
+                        .HasColumnName("sort_order");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)")
+                        .HasColumnName("status");
+
+                    b.Property<int>("TerminalsPerBranch")
+                        .HasColumnType("integer")
+                        .HasColumnName("terminals_per_branch");
+
+                    b.Property<int>("TrialDays")
+                        .HasColumnType("integer")
+                        .HasColumnName("trial_days");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<int>("Version")
+                        .HasColumnType("integer")
+                        .HasColumnName("version");
+
+                    b.Property<int>("WaiterPhonesPerBranch")
+                        .HasColumnType("integer")
+                        .HasColumnName("waiter_phones_per_branch");
+
+                    b.Property<int>("WarnDays")
+                        .HasColumnType("integer")
+                        .HasColumnName("warn_days");
+
+                    b.HasKey("Id")
+                        .HasName("pk_plans");
+
+                    b.HasIndex("Code")
+                        .IsUnique()
+                        .HasDatabaseName("ix_plans_code");
+
+                    b.ToTable("plans", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_plans_status", "status IN ('active', 'retired')");
+
+                            t.HasCheckConstraint("ck_plans_values", "monthly_minor >= 0 AND annual_minor >= 0 AND included_businesses >= 1 AND included_branches >= 1 AND terminals_per_branch >= 1 AND waiter_phones_per_branch >= 0 AND max_businesses >= included_businesses AND max_branches >= included_branches AND extra_business_monthly_minor >= 0 AND extra_branch_monthly_minor >= 0 AND extra_terminal_monthly_minor >= 0 AND trial_days >= 0 AND payment_grace_days BETWEEN 0 AND 60 AND offline_grace_hours BETWEEN 1 AND 2160 AND warn_days BETWEEN 0 AND 60");
+                        });
+                });
+
+            modelBuilder.Entity("Pos.Cloud.Billing.PlanAddon", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Code")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("code");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("Description")
+                        .IsRequired()
+                        .HasMaxLength(400)
+                        .HasColumnType("character varying(400)")
+                        .HasColumnName("description");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)")
+                        .HasColumnName("kind");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)")
+                        .HasColumnName("name");
+
+                    b.Property<long>("PriceMinor")
+                        .HasColumnType("bigint")
+                        .HasColumnName("price_minor");
+
+                    b.Property<int>("SortOrder")
+                        .HasColumnType("integer")
+                        .HasColumnName("sort_order");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)")
+                        .HasColumnName("status");
+
+                    b.Property<int>("Version")
+                        .HasColumnType("integer")
+                        .HasColumnName("version");
+
+                    b.HasKey("Id")
+                        .HasName("pk_plan_addons");
+
+                    b.HasIndex("Code")
+                        .IsUnique()
+                        .HasDatabaseName("ix_plan_addons_code");
+
+                    b.ToTable("plan_addons", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_plan_addons_values", "price_minor >= 0 AND kind IN ('one_time', 'monthly') AND status IN ('active', 'retired')");
+                        });
+                });
+
+            modelBuilder.Entity("Pos.Cloud.Billing.Subscription", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset?>("CancelledAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("cancelled_at");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<int>("ExtraBranches")
+                        .HasColumnType("integer")
+                        .HasColumnName("extra_branches");
+
+                    b.Property<int>("ExtraBusinesses")
+                        .HasColumnType("integer")
+                        .HasColumnName("extra_businesses");
+
+                    b.Property<int>("ExtraTerminalsPerBranch")
+                        .HasColumnType("integer")
+                        .HasColumnName("extra_terminals_per_branch");
+
+                    b.Property<string>("FeaturesOverride")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("features_override");
+
+                    b.Property<string>("Interval")
+                        .IsRequired()
+                        .HasMaxLength(5)
+                        .HasColumnType("character varying(5)")
+                        .HasColumnName("interval");
+
+                    b.Property<long>("LicenseSerial")
+                        .HasColumnType("bigint")
+                        .HasColumnName("license_serial");
+
+                    b.Property<int?>("OfflineGraceHoursOverride")
+                        .HasColumnType("integer")
+                        .HasColumnName("offline_grace_hours_override");
+
+                    b.Property<Guid>("OrganizationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("organization_id");
+
+                    b.Property<int?>("PaymentGraceDaysOverride")
+                        .HasColumnType("integer")
+                        .HasColumnName("payment_grace_days_override");
+
+                    b.Property<DateTimeOffset>("PeriodEnd")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("period_end");
+
+                    b.Property<DateTimeOffset>("PeriodStart")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("period_start");
+
+                    b.Property<Guid>("PlanId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("plan_id");
+
+                    b.Property<string>("RemindersSent")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("reminders_sent");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)")
+                        .HasColumnName("status");
+
+                    b.Property<DateTimeOffset?>("SuspendedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("suspended_at");
+
+                    b.Property<string>("SuspendedReason")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("suspended_reason");
+
+                    b.Property<int?>("TerminalsPerBranchOverride")
+                        .HasColumnType("integer")
+                        .HasColumnName("terminals_per_branch_override");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<int>("Version")
+                        .HasColumnType("integer")
+                        .HasColumnName("version");
+
+                    b.Property<int?>("WaiterPhonesPerBranchOverride")
+                        .HasColumnType("integer")
+                        .HasColumnName("waiter_phones_per_branch_override");
+
+                    b.HasKey("Id")
+                        .HasName("pk_subscriptions");
+
+                    b.HasIndex("OrganizationId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_subscriptions_organization_id");
+
+                    b.HasIndex("PlanId")
+                        .HasDatabaseName("ix_subscriptions_plan_id");
+
+                    b.ToTable("subscriptions", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_subscriptions_suspended", "(status = 'suspended') = (suspended_at IS NOT NULL)");
+
+                            t.HasCheckConstraint("ck_subscriptions_values", "interval IN ('month', 'year') AND status IN ('trial', 'active', 'suspended', 'cancelled') AND extra_businesses >= 0 AND extra_branches >= 0 AND extra_terminals_per_branch >= 0 AND period_end > period_start AND license_serial >= 0 AND version >= 1");
+                        });
+                });
+
+            modelBuilder.Entity("Pos.Cloud.Billing.SubscriptionAddon", b =>
+                {
+                    b.Property<Guid>("SubscriptionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("subscription_id");
+
+                    b.Property<Guid>("AddonId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("addon_id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("OrganizationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("organization_id");
+
+                    b.Property<int>("Quantity")
+                        .HasColumnType("integer")
+                        .HasColumnName("quantity");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.HasKey("SubscriptionId", "AddonId")
+                        .HasName("pk_subscription_addons");
+
+                    b.HasIndex("AddonId")
+                        .HasDatabaseName("ix_subscription_addons_addon_id");
+
+                    b.HasIndex("OrganizationId")
+                        .HasDatabaseName("ix_subscription_addons_organization_id");
+
+                    b.ToTable("subscription_addons", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_subscription_addons_quantity", "quantity >= 0");
+                        });
+                });
+
+            modelBuilder.Entity("Pos.Cloud.Billing.SubscriptionEvent", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Actor")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)")
+                        .HasColumnName("actor");
+
+                    b.Property<DateTimeOffset>("At")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("at");
+
+                    b.Property<string>("Details")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("details");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("kind");
+
+                    b.Property<Guid>("OrganizationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("organization_id");
+
+                    b.Property<Guid>("SubscriptionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("subscription_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_subscription_events");
+
+                    b.HasIndex("SubscriptionId")
+                        .HasDatabaseName("ix_subscription_events_subscription_id");
+
+                    b.HasIndex("OrganizationId", "At")
+                        .HasDatabaseName("ix_subscription_events_organization_id_at");
+
+                    b.ToTable("subscription_events", (string)null);
+                });
+
+            modelBuilder.Entity("Pos.Cloud.Billing.SubscriptionRequest", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Addons")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("addons");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<int>("ExtraBranches")
+                        .HasColumnType("integer")
+                        .HasColumnName("extra_branches");
+
+                    b.Property<int>("ExtraBusinesses")
+                        .HasColumnType("integer")
+                        .HasColumnName("extra_businesses");
+
+                    b.Property<int>("ExtraTerminalsPerBranch")
+                        .HasColumnType("integer")
+                        .HasColumnName("extra_terminals_per_branch");
+
+                    b.Property<DateTimeOffset?>("HandledAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("handled_at");
+
+                    b.Property<string>("HandledBy")
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)")
+                        .HasColumnName("handled_by");
+
+                    b.Property<string>("Interval")
+                        .IsRequired()
+                        .HasMaxLength(5)
+                        .HasColumnType("character varying(5)")
+                        .HasColumnName("interval");
+
+                    b.Property<string>("Note")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("note");
+
+                    b.Property<Guid>("OrganizationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("organization_id");
+
+                    b.Property<string>("PlanCode")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("plan_code");
+
+                    b.Property<Guid>("RequestedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("requested_by");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)")
+                        .HasColumnName("status");
+
+                    b.HasKey("Id")
+                        .HasName("pk_subscription_requests");
+
+                    b.HasIndex("OrganizationId", "CreatedAt")
+                        .HasDatabaseName("ix_subscription_requests_organization_id_created_at");
+
+                    b.ToTable("subscription_requests", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_subscription_requests_values", "interval IN ('month', 'year') AND status IN ('open', 'handled', 'cancelled') AND extra_businesses >= 0 AND extra_branches >= 0 AND extra_terminals_per_branch >= 0");
+                        });
+                });
+
+            modelBuilder.Entity("Pos.Cloud.Billing.TerminalRevocation", b =>
+                {
+                    b.Property<Guid>("BranchId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("branch_id");
+
+                    b.Property<string>("TerminalId")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("terminal_id");
+
+                    b.Property<Guid>("BusinessId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("business_id");
+
+                    b.Property<Guid>("OrganizationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("organization_id");
+
+                    b.Property<DateTimeOffset>("RevokedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("revoked_at");
+
+                    b.Property<string>("RevokedBy")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)")
+                        .HasColumnName("revoked_by");
+
+                    b.HasKey("BranchId", "TerminalId")
+                        .HasName("pk_terminal_revocations");
+
+                    b.HasIndex("OrganizationId", "BusinessId", "BranchId")
+                        .HasDatabaseName("ix_terminal_revocations_organization_id_business_id_branch_id");
+
+                    b.ToTable("terminal_revocations", (string)null);
+                });
+
             modelBuilder.Entity("Pos.Cloud.Branch", b =>
                 {
                     b.Property<Guid>("Id")
@@ -2251,7 +3076,7 @@ namespace Pos.Cloud.Migrations
 
                     b.ToTable("notifications", null, t =>
                         {
-                            t.HasCheckConstraint("ck_notifications_kind", "kind IN ('stock_low', 'stock_out')");
+                            t.HasCheckConstraint("ck_notifications_kind", "kind IN ('stock_low', 'stock_out', 'billing')");
                         });
                 });
 
@@ -3045,6 +3870,118 @@ namespace Pos.Cloud.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("fk_user_tokens_users_user_id");
+                });
+
+            modelBuilder.Entity("Pos.Cloud.Billing.BillingInvoice", b =>
+                {
+                    b.HasOne("Pos.Cloud.Billing.Subscription", null)
+                        .WithMany()
+                        .HasForeignKey("SubscriptionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_billing_invoices_subscriptions_subscription_id");
+                });
+
+            modelBuilder.Entity("Pos.Cloud.Billing.BillingInvoiceLine", b =>
+                {
+                    b.HasOne("Pos.Cloud.Billing.BillingInvoice", null)
+                        .WithMany()
+                        .HasForeignKey("InvoiceId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_billing_invoice_lines_billing_invoices_invoice_id");
+                });
+
+            modelBuilder.Entity("Pos.Cloud.Billing.BillingPayment", b =>
+                {
+                    b.HasOne("Pos.Cloud.Billing.BillingInvoice", null)
+                        .WithMany()
+                        .HasForeignKey("InvoiceId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_billing_payments_billing_invoices_invoice_id");
+                });
+
+            modelBuilder.Entity("Pos.Cloud.Billing.LicenseIssue", b =>
+                {
+                    b.HasOne("Pos.Cloud.Organization", null)
+                        .WithMany()
+                        .HasForeignKey("OrganizationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_license_issues_organizations_organization_id");
+                });
+
+            modelBuilder.Entity("Pos.Cloud.Billing.Subscription", b =>
+                {
+                    b.HasOne("Pos.Cloud.Organization", null)
+                        .WithMany()
+                        .HasForeignKey("OrganizationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_subscriptions_organizations_organization_id");
+
+                    b.HasOne("Pos.Cloud.Billing.Plan", null)
+                        .WithMany()
+                        .HasForeignKey("PlanId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_subscriptions_plans_plan_id");
+                });
+
+            modelBuilder.Entity("Pos.Cloud.Billing.SubscriptionAddon", b =>
+                {
+                    b.HasOne("Pos.Cloud.Billing.PlanAddon", null)
+                        .WithMany()
+                        .HasForeignKey("AddonId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_subscription_addons_plan_addons_addon_id");
+
+                    b.HasOne("Pos.Cloud.Organization", null)
+                        .WithMany()
+                        .HasForeignKey("OrganizationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_subscription_addons_organizations_organization_id");
+
+                    b.HasOne("Pos.Cloud.Billing.Subscription", null)
+                        .WithMany()
+                        .HasForeignKey("SubscriptionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_subscription_addons_subscriptions_subscription_id");
+                });
+
+            modelBuilder.Entity("Pos.Cloud.Billing.SubscriptionEvent", b =>
+                {
+                    b.HasOne("Pos.Cloud.Billing.Subscription", null)
+                        .WithMany()
+                        .HasForeignKey("SubscriptionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_subscription_events_subscriptions_subscription_id");
+                });
+
+            modelBuilder.Entity("Pos.Cloud.Billing.SubscriptionRequest", b =>
+                {
+                    b.HasOne("Pos.Cloud.Organization", null)
+                        .WithMany()
+                        .HasForeignKey("OrganizationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_subscription_requests_organizations_organization_id");
+                });
+
+            modelBuilder.Entity("Pos.Cloud.Billing.TerminalRevocation", b =>
+                {
+                    b.HasOne("Pos.Cloud.Branch", null)
+                        .WithMany()
+                        .HasForeignKey("OrganizationId", "BusinessId", "BranchId")
+                        .HasPrincipalKey("OrganizationId", "BusinessId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_terminal_revocations_branches_organization_id_business_id_b~");
                 });
 
             modelBuilder.Entity("Pos.Cloud.Branch", b =>

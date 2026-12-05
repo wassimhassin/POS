@@ -121,6 +121,7 @@ public static class CloudApi
         Qr.QrApi.MapPublic(v1);
         Qr.QrApi.MapGateway(v1);
         Stock.StockApi.MapGateway(v1); // Phase 2.4G
+        Billing.BillingApi.MapGateway(v1); // Phase 2.5
 
         // Cloud users (sessions); separate from the gateway and report-key schemes.
         AuthApi.Map(v1);

@@ -62,6 +62,7 @@ internal static class CloudHost
             builder.Services.AddSingleton<IAuthMailer>(sp => sp.GetRequiredService<QueuedMailer>());
             builder.Services.AddHostedService<MailDispatcher>();
             builder.Services.AddHostedService<AuthMaintenance>();
+            builder.Services.AddHostedService<Billing.BillingReminderWorker>(); // Phase 2.5
         }
         else
         {
@@ -78,6 +79,15 @@ internal static class CloudHost
         builder.Services.AddScoped<Stock.StockCloud>();
         builder.Services.AddScoped<Sales.SalesAnalytics>();
         builder.Services.AddScoped<Sales.DashboardService>();
+        // Phase 2.5 (doc 30): subscriptions, entitlements, licenses, manual billing.
+        builder.Services.AddSingleton(Billing.BillingSettings.FromEnvironment(Environment.GetEnvironmentVariable));
+        builder.Services.AddSingleton<Billing.IBillingProvider, Billing.ManualBillingProvider>();
+        builder.Services.AddScoped<Billing.EntitlementService>();
+        builder.Services.AddScoped<Billing.BillingReminders>();
+        builder.Services.AddScoped<Billing.LicenseIssuer>();
+        builder.Services.AddScoped<Billing.SubscriptionService>();
+        builder.Services.AddScoped<Billing.TerminalRevocations>();
+        builder.Services.AddScoped<Billing.BillingAdmin>();
         builder.Services.AddSingleton<Qr.QrSignals>();
         builder.Services.AddIdentityCore<CloudUser>(o =>
             {

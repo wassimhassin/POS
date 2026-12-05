@@ -61,6 +61,13 @@ public sealed partial class OrderService(GatewayStore store, PrintQueue printQue
     /// <summary>Phase 2.4G: stock checks (oversell) and deductions (payment) run inside the order transactions.</summary>
     public StockService? Stock { get; set; }
 
+    /// <summary>
+    /// Phase 2.5 (doc 30): the signed license. New sales (new order, more items, sending to preparation) need an active
+    /// subscription; paying, discounting, refunding or cancelling what is open never does. Checked inside the operation, after
+    /// its idempotency check: a retried operation that was already committed is still answered.
+    /// </summary>
+    public LicenseService? Licensing { get; set; }
+
     /// <summary>Phase 2.4D: an operation created, cancelled or corrected preparation tickets of these orders.</summary>
     public Action<IReadOnlyList<string>>? PrepChanged { get; set; }
 
@@ -114,6 +121,7 @@ public sealed partial class OrderService(GatewayStore store, PrintQueue printQue
         var label = ValidateLabel(request.Label);
         return Execute(session, actor, "create_order", null, request.OperationId, request, (connection, tx, now) =>
         {
+            Licensing?.EnsureCanSell();
             var id = Guid.NewGuid().ToString("D");
             var number = Convert.ToInt32(GatewayStore.Scalar(connection, tx, "SELECT COALESCE(MAX(number), 0) + 1 FROM shared_orders;"), CultureInfo.InvariantCulture);
             var currency = GatewayStore.Scalar(connection, tx, """
@@ -153,6 +161,7 @@ public sealed partial class OrderService(GatewayStore store, PrintQueue printQue
 
         return Execute(session, actor, "add_item", orderId, request.OperationId, request, (connection, tx, now) =>
         {
+            Licensing?.EnsureCanSell();
             var order = RequireOpen(connection, tx, orderId);
             var existing = order.Lines.FirstOrDefault(l => l.ProductId == request.ProductId);
             if (existing is not null)
@@ -221,6 +230,7 @@ public sealed partial class OrderService(GatewayStore store, PrintQueue printQue
         RequireId(orderId, "order_not_found");
         var result = Execute(session, actor, "submit", orderId, request.OperationId, request, (connection, tx, now) =>
         {
+            Licensing?.EnsureCanSell();
             var order = LoadOrder(connection, tx, orderId) ?? throw NotFound();
             if (order.Status == SharedOrderStatus.Cancelled)
             {

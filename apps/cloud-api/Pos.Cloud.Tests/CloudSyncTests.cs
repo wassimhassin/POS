@@ -263,12 +263,22 @@ public sealed class CloudSyncTests : IAsyncLifetime
 
         // Back to the Phase 1.3 schema (no outbox), as an already-deployed gateway would be.
         await branch.Gateway.KillAsync();
-        branch.ExecuteGatewaySql("DROP TABLE recovery_state; DROP TABLE recovery_quarantine; DROP TABLE backup_config; DROP TABLE backup_runs; " +
+        branch.ExecuteGatewaySql(
+            // Migrations 16 → 11 first (newest first), then 10 → 2: the database is exactly a Phase 1.3 one again.
+            "DROP TABLE license_state; DROP TABLE license_keys; " + // 16 (Phase 2.5)
+            "DROP TABLE terminal_publication; " + // 15 (Phase 2.4H)
+            "DROP TABLE stock_inventories; DROP TABLE stock_operations; DROP TABLE stock_movements; DROP TABLE stock_items; DROP TABLE stock_state; " + // 14
+            "DROP TABLE qr_requests; DROP TABLE qr_state; ALTER TABLE products DROP COLUMN qr_enabled; " + // 13
+            "DROP TABLE waiter_devices; ALTER TABLE terminals DROP COLUMN kind; " + // 12
+            "DROP TABLE kds_devices; DROP TABLE print_job_acks; DROP TABLE printer_revisions; DROP TABLE printers; DROP TABLE side_operations; " + // 11
+            "DROP TABLE prep_events; DROP TABLE prep_tickets; DROP TABLE order_line_voids; " +
+            "DROP TRIGGER shared_order_lines_sent_update; ALTER TABLE shared_order_lines DROP COLUMN note; ALTER TABLE shared_order_lines DROP COLUMN voided_quantity; " +
+            "DROP TABLE recovery_state; DROP TABLE recovery_quarantine; DROP TABLE backup_config; DROP TABLE backup_runs; " +
             "DROP TABLE sync_outbox; DROP TABLE cloud_link; DROP TABLE sync_state; " +
             "DROP TRIGGER products_cloud_managed_insert; DROP TRIGGER products_cloud_managed_update; DROP TRIGGER products_cloud_managed_delete; " +
             "DROP TABLE catalog_state; DROP TABLE catalog_categories; DROP TABLE catalog_history; DROP TABLE catalog_write_guard; " +
             // Phase 2.4C (migration 10): tables & orders.
-            "DROP TRIGGER shared_orders_closed_final; DROP TRIGGER shared_order_lines_sent_update; DROP TRIGGER shared_order_lines_sent_delete; " +
+            "DROP TRIGGER shared_orders_closed_final; DROP TRIGGER shared_order_lines_sent_delete; " +
             "DROP INDEX ux_shared_orders_table; DROP INDEX ix_shared_orders_created; DROP TABLE floor_revisions; DROP TABLE floor_tables; " +
             "DROP TABLE floor_spaces; DROP TABLE floor_state; DROP TABLE cash_report_prints; " +
             string.Concat(new[] { "mode", "table_id", "table_number", "space_name", "covers", "customer_name", "bill_requested_at", "merged_into_id",

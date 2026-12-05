@@ -1,4 +1,5 @@
 import type { ChangeEvent, MouseEvent, RefObject } from 'react';
+import { licensePill } from './subscriptionVm';
 import type { OperatorInfo, OrderMode, PrepStatus, Product, SharedOrder, StaffPermission } from '../bridge/contracts';
 import { fmt, METHOD_NAMES } from '../checkout/checkoutMath';
 import type { settingsVals } from './settingsVm';
@@ -149,6 +150,8 @@ export interface PosData {
   canEditFloor: boolean;
   /** Phase 2.4G: the order view's tile stock (design skTile), per product id; absent = not tracked. */
   stockTiles?: ReadonlyMap<string, import('./useStockCtl').StockTile>;
+  /** Phase 2.5: the branch's subscription (gateway's signed license). */
+  license?: import('../bridge/contracts').TillLicense | null;
 }
 
 type Tap = (e?: MouseEvent<HTMLElement>) => void;
@@ -398,13 +401,16 @@ export function buildPosVm(d: PosData, u: PosUi, a: PosActions, refs: PosRefs, s
   const curOrder = t.orderId ? (d.orders.find((o) => o.id === t.orderId) ?? null) : null;
 
   // ------------------------------------------------------------ header (shared chrome)
+  const lp = licensePill(d.license ?? null); // Phase 2.5: the design's subscription states in the pill
   const nw = !d.connected
     ? { label: 'Gateway indisponible', icon: NW_ICONS.gw, bg: 'var(--dangerSoft)', color: 'var(--dangerInk)', dot: 'var(--danger)', spin: false }
-    : d.printAttention > 0
+    : lp && d.license && !d.license.canSell
+      ? lp
+      : d.printAttention > 0
       ? { label: `Impression · ${d.printAttention} à vérifier`, icon: 'M7 8.5V4h10v4.5M7 16.5H4.5v-6a2 2 0 0 1 2-2h11a2 2 0 0 1 2 2v6H17M7 13.5h10V20H7z', bg: 'var(--accentSoft)', color: 'var(--accentInk)', dot: 'var(--accent)', spin: false }
       : d.pending > 0
         ? { label: `Synchronisation · ${d.pending} en attente`, icon: NW_ICONS.sync, bg: 'var(--sunken)', color: 'var(--ink)', dot: 'var(--accent)', spin: true }
-        : { label: '', icon: NW_ICONS.cloud, bg: 'var(--sunken)', color: 'var(--ink2)', dot: 'var(--ok)', spin: false };
+        : (lp ?? { label: '', icon: NW_ICONS.cloud, bg: 'var(--sunken)', color: 'var(--ink2)', dot: 'var(--ok)', spin: false });
   const header = {
     bizName: d.bizName,
     bizMark: (d.bizName.trim()[0] ?? '·').toLowerCase(),

@@ -50,7 +50,7 @@ public static class StockEvents
 /// (in-app notifications; email for out-of-stock to members who opted in), and queues the dashboard's changes as commands
 /// the gateway pulls and applies in order (their outcome comes back as events).
 /// </summary>
-public sealed partial class StockCloud(CloudDb db, IAuthMailer mailer, AuthSettings auth, TimeProvider time, ILogger<StockCloud> logger)
+public sealed partial class StockCloud(CloudDb db, IAuthMailer mailer, AuthSettings auth, TimeProvider time, Billing.EntitlementService entitlements, ILogger<StockCloud> logger)
 {
     private const int MaxMovements = 500;
 
@@ -138,6 +138,7 @@ public sealed partial class StockCloud(CloudDb db, IAuthMailer mailer, AuthSetti
         {
             var branch = await db.Branches.AsNoTracking().SingleOrDefaultAsync(b => b.Id == branchId && b.BusinessId == businessId && b.ArchivedAt == null, ct)
                 ?? throw OrganizationAccessFilter.NotFound();
+            await entitlements.RequireFeatureAsync(member.OrganizationId, Pos.Sync.Features.Stock, ct); // Phase 2.5
             if (request.ProductId is { } pid && (!Guid.TryParseExact(pid, "D", out var productGuid)
                 || !await db.CatalogProducts.AsNoTracking().AnyAsync(p => p.BusinessId == businessId && p.Id == productGuid && p.ArchivedAt == null, ct)))
             {

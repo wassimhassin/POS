@@ -178,7 +178,7 @@ public sealed partial class ReportKeyHandler(
 /// dropped connection) returns the same registration instead of an error, so the gateway can retry safely;
 /// any other key still gets invalid_code. Concurrent attempts are serialized by the code row lock.
 /// </summary>
-public sealed partial class GatewayRegistration(CloudDb db, TimeProvider time, ILogger<GatewayRegistration> logger)
+public sealed partial class GatewayRegistration(CloudDb db, TimeProvider time, Billing.EntitlementService entitlements, Billing.LicenseIssuer licenses, ILogger<GatewayRegistration> logger)
 {
     /// <summary>How long after first use the same key may replay a code (a gateway retries within minutes; offline gateways for days).</summary>
     public static readonly TimeSpan ReplayWindow = TimeSpan.FromDays(7);
@@ -273,6 +273,9 @@ public sealed partial class GatewayRegistration(CloudDb db, TimeProvider time, I
             throw Lifecycle.BranchArchivedError();
         }
 
+        // Phase 2.5 (doc 30): a code issued before the subscription expired cannot activate a main till after it (not consumed).
+        await entitlements.RequireActiveAsync(organizationId, ct);
+
         // One active gateway per branch: a second registration is refused unless the code was issued as an
         // explicit replacement, which revokes the previous credential in the same transaction (audited in the log).
         var active = await db.GatewayCredentials
@@ -326,7 +329,7 @@ public sealed partial class GatewayRegistration(CloudDb db, TimeProvider time, I
                            where b.Id == code.BranchId
                            select new { Branch = b.Name, Business = bu.Name, Organization = o.Name }).SingleAsync(ct);
         return new RegisterGatewayResponse(gatewayId.ToString("D"), code.OrganizationId.ToString("D"), names.Organization,
-            code.BusinessId.ToString("D"), names.Business, code.BranchId.ToString("D"), names.Branch);
+            code.BusinessId.ToString("D"), names.Business, code.BranchId.ToString("D"), names.Branch, await licenses.TrustedKeysAsync(ct));
     }
 
     private static CloudException Invalid() => new(401, "invalid_code", "Code de provisionnement invalide, expiré ou déjà utilisé, ou preuve de clé invalide.");

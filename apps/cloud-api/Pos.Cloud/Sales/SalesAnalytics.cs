@@ -59,7 +59,7 @@ public sealed record CashSessionView(string Id, string BranchId, string BranchNa
     string? ClosedBy, long FloatMinor, long? ExpectedMinor, long? CountedMinor, long? DifferenceMinor, string? DiffReason, string? ApprovedBy, long CashInMinor, long CashOutMinor);
 
 /// <summary>Phase 2.4H: sales analytics, transactions, cash sessions and CSV reports of a business (sales.read / sales.export).</summary>
-public sealed class SalesAnalytics(CloudDb db, TimeProvider time)
+public sealed class SalesAnalytics(CloudDb db, TimeProvider time, Billing.EntitlementService entitlements)
 {
     public const int MaxDays = 366;
     private static readonly StringComparer French = StringComparer.Create(CultureInfo.GetCultureInfo("fr-FR"), false);
@@ -266,6 +266,13 @@ public sealed class SalesAnalytics(CloudDb db, TimeProvider time)
     public Task<(string FileName, byte[] Content)> CsvAsync(MemberAccess member, Guid businessId, Guid? branchId, string kind, DateOnly from, DateOnly to, CancellationToken ct) =>
         ScopedAsync(member, businessId, branchId, async (business, branches, effective) =>
         {
+            // Phase 2.5: exports are a plan feature; reading the figures on screen never is (historical data stays accessible).
+            var plan = await entitlements.CurrentAsync(member.OrganizationId, ct);
+            if (!plan.Has(Pos.Sync.Features.Exports))
+            {
+                throw new CloudException(403, "feature_unavailable", $"Les exports CSV ne sont pas inclus dans la formule {plan.PlanName}. Changez de formule depuis Abonnement.");
+            }
+
             var all = effective is null;
             var br = effective ?? Guid.Empty;
             var csv = new StringBuilder("﻿");

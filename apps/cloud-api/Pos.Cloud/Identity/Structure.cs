@@ -67,7 +67,7 @@ public static class StructureEvents
 /// organization, is indistinguishable from one that does not exist (404). Creations are serialized per organization
 /// (row lock) with renames; renames are also conditional on the expected version (409 version_conflict).
 /// </summary>
-public sealed class StructureService(CloudDb db, TimeProvider time)
+public sealed class StructureService(CloudDb db, TimeProvider time, Billing.EntitlementService entitlements)
 {
     public const int MaxNameLength = 120;
     public const int MaxBusinesses = 100;
@@ -136,6 +136,7 @@ public sealed class StructureService(CloudDb db, TimeProvider time)
         }
 
         await LockOrganizationAsync(member.OrganizationId, ct);
+        await entitlements.RequireBusinessSlotAsync(member.OrganizationId, ct); // Phase 2.5: the plan's businesses
         if (await db.Businesses.CountAsync(b => b.OrganizationId == member.OrganizationId, ct) >= MaxBusinesses)
         {
             throw new CloudException(409, StructureErrors.LimitReached, $"Nombre maximal d'entreprises atteint ({MaxBusinesses}).");
@@ -251,6 +252,8 @@ public sealed class StructureService(CloudDb db, TimeProvider time)
             throw new CloudException(409, StructureErrors.LimitReached, $"Nombre maximal de succursales atteint ({MaxBranches}).");
         }
 
+        await entitlements.RequireBranchSlotAsync(member.OrganizationId, ct); // Phase 2.5: the plan's branches
+
         if (Taken(await db.Branches.Where(b => b.OrganizationId == member.OrganizationId && b.BusinessId == businessId).Select(b => b.Name).ToListAsync(ct), name))
         {
             throw NameTaken();
@@ -317,6 +320,7 @@ public sealed class StructureService(CloudDb db, TimeProvider time)
             throw Lifecycle.BranchArchivedError();
         }
 
+        await entitlements.RequireActiveAsync(member.OrganizationId, ct); // Phase 2.5: no new main till on an expired or suspended subscription
         var code = GatewayRegistration.NewCode();
         var now = time.GetUtcNow();
         var expiresAt = now.Add(ActivationCodeValidity);
@@ -374,6 +378,10 @@ public sealed class StructureService(CloudDb db, TimeProvider time)
         await LockOrganizationAsync(member.OrganizationId, ct);
         var current = await db.Businesses.AsNoTracking().SingleAsync(b => b.Id == businessId, ct);
         CheckTransition(current.Version, request.ExpectedVersion, current.ArchivedAt, archive);
+        if (!archive)
+        {
+            await entitlements.RequireBusinessSlotAsync(member.OrganizationId, ct); // Phase 2.5
+        }
         var now = time.GetUtcNow();
         DateTimeOffset? archivedAt = archive ? now : null;
         var updated = await db.Businesses
@@ -407,6 +415,11 @@ public sealed class StructureService(CloudDb db, TimeProvider time)
         if (!archive && current.BusinessArchivedAt is not null)
         {
             throw Lifecycle.BusinessArchivedError();
+        }
+
+        if (!archive)
+        {
+            await entitlements.RequireBranchSlotAsync(member.OrganizationId, ct); // Phase 2.5
         }
 
         var now = time.GetUtcNow();

@@ -27,13 +27,6 @@ public sealed record BusinessStatus(string BusinessId, string Today, string Time
 
 public sealed record AuditEntry(string Id, DateTimeOffset At, string Event, string? Actor, string? Target, string? Details, string? Ip);
 
-public sealed record UsageItem(string Key, string Label, int Value);
-
-/// <summary>
-/// Phase 2.4H: what the organization uses today (no billing yet: plans, invoices and payment arrive in Phase 2.5).
-/// </summary>
-public sealed record SubscriptionInfo(string Status, string? Plan, string Message, IReadOnlyList<UsageItem> Usage, IReadOnlyList<UsageItem> Features);
-
 public sealed record BranchSettingsRequest(int ExpectedVersion, string TimeZone);
 
 public static class DashboardEvents
@@ -177,35 +170,6 @@ public sealed class DashboardService(CloudDb db, TimeProvider time)
         }, ct);
     }
 
-    public async Task<SubscriptionInfo> SubscriptionAsync(MemberAccess member, CancellationToken ct)
-    {
-        ArgumentNullException.ThrowIfNull(member);
-        return await db.InTenantAsync(member.OrganizationId, async () =>
-        {
-            var org = member.OrganizationId;
-            var usage = new List<UsageItem>
-            {
-                new("businesses", "Entreprises", await db.Businesses.CountAsync(b => b.OrganizationId == org && b.ArchivedAt == null, ct)),
-                new("branches", "Établissements", await db.Branches.CountAsync(b => b.OrganizationId == org && b.ArchivedAt == null, ct)),
-                new("gateways", "Caisses principales actives", await db.GatewayCredentials.CountAsync(g => g.OrganizationId == org && g.RevokedAt == null, ct)),
-                new("tills", "Caisses", await db.BranchTerminals.CountAsync(t => t.OrganizationId == org && t.Status == "active" && t.Kind == "till", ct)),
-                new("phones", "Téléphones serveurs", await db.BranchTerminals.CountAsync(t => t.OrganizationId == org && t.Status == "active" && t.Kind == "waiter", ct)),
-                new("members", "Comptes du tableau de bord", await db.OrganizationMemberships.CountAsync(m => m.OrganizationId == org && m.RevokedAt == null, ct)),
-                new("staff", "Équipe de caisse", await db.StaffMembers.CountAsync(s => s.OrganizationId == org && s.DeactivatedAt == null, ct)),
-                new("products", "Produits à la carte", await db.CatalogProducts.CountAsync(p => p.OrganizationId == org && p.ArchivedAt == null, ct)),
-            };
-            var features = new List<UsageItem>
-            {
-                new("qr", "Commande QR · établissements ouverts", await db.BranchQrSettings.CountAsync(q => q.OrganizationId == org && q.Enabled, ct)),
-                new("stock", "Stocks · produits suivis", await db.BranchStockItems.CountAsync(s => s.OrganizationId == org && s.Tracked, ct)),
-                new("floor", "Plans de salle publiés", await db.BranchFloors.CountAsync(f => f.OrganizationId == org, ct)),
-            };
-            return new SubscriptionInfo("unbilled", null,
-                "Toutes les fonctionnalités sont incluses pendant la phase de lancement. Formules, factures et paiement en ligne arrivent avec la facturation (phase 2.5).",
-                usage, features);
-        }, ct);
-    }
-
     private static DateTime Local(DateTimeOffset t, string zone) => TimeZoneInfo.ConvertTime(t, SalesAnalytics.Zone(zone)).DateTime;
 
     private static string Money(long minor) => (minor / 1000m).ToString("0.000", CultureInfo.GetCultureInfo("fr-FR"));
@@ -259,9 +223,6 @@ public static class DashboardApi
         organization.MapGet("/audit", (int? limit, DateTimeOffset? before, HttpContext h, DashboardService s, CancellationToken ct) => s.AuditAsync(Member(h), limit, before, ct))
             .RequirePermission(Permissions.AuditRead).WithName("ListAuditEvents").WithTags("Dashboard")
             .WithSummary("The organization's security history, newest first.").Produces<List<AuditEntry>>();
-        organization.MapGet("/subscription", (HttpContext h, DashboardService s, CancellationToken ct) => s.SubscriptionAsync(Member(h), ct))
-            .RequirePermission(Permissions.OrganizationRead).WithName("GetSubscription").WithTags("Dashboard")
-            .WithSummary("Subscription status and what the organization uses (billing arrives in Phase 2.5).").Produces<SubscriptionInfo>();
     }
 
     /// <summary>Validates from/to (and prevFrom/prevTo when given): ISO dates, from ≤ to, at most a year.</summary>

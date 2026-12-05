@@ -277,9 +277,9 @@ public sealed class DashboardTests : IAsyncLifetime
         Assert.Equal(11_500L, L(utc.GetProperty("current"), "netMinor")); // O3 (23:30 UTC) is now the 10th
         var audit = await Auth.JsonAsync(await _owner.GetAsync($"{Org}/audit?limit=20"), HttpStatusCode.OK);
         Assert.Contains(audit.EnumerateArray(), e => e.GetProperty("event").GetString() == "branch_settings_changed");
-        var sub = await Auth.JsonAsync(await _owner.GetAsync($"{Org}/subscription"), HttpStatusCode.OK);
-        Assert.Equal("unbilled", sub.GetProperty("status").GetString());
-        Assert.Equal(2, sub.GetProperty("usage").EnumerateArray().Single(u => u.GetProperty("key").GetString() == "branches").GetProperty("value").GetInt32());
+        var sub = await Auth.JsonAsync(await _owner.GetAsync($"{Org}/subscription"), HttpStatusCode.OK); // Phase 2.5: a trial starts by itself
+        Assert.Equal("trial", sub.GetProperty("status").GetString());
+        Assert.Equal(2, sub.GetProperty("limits").EnumerateArray().Single(u => u.GetProperty("key").GetString() == "branches").GetProperty("used").GetInt32());
     }
 
     [Fact]

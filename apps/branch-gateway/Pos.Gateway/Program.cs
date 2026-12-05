@@ -313,6 +313,8 @@ try
                 { IsLinked: false } => $"Cloud : liaison en attente vers {link.CloudUrl} (code à usage unique fourni le {link.RequestedAt}).",
                 _ => $"Cloud : lié à {link.CloudUrl} — passerelle {link.GatewayId}, organisation {link.OrganizationName} ({link.OrganizationId}), entreprise {link.BusinessName} ({link.BusinessId})",
             });
+            var lic = new LicenseService(store, TimeProvider.System, loggerFactory.CreateLogger<LicenseService>()).Status();
+            Console.WriteLine($"Abonnement : {lic.Label} — {lic.Detail}{(lic.CanSell ? "" : " (ventes suspendues)")}");
             var sync = store.GetSyncStatus();
             Console.WriteLine($"Synchronisation : {sync.AckedSequence}/{sync.LastSequence} acquittés, {sync.Pending} en attente, dernier succès {sync.LastSuccessAt ?? "-"}");
             if (sync.LastError is not null)
@@ -529,6 +531,18 @@ static async Task<int> RunAsync(GatewayStore store, Cli options, string dataDir,
     }
 #endif
     builder.Services.AddSingleton(orders);
+    // Phase 2.5 (doc 30): the signed offline license (entitlements, device limits, validity) enforced on the branch.
+    var licensing = new LicenseService(store, TimeProvider.System, loggerFactory.CreateLogger<LicenseService>())
+    {
+#if DEBUG
+        ClockOffset = TimeSpan.FromHours(double.Parse(Environment.GetEnvironmentVariable("POS_GATEWAY_FAULT_CLOCK_OFFSET_HOURS") ?? "0", CultureInfo.InvariantCulture)),
+#endif
+    };
+    orders.Licensing = licensing;
+    syncWorker.Licensing = licensing;
+    store.DeviceGuard = licensing.EnsureDeviceSlot;
+    KdsService.FeatureGuard = licensing.EnsureFeature;
+    builder.Services.AddSingleton(licensing);
     // Phase 2.4G (doc 28): stock (gateway authority), checked and deducted inside the order transactions.
     var stock = new StockService(store, loggerFactory.CreateLogger<StockService>()) { OutboxAppended = syncWorker.Signal };
     orders.Stock = stock;

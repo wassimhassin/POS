@@ -20,6 +20,8 @@ public static class Tenancy
         "cash_sessions", "cash_movements", "cash_counts", "branch_floors",
         "branch_qr_settings", "qr_table_codes", "qr_sessions", "qr_submissions",
         "branch_terminals", "branch_stock_items", "branch_stock_states", "stock_movements", "stock_commands", "notifications", "notification_reads", "notification_preferences",
+        "subscriptions", "subscription_addons", "billing_invoices", "billing_invoice_lines", "billing_payments", "subscription_events",
+        "subscription_requests", "terminal_revocations", "license_issues",
     ];
 
     /// <summary>The security log: account rows (no organization) and organization rows inside their tenant.</summary>
@@ -31,11 +33,17 @@ public static class Tenancy
         "users", "user_claims", "user_logins", "user_tokens", "user_sessions", "auth_tokens", "user_mfa", "user_recovery_codes",
     ];
 
+    /// <summary>
+    /// Phase 2.5 (doc 30): platform reference data, not owned by any organization and holding no customer data: the plan
+    /// and add-on catalog (read by every tenant) and the license signing keys (private keys encrypted with the data key ring).
+    /// </summary>
+    public static readonly IReadOnlyList<string> PlatformTables = ["plans", "plan_addons", "license_signing_keys"];
+
     /// <summary>Functions the runtime role must be able to execute (granted at deploy time; PUBLIC has none).</summary>
     public static readonly IReadOnlyList<string> Functions =
     [
         "app_current_organization()", "app_enter_tenant(uuid)", "app_gateway_credential(uuid)", "app_report_key(uuid, text)",
-        "app_provisioning_code_organization(text)", "app_gateway_key_registered(text)", "app_invitation_organization(bytea)",
+        "app_provisioning_code_organization(text)", "app_gateway_key_registered(text)", "app_invitation_organization(bytea)", "app_billing_due()",
         "app_session_memberships(uuid, uuid)", "app_purge_expired_invitations(timestamp with time zone, integer)",
         "app_qr_code(text)", "app_qr_session(text)",
     ];
@@ -230,7 +238,7 @@ internal static class RowLevelSecurity
         {
             var expected = Tenancy.TenantTables.Contains(table.Name, StringComparer.Ordinal) ? Expected.Tenant
                 : table.Name == Tenancy.AuditTable ? Expected.Audit
-                : Tenancy.AccountTables.Contains(table.Name, StringComparer.Ordinal) ? Expected.Account
+                : Tenancy.AccountTables.Contains(table.Name, StringComparer.Ordinal) || Tenancy.PlatformTables.Contains(table.Name, StringComparer.Ordinal) ? Expected.Account
                 : Expected.Unknown;
             if (expected == Expected.Unknown)
             {
@@ -331,6 +339,19 @@ public static class PlatformRole
         ["report_keys"] = [Insert],
         ["auth_tokens"] = [Insert],
         ["auth_audit_events"] = [Insert],
+        // Phase 2.5 (doc 30): platform billing administration (plans, subscriptions, invoices, manual payments, revocations).
+        ["plans"] = [Select, Insert, Update],
+        ["plan_addons"] = [Select, Insert, Update],
+        ["subscriptions"] = [Select, Insert, Update],
+        ["subscription_addons"] = [Select, Insert, Update],
+        ["billing_invoices"] = [Select, Insert, Update],
+        ["billing_invoice_lines"] = [Select, Insert],
+        ["billing_payments"] = [Select, Insert],
+        ["subscription_events"] = [Select, Insert],
+        ["subscription_requests"] = [Select, Update],
+        ["terminal_revocations"] = [Select, Insert],
+        ["branch_terminals"] = [Select],
+        ["notifications"] = [Insert], // renewal reminders (billing-reminders); never users or memberships (doc 16)
     };
 
     /// <summary>The deploy-time grants for <paramref name="role"/> (an SQL identifier chosen by the operator).</summary>

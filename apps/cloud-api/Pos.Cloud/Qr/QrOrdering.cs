@@ -96,7 +96,7 @@ public sealed class QrSignals
 /// prices, and submit orders that are stored and delivered to the branch gateway in sequence. Only the gateway's reports
 /// change a submission's status; new submissions are refused when the gateway has not polled within the presence window.
 /// </summary>
-public sealed partial class QrService(CloudDb db, SecretKeyRing keys, AuthSettings auth, QrSignals signals, TimeProvider time, ILogger<QrService> logger)
+public sealed partial class QrService(CloudDb db, SecretKeyRing keys, AuthSettings auth, QrSignals signals, TimeProvider time, Billing.EntitlementService entitlements, ILogger<QrService> logger)
 {
     public const string CookieName = "__Host-pos_qr";
     public static readonly TimeSpan SessionLifetime = TimeSpan.FromHours(2);
@@ -453,6 +453,11 @@ public sealed partial class QrService(CloudDb db, SecretKeyRing keys, AuthSettin
         return await db.InTenantAsync(member.OrganizationId, async () =>
         {
             var now = time.GetUtcNow();
+            if (request.Enabled)
+            {
+                await entitlements.RequireFeatureAsync(member.OrganizationId, Pos.Sync.Features.QrOrdering, ct); // Phase 2.5
+            }
+
             var settings = await EnsureSettingsAsync(member.OrganizationId, businessId, branchId, now, ct);
             var updated = await db.BranchQrSettings.Where(s => s.BranchId == branchId && s.Version == request.ExpectedVersion)
                 .ExecuteUpdateAsync(u => u.SetProperty(s => s.Enabled, request.Enabled).SetProperty(s => s.Mode, request.Mode)

@@ -184,6 +184,7 @@ public sealed partial class QrService(GatewayStore store, OrderService orders, I
     {
         RequireId(id);
         EnsureTerminal();
+        orders.Licensing?.EnsureCanSell(); // Phase 2.5: a QR request is a new sale
         var identity = store.GetIdentity() ?? throw new GatewayException(409, "not_initialized", "Passerelle non initialisée.");
         var session = new TerminalSession(TerminalId, TerminalName, identity.BranchId, DateTimeOffset.MaxValue);
         for (var attempt = 0; ; attempt++)

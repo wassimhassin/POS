@@ -21,6 +21,9 @@ public sealed class KdsService(GatewayStore store, TimeProvider time)
     public const string CookieName = "pos_kds";
     public const string CsrfHeader = "X-KDS-Request";
     public static readonly TimeSpan PairingLifetime = TimeSpan.FromMinutes(10);
+
+    /// <summary>Phase 2.5 (doc 30): set by the host to the license's feature check (one gateway per process).</summary>
+    public static Action<string>? FeatureGuard { get; set; }
     public static readonly TimeSpan DeviceLifetime = TimeSpan.FromDays(180);
     private const string CodeAlphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 
@@ -80,6 +83,7 @@ public sealed class KdsService(GatewayStore store, TimeProvider time)
             throw Invalid();
         }
 
+        FeatureGuard?.Invoke(Pos.Sync.Features.Kds); // Phase 2.5: kitchen and bar displays are a plan feature
         var token = Base64Url(RandomNumberGenerator.GetBytes(32));
         string id;
         lock (store.WriteLock)

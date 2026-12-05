@@ -40,6 +40,8 @@ export interface ShellArgs {
   notifs: NotificationInfo[];
   unread: number;
   email: string;
+  /** Phase 2.5: the subscription banner's tone (badge on Abonnement). */
+  billingTone: 'info' | 'warn' | 'err' | null;
   role: string;
   theme: 'light' | 'dark';
   toast: { text: string; icon: string; on: boolean };
@@ -76,7 +78,11 @@ export function shellValues(a: ShellArgs) {
   const branches = status?.branches.filter((b) => !b.archived) ?? [];
   const off = branches.filter((b) => b.gatewayActive && !b.online);
   const stockN = status?.alerts.filter((x) => x.type === 'stock').length ?? 0;
-  const badges: Record<string, { n: number; bg: string }> = { stock: { n: stockN, bg: 'var(--warn)' }, places: { n: off.length, bg: 'var(--neg)' } };
+  const badges: Record<string, { n: number; bg: string }> = {
+    stock: { n: stockN, bg: 'var(--warn)' },
+    places: { n: off.length, bg: 'var(--neg)' },
+    billing: { n: a.billingTone === 'err' || a.billingTone === 'warn' ? 1 : 0, bg: a.billingTone === 'err' ? 'var(--neg)' : 'var(--warn)' },
+  };
   const navGroups = NAV.map((g) => ({
     label: g.label,
     items: g.items.map(([id, label, icon]) => {
@@ -130,7 +136,7 @@ export function shellValues(a: ShellArgs) {
   };
   const notif = {
     unread: a.unread || null,
-    items: a.notifs.map((n) => ({ kind: n.kind, icon: n.kind === 'stock_out' ? 'remove_shopping_cart' : n.kind === 'stock_low' ? 'inventory_2' : 'notifications', title: n.title, body: n.body, time: ago(n.createdAt), fw: n.read ? 500 : 600, dot: n.read ? 0 : 1, open: () => a.openNotif(n) })),
+    items: a.notifs.map((n) => ({ kind: n.kind, icon: n.kind === 'stock_out' ? 'remove_shopping_cart' : n.kind === 'stock_low' ? 'inventory_2' : n.kind === 'billing' ? 'workspace_premium' : 'notifications', title: n.title, body: n.body, time: ago(n.createdAt), fw: n.read ? 500 : 600, dot: n.read ? 0 : 1, open: () => a.openNotif(n) })),
   };
   const name = a.email.split('@')[0]!.replace(/[._-]+/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
   const profileItems = [

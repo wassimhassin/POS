@@ -582,3 +582,18 @@ See [docs/28-STOCK-NOTIFICATIONS.md](docs/28-STOCK-NOTIFICATIONS.md).
 - **E2E:** `E2E_DASHBOARD_SCENARIO=overview|sales|catalog-team|places-settings|layout node tests/e2e/dashboard.mjs`.
 
 See [docs/29-OWNER-DASHBOARD.md](docs/29-OWNER-DASHBOARD.md).
+
+## Subscriptions, licensing & activation (Phase 2.5)
+
+- **Plans:** Essai (30-day trial, automatic), Essentiel, Pro, Multi-sites — monthly or annual (10 months), extra
+  businesses / branches / tills, add-ons (installation, assistance, hardware); features `qr_ordering`, `stock`,
+  `waiter_app`, `kds`, `exports`.
+- **Lifecycle:** trial → active → payment grace → expired (or suspended / cancelled); expiry stops new sales only,
+  history stays readable and open orders can still be paid.
+- **Branch license:** signed (ECDSA P-256) offline license enforced by the gateway: devices per branch, features,
+  revocations, offline grace, a licensing clock that never goes back; the tills show the design's subscription states.
+- **Billing:** manual for now (platform CLI: `request-apply`, `invoice-create`, `payment-confirm`, …), provider contract
+  ready for an online provider; dashboard module Abonnement, banner and renewal reminders (dashboard + email).
+- **E2E:** `E2E_SUBSCRIPTION_SCENARIO=dashboard|pos node tests/e2e/subscription.mjs`.
+
+See [docs/30-SUBSCRIPTIONS-LICENSING.md](docs/30-SUBSCRIPTIONS-LICENSING.md).

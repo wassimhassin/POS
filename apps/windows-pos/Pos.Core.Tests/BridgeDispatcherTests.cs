@@ -66,6 +66,7 @@ public sealed class BridgeDispatcherTests : IDisposable
                 "qr.accept", "qr.reject", // Phase 2.4F (doc 27)
                 "stock.get", "stock.move", "stock.settings", "stock.inventory.start", "stock.inventory.count", "stock.inventory.validate",
                 "stock.inventory.discard", // Phase 2.4G (doc 28)
+                "license.get", // Phase 2.5 (doc 30): read-only, the subscription state
             }.Order(StringComparer.Ordinal),
             _dispatcher.Commands.Order(StringComparer.Ordinal));
     }

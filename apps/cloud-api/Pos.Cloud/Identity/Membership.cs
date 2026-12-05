@@ -542,6 +542,7 @@ public static class MembershipApi
         Qr.QrApi.MapOwner(organization);
         Stock.StockApi.MapOwner(organization);
         Sales.DashboardApi.Map(organization); // Phase 2.4H
+        Billing.BillingApi.Map(organization); // Phase 2.5
 
         organization.MapGet("/access", (HttpContext h) => MembershipService.Access(Member(h)))
             .RequirePermission(Permissions.OrganizationRead)

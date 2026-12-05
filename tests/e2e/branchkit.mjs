@@ -353,7 +353,7 @@ export async function setup(session, { till = false, mode = 'approval' } = {}) {
   await waitUntil(async () => (await api('GET', qrUrl)).gatewayOnline, 'gateway presence confirmed', 30_000);
   if (mode === 'auto') await waitUntil(() => gwValue(`SELECT mode FROM qr_state`) === 'auto', 'automatic mode on the gateway', 30_000);
   const urlOf = (n) => issued.tables.find((t) => t.number === n).url;
-  return Object.assign(ctx, { api, P, orgId, businessId, branchId, qrUrl, urlOf, codeOf: (n) => urlOf(n).split('/').pop(), staff });
+  return Object.assign(ctx, { api, P, orgId, businessId, branchId, qrUrl, urlOf, codeOf: (n) => urlOf(n).split('/').pop(), staff, cloudCli, email });
 }
 
 /** Headless Edge for the scenarios that need a real page (contexts isolate each phone). */

@@ -380,6 +380,11 @@ public sealed partial class BridgeDispatcher
                 return await Gateway().RejectQrAsync(r.RequestId, r.Reason).ConfigureAwait(false);
             },
             // --- Phase 2.4G: stock (the gateway checks permissions; sensitive changes carry a manager's approval token). ---
+            ["license.get"] = async p =>
+            {
+                Read<EmptyPayload>(p);
+                return await Gateway().LicenseAsync().ConfigureAwait(false); // Phase 2.5: read-only, never blocked (the expired screen needs it)
+            },
             ["stock.get"] = async p =>
             {
                 Read<EmptyPayload>(p);

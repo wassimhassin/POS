@@ -90,6 +90,7 @@ public sealed class WaiterService(GatewayStore store, TimeProvider time)
                 id = update.ExecuteScalar() as string ?? throw Invalid();
             }
 
+            store.DeviceGuard?.Invoke(connection, tx, "waiter"); // Phase 2.5: plan feature and phones per branch
             using (var insert = GatewayStore.Command(connection, tx, """
                 INSERT INTO terminals (id, branch_id, name, public_key, status, enrolled_at, kind)
                 SELECT id, $branch, name, X'', 'active', $now, 'waiter' FROM waiter_devices WHERE id = $id;

@@ -787,6 +787,82 @@
         ]
       }
     },
+    "/v1/sync/license": {
+      "get": {
+        "tags": [
+          "Sync"
+        ],
+        "summary": "The authenticated gateway's signed license (entitlements, limits, validity, revoked devices) and the trusted keys.",
+        "operationId": "PullLicense",
+        "responses": {
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CloudError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CloudError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CloudError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CloudError"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LicensePull"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CloudError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "PosGateway": [ ]
+          }
+        ]
+      }
+    },
     "/v1/invitations/accept": {
       "post": {
         "tags": [
@@ -9378,9 +9454,9 @@
     "/v1/organizations/{organizationId}/subscription": {
       "get": {
         "tags": [
-          "Dashboard"
+          "Billing"
         ],
-        "summary": "Subscription status and what the organization uses (billing arrives in Phase 2.5).",
+        "summary": "The subscription: state, plan, period, limits and usage, features, add-ons, plans offered; invoices for owners.",
         "operationId": "GetSubscription",
         "responses": {
           "400": {
@@ -9448,7 +9524,298 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/SubscriptionInfo"
+                  "$ref": "#/components/schemas/SubscriptionView"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Session": [ ]
+          }
+        ]
+      }
+    },
+    "/v1/organizations/{organizationId}/subscription/requests": {
+      "post": {
+        "tags": [
+          "Billing"
+        ],
+        "summary": "Asks for a plan, billing interval, quantity or add-on change; applied by the platform once paid (manual billing).",
+        "operationId": "RequestSubscriptionChange",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SubscriptionChangeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CloudError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CloudError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CloudError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CloudError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CloudError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CloudError"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RequestView"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Session": [ ]
+          }
+        ]
+      }
+    },
+    "/v1/organizations/{organizationId}/subscription/requests/{requestId}": {
+      "delete": {
+        "tags": [
+          "Billing"
+        ],
+        "summary": "Withdraws an open change request.",
+        "operationId": "CancelSubscriptionRequest",
+        "parameters": [
+          {
+            "name": "requestId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CloudError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CloudError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CloudError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CloudError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CloudError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CloudError"
+                }
+              }
+            }
+          },
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "security": [
+          {
+            "Session": [ ]
+          }
+        ]
+      }
+    },
+    "/v1/organizations/{organizationId}/branches/{branchId}/terminals/{terminalId}/revoke": {
+      "post": {
+        "tags": [
+          "Billing"
+        ],
+        "summary": "Revokes a till or waiter phone; the branch applies it with its next license (signed).",
+        "operationId": "RevokeTerminal",
+        "parameters": [
+          {
+            "name": "branchId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "terminalId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CloudError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CloudError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CloudError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CloudError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CloudError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CloudError"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TerminalRevoked"
                 }
               }
             }
@@ -10845,6 +11212,57 @@
         },
         "additionalProperties": false
       },
+      "AddonQuantity": {
+        "required": [
+          "code",
+          "quantity"
+        ],
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "quantity": {
+            "type": "integer",
+            "format": "int32"
+          }
+        },
+        "additionalProperties": false
+      },
+      "AddonView": {
+        "required": [
+          "code",
+          "name",
+          "description",
+          "kind",
+          "priceMinor",
+          "quantity"
+        ],
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "priceMinor": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "quantity": {
+            "type": "integer",
+            "format": "int32"
+          }
+        },
+        "additionalProperties": false
+      },
       "AlertRow": {
         "required": [
           "key",
@@ -10917,6 +11335,26 @@
         "type": "object",
         "properties": {
           "status": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "BillingWarning": {
+        "required": [
+          "tone",
+          "title",
+          "body"
+        ],
+        "type": "object",
+        "properties": {
+          "tone": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "body": {
             "type": "string"
           }
         },
@@ -11944,6 +12382,26 @@
         },
         "additionalProperties": false
       },
+      "FeatureView": {
+        "required": [
+          "key",
+          "label",
+          "included"
+        ],
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "included": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false
+      },
       "InvitationCreated": {
         "required": [
           "invitationId",
@@ -12029,6 +12487,172 @@
         },
         "additionalProperties": false
       },
+      "InvoiceLineView": {
+        "required": [
+          "label",
+          "quantity",
+          "unitMinor",
+          "totalMinor"
+        ],
+        "type": "object",
+        "properties": {
+          "label": {
+            "type": "string"
+          },
+          "quantity": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "unitMinor": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "totalMinor": {
+            "type": "integer",
+            "format": "int64"
+          }
+        },
+        "additionalProperties": false
+      },
+      "InvoiceView": {
+        "required": [
+          "id",
+          "number",
+          "kind",
+          "status",
+          "currency",
+          "totalMinor",
+          "issuedAt",
+          "dueAt",
+          "paidAt",
+          "periodStart",
+          "periodEnd",
+          "paymentMethod",
+          "paymentReference",
+          "lines",
+          "instructions"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "number": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "currency": {
+            "type": "string"
+          },
+          "totalMinor": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "issuedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "dueAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "paidAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "periodStart": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "periodEnd": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "paymentMethod": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "paymentReference": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/InvoiceLineView"
+            }
+          },
+          "instructions": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "LicenseKey": {
+        "required": [
+          "kid",
+          "publicKey",
+          "createdAt"
+        ],
+        "type": "object",
+        "properties": {
+          "kid": {
+            "type": "string"
+          },
+          "publicKey": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "LicensePull": {
+        "required": [
+          "license",
+          "keys"
+        ],
+        "type": "object",
+        "properties": {
+          "license": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/SignedLicense"
+              }
+            ]
+          },
+          "keys": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LicenseKey"
+            }
+          }
+        },
+        "additionalProperties": false
+      },
       "LifecycleRequest": {
         "required": [
           "expectedVersion"
@@ -12036,6 +12660,32 @@
         "type": "object",
         "properties": {
           "expectedVersion": {
+            "type": "integer",
+            "format": "int32"
+          }
+        },
+        "additionalProperties": false
+      },
+      "LimitView": {
+        "required": [
+          "key",
+          "label",
+          "used",
+          "max"
+        ],
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "used": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "max": {
             "type": "integer",
             "format": "int32"
           }
@@ -12911,6 +13561,92 @@
         },
         "additionalProperties": false
       },
+      "PlanOffer": {
+        "required": [
+          "code",
+          "name",
+          "description",
+          "monthlyMinor",
+          "annualMinor",
+          "includedBusinesses",
+          "includedBranches",
+          "terminalsPerBranch",
+          "waiterPhonesPerBranch",
+          "maxBusinesses",
+          "maxBranches",
+          "extraBusinessMonthlyMinor",
+          "extraBranchMonthlyMinor",
+          "extraTerminalMonthlyMinor",
+          "features",
+          "current"
+        ],
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "monthlyMinor": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "annualMinor": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "includedBusinesses": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "includedBranches": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "terminalsPerBranch": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "waiterPhonesPerBranch": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "maxBusinesses": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "maxBranches": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "extraBusinessMonthlyMinor": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "extraBranchMonthlyMinor": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "extraTerminalMonthlyMinor": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "features": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "current": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false
+      },
       "ProductInfo": {
         "required": [
           "id",
@@ -13697,6 +14433,15 @@
           },
           "branchName": {
             "type": "string"
+          },
+          "licenseKeys": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/LicenseKey"
+            }
           }
         },
         "additionalProperties": false
@@ -13796,6 +14541,69 @@
           },
           "order": {
             "$ref": "#/components/schemas/SyncOrder"
+          }
+        },
+        "additionalProperties": false
+      },
+      "RequestView": {
+        "required": [
+          "id",
+          "planCode",
+          "interval",
+          "extraBusinesses",
+          "extraBranches",
+          "extraTerminalsPerBranch",
+          "addons",
+          "note",
+          "status",
+          "createdAt",
+          "estimateMinor"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "planCode": {
+            "type": "string"
+          },
+          "interval": {
+            "type": "string"
+          },
+          "extraBusinesses": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "extraBranches": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "extraTerminalsPerBranch": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "addons": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AddonQuantity"
+            }
+          },
+          "note": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "status": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "estimateMinor": {
+            "type": "integer",
+            "format": "int64"
           }
         },
         "additionalProperties": false
@@ -14198,6 +15006,26 @@
           "expectedVersion": {
             "type": "integer",
             "format": "int32"
+          }
+        },
+        "additionalProperties": false
+      },
+      "SignedLicense": {
+        "required": [
+          "kid",
+          "payload",
+          "signature"
+        ],
+        "type": "object",
+        "properties": {
+          "kid": {
+            "type": "string"
+          },
+          "payload": {
+            "type": "string"
+          },
+          "signature": {
+            "type": "string"
           }
         },
         "additionalProperties": false
@@ -14923,39 +15751,209 @@
         },
         "additionalProperties": false
       },
-      "SubscriptionInfo": {
+      "SubscriptionChangeRequest": {
+        "required": [
+          "planCode",
+          "interval",
+          "extraBusinesses",
+          "extraBranches",
+          "extraTerminalsPerBranch"
+        ],
+        "type": "object",
+        "properties": {
+          "planCode": {
+            "type": "string"
+          },
+          "interval": {
+            "type": "string"
+          },
+          "extraBusinesses": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "extraBranches": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "extraTerminalsPerBranch": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "addons": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/AddonQuantity"
+            }
+          },
+          "note": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "SubscriptionView": {
         "required": [
           "status",
-          "plan",
-          "message",
-          "usage",
-          "features"
+          "statusLabel",
+          "planCode",
+          "planName",
+          "interval",
+          "currency",
+          "periodPriceMinor",
+          "periodStart",
+          "periodEnd",
+          "validUntil",
+          "daysLeft",
+          "paymentGraceDays",
+          "offlineGraceHours",
+          "suspendedReason",
+          "warning",
+          "limits",
+          "features",
+          "extraBusinesses",
+          "extraBranches",
+          "extraTerminalsPerBranch",
+          "addons",
+          "invoices",
+          "plans",
+          "addonOffers",
+          "openRequest",
+          "canManage",
+          "paymentInstructions"
         ],
         "type": "object",
         "properties": {
           "status": {
             "type": "string"
           },
-          "plan": {
+          "statusLabel": {
+            "type": "string"
+          },
+          "planCode": {
+            "type": "string"
+          },
+          "planName": {
+            "type": "string"
+          },
+          "interval": {
+            "type": "string"
+          },
+          "currency": {
+            "type": "string"
+          },
+          "periodPriceMinor": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "periodStart": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "periodEnd": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "validUntil": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "daysLeft": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "paymentGraceDays": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "offlineGraceHours": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "suspendedReason": {
             "type": [
               "null",
               "string"
             ]
           },
-          "message": {
-            "type": "string"
+          "warning": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/BillingWarning"
+              }
+            ]
           },
-          "usage": {
+          "limits": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/UsageItem"
+              "$ref": "#/components/schemas/LimitView"
             }
           },
           "features": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/UsageItem"
+              "$ref": "#/components/schemas/FeatureView"
             }
+          },
+          "extraBusinesses": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "extraBranches": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "extraTerminalsPerBranch": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "addons": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AddonView"
+            }
+          },
+          "invoices": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/InvoiceView"
+            }
+          },
+          "plans": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PlanOffer"
+            }
+          },
+          "addonOffers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AddonView"
+            }
+          },
+          "openRequest": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/RequestView"
+              }
+            ]
+          },
+          "canManage": {
+            "type": "boolean"
+          },
+          "paymentInstructions": {
+            "type": "string"
           }
         },
         "additionalProperties": false
@@ -16458,6 +17456,31 @@
         },
         "additionalProperties": false
       },
+      "TerminalRevoked": {
+        "required": [
+          "branchId",
+          "terminalId",
+          "revokedAt",
+          "pendingOnGateway"
+        ],
+        "type": "object",
+        "properties": {
+          "branchId": {
+            "type": "string"
+          },
+          "terminalId": {
+            "type": "string"
+          },
+          "revokedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "pendingOnGateway": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false
+      },
       "TerminalStatus": {
         "required": [
           "id",
@@ -16681,27 +17704,6 @@
           }
         },
         "additionalProperties": false
-      },
-      "UsageItem": {
-        "required": [
-          "key",
-          "label",
-          "value"
-        ],
-        "type": "object",
-        "properties": {
-          "key": {
-            "type": "string"
-          },
-          "label": {
-            "type": "string"
-          },
-          "value": {
-            "type": "integer",
-            "format": "int32"
-          }
-        },
-        "additionalProperties": false
       }
     },
     "securitySchemes": {
@@ -16755,6 +17757,9 @@
     },
     {
       "name": "Sales"
+    },
+    {
+      "name": "Billing"
     },
     {
       "name": "Reports"

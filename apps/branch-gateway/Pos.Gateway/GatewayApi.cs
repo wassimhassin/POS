@@ -73,6 +73,7 @@ public static class GatewayApi
             return new TerminalInfo(s.TerminalId, s.TerminalName, s.BranchId, store.GetIdentity()!.BranchName);
         });
         branch.MapGet("/status", (GatewayStore store) => BranchStatus(store));
+        branch.MapGet("/license", (LicenseService license) => license.Status()); // Phase 2.5 (doc 30): the subscription as the tills show it
         // Phase 2.3: "Ajouter une caisse" from a paired till (an operator with the terminals permission once staff exists).
         branch.MapPost("/enrollments", (EnrollmentCodeRequest request, HttpContext http, OperatorAuth ops, GatewayStore store, GatewayCertificate certificate) =>
         {

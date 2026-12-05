@@ -868,3 +868,19 @@ public sealed record StockInventoryStartRequest(string OperationId, string Scope
 public sealed record StockInventoryCountRequest(string InventoryId, string ProductId, int? Counted);
 
 public sealed record StockInventoryCloseRequest(string OperationId, string InventoryId, string? ApprovalToken = null);
+
+/// <summary>Phase 2.5 (doc 30): the branch's subscription as the gateway's signed license says (GET …/license).</summary>
+public sealed record TillLicenseStatus(
+    string State,
+    string Label,
+    string Detail,
+    bool CanSell,
+    string? Plan,
+    string? PlanName,
+    string? ValidUntil,
+    string? VerifyBy,
+    string? LastVerifiedAt,
+    int TerminalLimit,
+    int WaiterLimit,
+    IReadOnlyList<string> Features,
+    bool ClockRollback);

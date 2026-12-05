@@ -635,6 +635,20 @@ public sealed class CloudDb(DbContextOptions<CloudDb> options) : IdentityUserCon
     public DbSet<QrSubmissionRecord> QrSubmissions => Set<QrSubmissionRecord>();
     public DbSet<BranchStockItem> BranchStockItems => Set<BranchStockItem>();
     public DbSet<BranchTerminal> BranchTerminals => Set<BranchTerminal>();
+
+    // Phase 2.5 (doc 30): plans, subscriptions, manual billing, license signing.
+    public DbSet<Billing.Plan> Plans => Set<Billing.Plan>();
+    public DbSet<Billing.PlanAddon> PlanAddons => Set<Billing.PlanAddon>();
+    public DbSet<Billing.LicenseSigningKey> LicenseSigningKeys => Set<Billing.LicenseSigningKey>();
+    public DbSet<Billing.Subscription> Subscriptions => Set<Billing.Subscription>();
+    public DbSet<Billing.SubscriptionAddon> SubscriptionAddons => Set<Billing.SubscriptionAddon>();
+    public DbSet<Billing.BillingInvoice> BillingInvoices => Set<Billing.BillingInvoice>();
+    public DbSet<Billing.BillingInvoiceLine> BillingInvoiceLines => Set<Billing.BillingInvoiceLine>();
+    public DbSet<Billing.BillingPayment> BillingPayments => Set<Billing.BillingPayment>();
+    public DbSet<Billing.SubscriptionEvent> SubscriptionEvents => Set<Billing.SubscriptionEvent>();
+    public DbSet<Billing.SubscriptionRequest> SubscriptionRequests => Set<Billing.SubscriptionRequest>();
+    public DbSet<Billing.TerminalRevocation> TerminalRevocations => Set<Billing.TerminalRevocation>();
+    public DbSet<Billing.LicenseIssue> LicenseIssues => Set<Billing.LicenseIssue>();
     public DbSet<BranchStockState> BranchStockStates => Set<BranchStockState>();
     public DbSet<StockMovementRecord> StockMovements => Set<StockMovementRecord>();
     public DbSet<StockCommandRecord> StockCommands => Set<StockCommandRecord>();
@@ -1116,7 +1130,7 @@ public sealed class CloudDb(DbContextOptions<CloudDb> options) : IdentityUserCon
 
         builder.Entity<NotificationRecord>(e =>
         {
-            e.ToTable("notifications", t => t.HasCheckConstraint("ck_notifications_kind", "kind IN ('stock_low', 'stock_out')"));
+            e.ToTable("notifications", t => t.HasCheckConstraint("ck_notifications_kind", "kind IN ('stock_low', 'stock_out', 'billing')"));
             e.HasKey(x => x.Id);
             e.Property(x => x.Kind).HasMaxLength(16);
             e.Property(x => x.ProductId).HasMaxLength(64);
@@ -1162,6 +1176,7 @@ public sealed class CloudDb(DbContextOptions<CloudDb> options) : IdentityUserCon
         });
 
         IdentityModel.Configure(builder);
+        Billing.BillingModel.Configure(builder);
         ApplySnakeCase(builder);
     }
 

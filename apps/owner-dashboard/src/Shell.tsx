@@ -16,6 +16,7 @@ import { useSalesVm } from './design/salesVm';
 import { ShellView, ShellViewCss } from './design/ShellView';
 import { type NotificationInfo, shellValues } from './design/shellVm';
 import { TeamView, TeamViewCss } from './design/TeamView';
+import { SubscriptionBanner, type SubscriptionView } from './design/BillingPage';
 import { useTeamVm } from './design/teamVm';
 
 /**
@@ -53,6 +54,7 @@ export function Shell({ me, onSignedOut }: { me: Me; onSignedOut: () => void }) 
   const [custom, setCustom] = useState({ from: '', to: '' });
   const [draft, setDraft] = useState({ from: '', to: '' });
   const [reloadKey, setReloadKey] = useState(0);
+  const [subscription, setSubscription] = useState<SubscriptionView | null>(null); // Phase 2.5: banner and badge
   const [error, setError] = useState<string | null>(null);
   const escRef = useRef<() => boolean>(() => false);
   const toastT = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -157,6 +159,20 @@ export function Shell({ me, onSignedOut }: { me: Me; onSignedOut: () => void }) 
     const t = setInterval(() => void loadStatus(), 30_000);
     return () => clearInterval(t);
   }, [loadStatus]);
+  const loadSubscription = useCallback(async () => {
+    if (!org) return;
+    try {
+      setSubscription(await api<SubscriptionView>('GET', `${org}/subscription`));
+    } catch {
+      // keep the last state
+    }
+  }, [org]);
+  useEffect(() => {
+    setSubscription(null);
+    void loadSubscription();
+    const t = setInterval(() => void loadSubscription(), 300_000);
+    return () => clearInterval(t);
+  }, [loadSubscription]);
   const loadNotifs = useCallback(async () => {
     if (!org) return;
     try {
@@ -226,12 +242,20 @@ export function Shell({ me, onSignedOut }: { me: Me; onSignedOut: () => void }) 
       : nav === 'stock' ? <Stock key={k} organizationId={orgId} business={business!} notify={(t) => toastMsg(t, 'inventory_2')} />
       : nav === 'team' ? <TeamModule key={k} ctx={ctx} meId={me.id} esc={escRef} />
       : nav === 'places' ? <PlacesPage key={k} ctx={ctx} onBusinessesChanged={() => (void loadBusinesses(), void loadStatus())} />
-      : <AccountPages key={k} nav={nav} ctx={ctx} me={me} theme={theme} setTheme={(t) => setTheme(t)} onSignedOut={onSignedOut} />;
+      : <AccountPages key={k} nav={nav} ctx={ctx} me={me} theme={theme} setTheme={(t) => setTheme(t)} onSignedOut={onSignedOut} onBillingChanged={() => void loadSubscription()} />;
+    // Phase 2.5 (doc 30): renewal, payment grace, expiry or suspension: said on every page (the module shows it itself).
+    if (subscription?.warning && nav !== 'billing')
+      page = (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: ui.gap }}>
+          <SubscriptionBanner warning={subscription.warning} onOpen={() => go('billing')} />
+          {page}
+        </div>
+      );
   }
 
   const vm = shellValues({
     ui, mobileNav, nav, collapsed, open, orgs, orgId: orgId ?? '', businesses: businesses ?? [], business: business ?? { id: '', name: '…', status: 'active', currency: null }, branchId, status, syncing,
-    notifs: notifs.items, unread: notifs.unread, email: me.email, role: access?.role ?? '', theme, toast, dlg, dlgOn, page,
+    notifs: notifs.items, unread: notifs.unread, email: me.email, billingTone: subscription?.warning?.tone ?? null, role: access?.role ?? '', theme, toast, dlg, dlgOn, page,
     go, setOpen, setMobileNav, setCollapsed, toastMsg, closeDialog,
     pickOrg: (id) => (setOrgId(id), setOpen(null), setNav('overview')),
     pickBiz: (id) => (access?.scope.businessId ? toastMsg('Votre accès est limité à une entreprise', 'lock') : (setBusinessId(id), setBranchId(null)), setOpen(null)),
@@ -252,6 +276,7 @@ export function Shell({ me, onSignedOut }: { me: Me; onSignedOut: () => void }) 
       setOpen(null);
       if (!n.read) void api<{ items: NotificationInfo[]; unread: number }>('POST', `${org}/notifications/read`, { ids: [n.id] }).then(setNotifs).catch(() => undefined);
       if (n.kind.startsWith('stock')) go('stock');
+      else if (n.kind === 'billing') go('billing');
     },
     signOut: () => void signOut(),
   });

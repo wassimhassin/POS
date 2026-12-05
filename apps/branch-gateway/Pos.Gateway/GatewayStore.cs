@@ -949,7 +949,36 @@ public sealed partial class GatewayStore
             hash TEXT    NOT NULL
         );
         """,
+        // 16 — Phase 2.5 (doc 30): the signed license (entitlements, limits, validity) last accepted from the cloud, the
+        // signing keys trusted (received over the pinned cloud channel) and the licensing clock: the highest time seen
+        // (a clock moved back cannot extend a validity) and the server-to-local skew at the last verification. An
+        // upgraded gateway starts its bootstrap period now (sales continue until its first license, at most 30 days).
+        """
+        CREATE TABLE license_keys (
+            kid        TEXT NOT NULL PRIMARY KEY,
+            public_key BLOB NOT NULL,
+            added_at   TEXT NOT NULL
+        );
+        CREATE TABLE license_state (
+            id              INTEGER NOT NULL PRIMARY KEY CHECK (id = 1),
+            kid             TEXT    NULL,
+            payload         TEXT    NULL,
+            signature       TEXT    NULL,
+            serial          INTEGER NOT NULL DEFAULT 0 CHECK (serial >= 0),
+            issued_at       TEXT    NULL,
+            received_at     TEXT    NULL,
+            skew_ms         INTEGER NOT NULL DEFAULT 0,
+            high_water      TEXT    NOT NULL,
+            bootstrap_since TEXT    NOT NULL,
+            last_error      TEXT    NULL
+        );
+        INSERT INTO license_state (id, high_water, bootstrap_since)
+        VALUES (1, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), strftime('%Y-%m-%dT%H:%M:%fZ', 'now'));
+        """,
     ];
+
+    /// <summary>Phase 2.5 (doc 30): checks the license before a device is added (kind "till" or "waiter"), in its transaction.</summary>
+    public Action<SqliteConnection, SqliteTransaction, string>? DeviceGuard { get; set; }
 
     private const string CodeAlphabet = "ABCDEFGHJKMNPQRSTVWXYZ23456789"; // no I/L/O/U/0/1 look-alikes
     private const int CodeLength = 20;
@@ -1153,6 +1182,7 @@ public sealed partial class GatewayStore
             throw new PosValidationException("terminal_exists", "Ce terminal est déjà enregistré. Révoquez-le puis réinstallez-le avec une nouvelle identité.");
         }
 
+        DeviceGuard?.Invoke(connection, tx, "till"); // Phase 2.5: the plan's tills per branch (signed license)
         var now = Now();
         using var insert = Command(connection, tx, """
             INSERT INTO terminals (id, branch_id, name, public_key, status, enrolled_at) VALUES ($id, $branch, $name, $key, 'active', $now);

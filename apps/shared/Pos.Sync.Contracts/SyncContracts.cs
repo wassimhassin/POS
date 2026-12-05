@@ -397,7 +397,8 @@ public sealed record RegisterGatewayResponse(
     string BusinessId,
     string BusinessName,
     string BranchId,
-    string BranchName);
+    string BranchName,
+    IReadOnlyList<LicenseKey>? LicenseKeys = null); // Phase 2.5: the license signing keys the gateway trusts (pinned channel)
 
 public sealed record CloudError(string Code, string Message);
 

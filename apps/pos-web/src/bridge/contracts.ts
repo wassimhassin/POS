@@ -809,6 +809,7 @@ export interface BridgeCommands {
   'qr.reject': { request: { requestId: string; reason: string }; response: QrRequestInfo };
   // Phase 2.4G (doc 28): stock, applied by the gateway (sensitive changes carry a manager's approval token).
   'stock.get': { request: Record<string, never>; response: StockSnapshot };
+  'license.get': { request: Record<string, never>; response: TillLicense }; // Phase 2.5
   'stock.move': {
     request: { operationId: string; productId: string; kind: 'in' | 'out' | 'adj'; quantity: number; reason: string; note: string | null; approvalToken: string | null };
     response: StockItemInfo;
@@ -917,3 +918,20 @@ export interface BridgeErrorBody {
 export type BridgeResponse =
   | { id: string; ok: true; result: unknown }
   | { id: string; ok: false; error: BridgeErrorBody };
+
+/** Phase 2.5 (doc 30): the branch's subscription as the gateway's signed license says. */
+export interface TillLicense {
+  state: 'ok' | 'renew' | 'grace' | 'expired' | 'suspended' | 'pending' | 'unlicensed' | 'invalid';
+  label: string;
+  detail: string;
+  canSell: boolean;
+  plan: string | null;
+  planName: string | null;
+  validUntil: string | null;
+  verifyBy: string | null;
+  lastVerifiedAt: string | null;
+  terminalLimit: number;
+  waiterLimit: number;
+  features: string[];
+  clockRollback: boolean;
+}
