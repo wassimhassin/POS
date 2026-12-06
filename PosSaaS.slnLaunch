@@ -1,0 +1,17 @@
+[
+  {
+    "Name": "Démo (après « node scripts/demo.mjs cloud »)",
+    "Projects": [
+      {
+        "Path": "apps\branch-gateway\Pos.Gateway\Pos.Gateway.csproj",
+        "Action": "Start",
+        "DebugTarget": "Démo"
+      },
+      {
+        "Path": "apps\windows-pos\Pos.Desktop\Pos.Desktop.csproj",
+        "Action": "Start",
+        "DebugTarget": "Démo"
+      }
+    ]
+  }
+]

@@ -398,7 +398,8 @@ public sealed record RegisterGatewayResponse(
     string BusinessName,
     string BranchId,
     string BranchName,
-    IReadOnlyList<LicenseKey>? LicenseKeys = null); // Phase 2.5: the license signing keys the gateway trusts (pinned channel)
+    // Phase 2.5, reserved: never sent (null is omitted) — pre-2.5 gateways reject unknown members. Keys come from /v1/sync/license.
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<LicenseKey>? LicenseKeys = null);
 
 public sealed record CloudError(string Code, string Message);
 

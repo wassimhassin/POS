@@ -235,6 +235,8 @@ const SCENARIOS = {
   async layout(session) {
     const { d } = await openDashboard(session);
     await waitUntil(() => has(d, '17,000'), 'data loaded', 30_000);
+    // Web fonts (Geist, Material Symbols from Google Fonts) must be in: before that, icon ligatures render as wide words.
+    await waitUntil(() => $(d, `document.fonts.ready.then(() => document.fonts.check('24px "Material Symbols Rounded"'))`), 'web fonts loaded', 30_000);
     const pages = [['overview', '[data-testid="overview-page"]'], ['sales', '[data-testid="sales-page"]'], ['products', '[data-testid="products-page"]'], ['stock', '[data-testid="stock-page"]'],
       ['team', '[data-testid="team-page"]'], ['places', '[data-testid="places-page"]'], ['reports', '[data-testid="reports-page"]'], ['billing', '[data-testid="billing-page"]'], ['settings', '[data-testid="settings-page"]']];
     const problems = [];

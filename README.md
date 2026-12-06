@@ -597,3 +597,14 @@ See [docs/29-OWNER-DASHBOARD.md](docs/29-OWNER-DASHBOARD.md).
 - **E2E:** `E2E_SUBSCRIPTION_SCENARIO=dashboard|pos node tests/e2e/subscription.mjs`.
 
 See [docs/30-SUBSCRIPTIONS-LICENSING.md](docs/30-SUBSCRIPTIONS-LICENSING.md).
+
+## Final MVP validation, installer and demo (Phase 2.6)
+
+Locally validated release candidate **0.4.0** (unsigned): `release\PosSaaS-Setup-0.4.0-dev-unsigned.exe` built by
+`.\scripts\package.ps1`. Results, installer tests, MVP gaps, pilot checklist and production blockers:
+[docs/31-MVP-VALIDATION-RELEASE.md](docs/31-MVP-VALIDATION-RELEASE.md). **Not production-ready** (doc 31 §8).
+
+Local demo (after `.\scriptsuild.ps1`): `node scripts/demo.mjs` starts PostgreSQL, the cloud (Owner Dashboard
+`https://127.0.0.1:8643/app/`), the gateway and the POS with a seeded café; `node scripts/demo.mjs info` prints the
+credentials, `code` the owner MFA code. Visual Studio: `node scripts/demo.mjs cloud`, then the « Démo » multi-project
+profile (doc 31 §5).

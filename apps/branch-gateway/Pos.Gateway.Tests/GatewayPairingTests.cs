@@ -41,6 +41,25 @@ public sealed class GatewayPairingTests : IAsyncLifetime
         return t;
     }
 
+    /// <summary>
+    /// The wizard's probe (4 s per attempt) repeated every 3 s like the wizard does: a cold gateway's first TLS answer can
+    /// exceed one attempt when many test gateways start at once. The expected state is unchanged.
+    /// </summary>
+    internal static async Task<LocalGatewayState> ProbeAsync(SetupService setup)
+    {
+        var deadline = DateTime.UtcNow.AddSeconds(30);
+        while (true)
+        {
+            var state = await setup.LocalGatewayAsync();
+            if (state.State != "absent" || DateTime.UtcNow > deadline)
+            {
+                return state;
+            }
+
+            await Task.Delay(500);
+        }
+    }
+
     internal static SetupService Setup(SimTerminal terminal, int port, string mode = PosModes.Business) =>
         new(terminal.Database, terminal.Client, new SetupOptions(mode, port, null, "test"), NullLogger<SetupService>.Instance);
 
@@ -49,7 +68,7 @@ public sealed class GatewayPairingTests : IAsyncLifetime
     {
         var main = Terminal();
         var mainSetup = Setup(main, _gateway.Port);
-        var local = await mainSetup.LocalGatewayAsync();
+        var local = await GatewayPairingTests.ProbeAsync(mainSetup);
         Assert.Equal("ready", local.State);
         Assert.Equal(_gateway.Fingerprint, local.Fingerprint);
 
@@ -185,7 +204,7 @@ public sealed class GatewaySetupModeTests : IAsyncLifetime
     {
         _till = SimTerminal.Create();
         var setup = GatewayPairingTests.Setup(_till, _gateway.Port);
-        var local = await setup.LocalGatewayAsync();
+        var local = await GatewayPairingTests.ProbeAsync(setup);
         Assert.Equal(("setup", _gateway.Fingerprint), (local.State, local.Fingerprint));
 
         using var http = RawGateway.Http(_gateway);
@@ -201,7 +220,7 @@ public sealed class GatewaySetupModeTests : IAsyncLifetime
         // Still unconfigured, also after a restart (power cut during installation).
         await _gateway.KillAsync();
         await _gateway.StartAsync();
-        Assert.Equal("setup", (await setup.LocalGatewayAsync()).State);
+        Assert.Equal("setup", (await GatewayPairingTests.ProbeAsync(setup)).State);
         Assert.Equal(0, _gateway.Count("SELECT COUNT(*) FROM gateway_identity"));
     }
 }

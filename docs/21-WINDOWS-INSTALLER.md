@@ -248,6 +248,10 @@ Uninstall: `Setup.exe /uninstall /quiet`.
 - printing on a physical printer;
 - signing with a real certificate.
 
+**Phase 2.6 (0.4.0):** clean install of 0.3.1, activation against the current cloud, upgrade 0.3.1 → 0.4.0 (identity,
+cloud link, license, catalog kept), crash recovery (12 s), downgrade refused, uninstall (data kept) and reinstall (same
+identity) re-validated on a second Windows 11 PC; details and the compatibility fix it uncovered in doc 31 §4 / ADR-123.
+
 ## 7. Limitations
 
 - **Unsigned development builds:** SmartScreen warns; production releases need a purchased code-signing certificate

@@ -68,6 +68,7 @@ const SCENARIOS = {
     await click(d, '[data-testid="nav-billing"]');
     await waitUntil(async () => (await $(d, `document.querySelector('[data-testid="billing-state"]')?.textContent`)) === 'Expiré', 'expired state');
 
+    await waitUntil(() => $(d, `document.fonts.ready.then(() => document.fonts.check('24px "Material Symbols Rounded"'))`), 'web fonts loaded', 30_000);
     const problems = [];
     for (const theme of ['light', 'dark']) {
       await $(d, `document.documentElement.dataset.theme = '${theme}'`);

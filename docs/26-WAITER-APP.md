@@ -170,29 +170,12 @@ What the focused run confirmed:
   kept per waiter.
 - **PIN layout:** full screen, keypad 18 px from the bottom edge, at 360×740.
 
-**Outstanding (not run, due to memory):**
+**Completed in Phase 2.6** (doc 31): the focused scope (`E2E_WAITER_SCOPE=focus node tests/e2e/waiter.mjs`) passed with
+89 checks, including the PIN layout at 360×740, 390×844, 430×932, 844×390, 820×1180 and 1366×768 and signing in again
+after the final lock. It found one defect, fixed: at 844×390 (phone held sideways) the PIN sheet kept the dialog's
+padding and did not fill the screen; the landscape rule now uses the full dynamic viewport height.
 
-- the PIN layout geometry at 390×844, 430×932, 844×390, 820×1180 and 1366×768;
-- signing in again after the final lock.
-
-The rest of the focused scope is identical code to the full run, and PIN sign-in itself passed under the new CSS at
-390×844. The PIN dialog's class names are styled only by the waiter app (`.wt-pin`, `waiter.css`), so the till's PIN
-screen is unchanged, and the POS E2Es were not rerun.
-
-Not run, by design (unaffected by this phase's last changes, or beyond targeted validation):
-
-- the full regression;
-- the other screens' E2Es (kds, prep-corrections, pos-visual, tables-orders, checkout, print-queue);
-- tests on real Android or iOS devices, which need the CA installed by hand.
-
-**Tracked for the MVP regression milestone** (still outstanding after Phase 2.4F; see doc 27 §7). To finish them once
-memory allows:
-
-```
-E2E_WAITER_SCOPE=focus node tests/e2e/waiter.mjs
-```
-
-It takes about 8 minutes; close memory-heavy apps first.
+Still not run: tests on real Android or iOS devices, which need the CA installed by hand (doc 31 §7).
 
 ## Known limits
 

@@ -1,0 +1,13 @@
+{
+  "profiles": {
+    "Démo": {
+      "commandName": "Project",
+      "environmentVariables": {
+        "POS_DATA_DIR": "%LOCALAPPDATA%\PosSaaS-Demo\pos"
+      }
+    },
+    "Autonome (données d'exemple)": {
+      "commandName": "Project"
+    }
+  }
+}

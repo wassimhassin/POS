@@ -43,8 +43,8 @@ public sealed class GatewayProvisioningTests : IAsyncLifetime
         using var gateway = RawGatewayClient.Unregistered(_cloud);
         var first = await OkAsync(await gateway.RegisterRawAsync(code, _branch.ToString("D")));
         var again = await OkAsync(await gateway.RegisterRawAsync(code, _branch.ToString("D"))); // reply "lost", retried
-        Assert.Equal(first with { LicenseKeys = null }, again with { LicenseKeys = null });
-        Assert.Equal(first.LicenseKeys!, again.LicenseKeys!); // Phase 2.5: the same trusted license keys
+        Assert.Equal(first, again);
+        Assert.Null(first.LicenseKeys); // Phase 2.6: pre-2.5 gateways reject unknown reply members; keys come from the license pull
         Assert.Equal(1, Credentials());
         Assert.Contains(_cloud.Log, l => l.Contains("repeated its registration (same key)", StringComparison.Ordinal));
 

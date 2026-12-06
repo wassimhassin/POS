@@ -6,6 +6,7 @@
 //
 // Usage (repository root, after `.\scripts\build.ps1`):
 //   node scripts/demo.mjs              start (seeds on first run), Ctrl+C stops everything
+//   node scripts/demo.mjs cloud        PostgreSQL + cloud only: Visual Studio then runs the gateway and the POS (F5, doc 31)
 //   node scripts/demo.mjs code         current 6-digit owner MFA code (the dashboard asks for it at sign-in)
 //   node scripts/demo.mjs info         addresses and demo credentials again
 //   node scripts/demo.mjs kds-code     single-use pairing code for a kitchen display (demo running)
@@ -22,6 +23,7 @@ import https from 'node:https';
 import path from 'node:path';
 import { Cdp, cloudExe, desktopExe, fill, gatewayCli, gatewayExe, isPortOpen, postgresBin, sleep, UI_ORIGIN, waitForTcp, waitUntil, bridge } from '../tests/e2e/lib.mjs';
 
+process.removeAllListeners('warning'); // node:sqlite is "experimental": no warning in the demo's console
 const DIR = process.env.POS_DEMO_DIR ?? path.join(process.env.LOCALAPPDATA ?? '.', 'PosSaaS-Demo');
 const STATE = path.join(DIR, 'demo-state.json');
 const PORTS = { pg: 55433, cloud: 8643, gateway: 7643, waiter: 7645, trust: 7680, cdp: 9333 };
@@ -81,8 +83,16 @@ function totpNow(sharedKey, offset = 0) {
 const pgBin = (exe) => path.join(postgresBin(), exe);
 const pgData = () => path.join(DIR, 'pgdata');
 function psql(state, sql) {
-  return execFileSync(pgBin('psql.exe'), ['-h', '127.0.0.1', '-p', String(PORTS.pg), '-U', 'postgres', '-d', 'pos_cloud', '-v', 'ON_ERROR_STOP=1', '-tAc', sql],
-    { encoding: 'utf8', env: { ...process.env, PGPASSWORD: state.pg.owner } }).trim();
+  return execFileSync(pgBin('psql.exe'), ['-h', '127.0.0.1', '-p', String(PORTS.pg), '-U', 'postgres', '-d', 'pos_cloud', '-v', 'ON_ERROR_STOP=1', '-tA', '-f', '-'],
+    {
+      input: Buffer.from(sql, 'utf8'),
+      encoding: 'utf8',
+      env: {
+        ...process.env,
+        PGPASSWORD: state.pg.owner,
+        PGCLIENTENCODING: 'UTF8'
+      }
+    }).trim();
 }
 const conn = (state, user, pw) => `Host=127.0.0.1;Port=${PORTS.pg};Username=${user};Password=${pw};Database=pos_cloud`;
 function cloudEnv(state) {
@@ -139,6 +149,7 @@ async function startGateway() {
   { stdio: ['ignore', openSync(path.join(DIR, 'gateway.log'), 'a'), 'ignore'] });
   children.push(child);
   await waitForTcp(PORTS.gateway, 'gateway listening', 60_000);
+  return child;
 }
 function startPos(debugPort) {
   const env = { ...process.env, POS_DATA_DIR: path.join(DIR, 'pos') };
@@ -230,7 +241,19 @@ async function seed() {
 
   await startGateway();
   gw('cloud-link', '--url', ORIGIN, '--code', cloudCli(state, 'gateway-code', '--branch', branchId).code, '--pin', state.certPin);
-  await waitUntil(() => { try { gw('catalog-adopt'); return true; } catch { return false; } }, 'cloud catalog received by the gateway', 90_000);
+  await waitUntil(() => {
+    try {
+      execFileSync(gatewayExe('Debug'), ['catalog-adopt', '--data-dir', gwDir()], { stdio: 'ignore' }); // fails until the first catalog arrives
+      return true;
+    } catch { return false; }
+  }, 'cloud catalog received by the gateway', 90_000);
+  // PINs are checked by the gateway: wait until the staff (and their PIN hashes) have reached it.
+  const gwDb = new (await import('node:sqlite')).DatabaseSync(path.join(gwDir(), 'gateway.db'), { readOnly: true });
+  try {
+    await waitUntil(() => Number(gwDb.prepare('SELECT COUNT(*) AS n FROM staff_members').get().n) >= state.staff.length, 'staff synchronized to the gateway', 90_000);
+  } finally {
+    gwDb.close();
+  }
   say('gateway linked to the cloud, catalog adopted');
 
   // The till: paired with the gateway through its own screen, then the floor plan saved with the manager's approval.
@@ -250,8 +273,17 @@ async function seed() {
   await fill(cdp, 'gw-code', /Code d'appairage : (\S+)/.exec(pairing)[1]);
   await cdp.evaluate(`document.querySelector('[data-testid="gw-enroll"]').click()`);
   await waitUntil(async () => (await cdp.evaluate(`document.querySelector('[data-testid="gateway-status"]').dataset.state`)) === 'connected', 'till paired with the gateway', 60_000);
+  // A manager approval is given on a till where someone is signed in: the cashier signs in by PIN first.
+  await waitUntil(() => cdp.evaluate(`document.querySelector('[data-testid="pin-dots"]')?.dataset.filled === '0'`), 'PIN keypad', 60_000);
+  for (const d of state.staff.find((s) => s.role === 'caissier').pin) {
+    await cdp.evaluate(`document.querySelector('[data-testid="pin-key-${d}"]').click()`);
+    await sleep(80);
+  }
+  await waitUntil(async () => !(await cdp.evaluate(`!!document.querySelector('[data-testid="pin-dialog"]')`)), 'cashier signed in', 30_000);
   const manager = state.staff.find((s) => s.role === 'manager');
-  const token = (await bridge(cdp, 'operator.authorize', { pin: manager.pin, action: 'reports', orderId: null })).result.token;
+  const auth = await bridge(cdp, 'operator.authorize', { pin: manager.pin, action: 'reports', orderId: null });
+  if (!auth?.result?.token) throw new Error(`manager approval refused: ${auth?.error?.code ?? 'unknown'}`); // never print the token
+  const token = auth.result.token;
   const floor = await bridge(cdp, 'floor.get', {});
   const spaces = [{ id: 'salle', name: 'Salle' }, { id: 'terrasse', name: 'Terrasse' }];
   const tables = [
@@ -330,7 +362,10 @@ switch (command) {
     rmSync(DIR, { recursive: true, force: true });
     say(`deleted ${DIR}`);
     break;
-  case 'start': {
+  case 'start':
+  case 'cloud': {
+    // cloud: PostgreSQL + cloud API only, for Visual Studio to run (F5) the gateway and the POS with their "Démo" profiles.
+    const servicesOnly = command === 'cloud';
     process.on('SIGINT', () => { say('stopping…'); stopAll(); process.exit(0); });
     try {
       let state = state0;
@@ -339,14 +374,20 @@ switch (command) {
         mkdirSync(DIR, { recursive: true });
         say(`first run: creating the demo in ${DIR} (about 1 minute)`);
         state = await seed();
+        if (servicesOnly) {
+          const g = children.find((c) => c.spawnfile?.endsWith('Pos.Gateway.exe'));
+          if (g) { try { execFileSync('taskkill', ['/F', '/T', '/PID', String(g.pid)], { stdio: 'ignore' }); } catch { /* gone */ } }
+        }
       } else {
         startPg();
         await startCloud(state);
-        await startGateway();
+        if (!servicesOnly) await startGateway();
       }
-      startPos();
+      if (!servicesOnly) startPos();
       printInfo(state);
-      say('running — Ctrl+C here stops the POS, the gateway, the cloud and PostgreSQL');
+      say(servicesOnly
+        ? 'cloud running — in Visual Studio start the "Démo" profiles of Pos.Gateway and Pos.Desktop (PosSaaS.slnLaunch: "Démo"); Ctrl+C here stops the cloud and PostgreSQL'
+        : 'running — Ctrl+C here stops the POS, the gateway, the cloud and PostgreSQL');
       await new Promise(() => {});
     } catch (e) {
       console.error(`[demo] ${e.message}`);
@@ -356,6 +397,6 @@ switch (command) {
     break;
   }
   default:
-    console.error('Usage: node scripts/demo.mjs [start|code|info|kds-code|waiter-code|reset]');
+    console.error('Usage: node scripts/demo.mjs [start|cloud|code|info|kds-code|waiter-code|reset]');
     process.exit(2);
 }
