@@ -388,7 +388,11 @@ export function useProductsVm(ctx: Ctx) {
         ['bar', 'Bar', 'local_cafe'],
         ['comptoir', 'Comptoir', 'room_service'],
       ] as const
-    ).map(([id, label, icon]) => ({ label, icon, ...seg(E?.d.dest === id), pick: () => setD({ dest: id }) })),
+    ).map(([id, label, icon]) => {
+      const on = E?.d.dest === id;
+      // The chosen preparation stands out in the accent colour (soft fill, accent text and outline).
+      return { label, icon, ...seg(on), ...(on ? { bg: 'var(--accent-soft)', color: 'var(--accent)', fw: 600, shadow: 'inset 0 0 0 1.5px var(--accent)' } : null), pick: () => setD({ dest: id }) };
+    }),
     brs: E
       ? [
           opt('En vente', E.d.available ? 'Proposé sur toutes les caisses' : 'Affiché « Épuisé » sur les caisses, retiré du menu QR', E.d.available, () => setD({ available: !E.d.available })),
