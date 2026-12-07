@@ -339,7 +339,7 @@ export function ProductsView({ vm }: { vm: ProductsVM }) {
                     )}
                   </div>
                 </div>
-                <div style={css(`display:grid;grid-template-columns:${vm.ui.edCols};gap:14px;animation:rise .5s cubic-bezier(.22,1,.36,1) .12s both`)}>
+                <div style={css(`display:grid;grid-template-columns:${vm.ui.edCols};gap:14px;position:relative;z-index:3;animation:rise .5s cubic-bezier(.22,1,.36,1) .12s both`)}>
                   <div>
                     <div style={css(`display:flex;justify-content:space-between;align-items:baseline;gap:10px;font-size:12.5px;font-weight:500;color:var(--ink-2);margin-bottom:8px;white-space:nowrap`)}>
                       <span>
