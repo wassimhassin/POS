@@ -223,13 +223,13 @@ async function seed() {
   const call = api(ORIGIN);
   const { email, password } = state.owner;
   await call('POST', '/v1/auth/register', { email, password });
-  await call('POST', '/v1/auth/verify-email', { token: await mailToken(email, '/auth/verify-email') });
+  await call('POST', '/v1/auth/verify-email', { token: await mailToken(email, '/app/auth/verify-email') });
   await call('POST', '/v1/auth/login', { email, password });
   const mfa = await call('POST', '/v1/me/mfa/totp');
   state.owner.totpKey = mfa.sharedKey;
   await call('POST', '/v1/me/mfa/totp/confirm', { code: totpNow(mfa.sharedKey) });
   cloudCli(state, 'owner-invite', '--org', orgId, '--email', email);
-  await call('POST', '/v1/auth/onboarding/accept', { token: await mailToken(email, '/auth/accept-invite') });
+  await call('POST', '/v1/auth/onboarding/accept', { token: await mailToken(email, '/app/auth/accept-invite') });
   const staffUrl = `/v1/organizations/${orgId}/businesses/${businessId}/staff`;
   state.staff = [];
   for (const [displayName, role] of [['Nour Haddad', 'caissier'], ['Sami Trabelsi', 'manager'], ['Amine Ben Salah', 'serveur']]) {

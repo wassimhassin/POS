@@ -109,7 +109,7 @@ public sealed partial class AuthService(
                 {
                     await mailer.SendAsync(address, "Votre compte PosSaaS",
                         "Une inscription a été demandée avec cette adresse, qui a déjà un compte.\n"
-                        + $"Si c'était vous, connectez-vous ou réinitialisez votre mot de passe : {settings.PublicOrigin}/auth/forgot-password\n"
+                        + $"Si c'était vous, connectez-vous ou réinitialisez votre mot de passe : {settings.PublicOrigin}{CloudHost.DashboardPath}/auth/forgot-password\n"
                         + "Sinon, vous pouvez ignorer ce message.", ct);
                     await AuditAsync(AuthEvents.RegisterExisting + "_notified", http, existing.Id, ct: ct);
                 }
@@ -290,7 +290,7 @@ public sealed partial class AuthService(
         await AuditAsync(AuthEvents.PasswordChanged, http, user.Id, ct: ct);
         await mailer.SendAsync(user.Email!, "Mot de passe modifié",
             "Le mot de passe de votre compte PosSaaS vient d'être modifié ; les autres sessions ont été fermées.\n"
-            + $"Si ce n'était pas vous : {settings.PublicOrigin}/auth/forgot-password", ct);
+            + $"Si ce n'était pas vous : {settings.PublicOrigin}{CloudHost.DashboardPath}/auth/forgot-password", ct);
         return new AuthStatus("password_changed");
     }
 
@@ -302,7 +302,7 @@ public sealed partial class AuthService(
         {
             var token = await IssueTokenAsync(TokenPurposes.ResetPassword, user.Id, null, null, s_resetLifetime, ct);
             await mailer.SendAsync(address, "Réinitialisation du mot de passe",
-                $"Pour choisir un nouveau mot de passe (lien valable 1 heure, une seule fois) :\n{settings.PublicOrigin}/auth/reset-password#token={token}\n"
+                $"Pour choisir un nouveau mot de passe (lien valable 1 heure, une seule fois) :\n{settings.PublicOrigin}{CloudHost.DashboardPath}/auth/reset-password#token={token}\n"
                 + "Si vous n'avez rien demandé, ignorez ce message : votre mot de passe reste inchangé.", ct);
             await AuditAsync(AuthEvents.PasswordResetRequested, http, user.Id, ct: ct);
         }
@@ -519,7 +519,7 @@ public sealed partial class AuthService(
         await mailer.SendAsync(address, "Invitation : propriétaire PosSaaS",
             "Vous êtes invité(e) comme propriétaire d'une organisation PosSaaS.\n"
             + "1. Créez votre compte avec cette adresse et vérifiez-la.\n2. Activez l'authentification à deux facteurs.\n"
-            + $"3. Acceptez l'invitation (valable 72 heures, une seule fois) : {settings.PublicOrigin}/auth/accept-invite#token={token}", ct);
+            + $"3. Acceptez l'invitation (valable 72 heures, une seule fois) : {settings.PublicOrigin}{CloudHost.DashboardPath}/auth/accept-invite#token={token}", ct);
         await AuditAsync(AuthEvents.OwnerInvited, null, null, organizationId: organizationId, ct: ct);
         return time.GetUtcNow() + InviteLifetime;
     }
@@ -579,7 +579,7 @@ public sealed partial class AuthService(
     {
         var token = await IssueTokenAsync(TokenPurposes.VerifyEmail, user.Id, null, null, s_verifyLifetime, ct);
         await mailer.SendAsync(user.Email!, "Vérifiez votre adresse",
-            $"Pour activer votre compte PosSaaS (lien valable 24 heures, une seule fois) :\n{settings.PublicOrigin}/auth/verify-email#token={token}\n"
+            $"Pour activer votre compte PosSaaS (lien valable 24 heures, une seule fois) :\n{settings.PublicOrigin}{CloudHost.DashboardPath}/auth/verify-email#token={token}\n"
             + "Si vous n'avez rien demandé, ignorez ce message.", ct);
     }
 

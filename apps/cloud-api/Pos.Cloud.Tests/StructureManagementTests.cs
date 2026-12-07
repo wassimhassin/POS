@@ -55,7 +55,7 @@ public sealed class StructureManagementTests : IAsyncLifetime
         var b2 = _cloud.CreateBusiness(org, "Restaurant");
         var owner = await AccountAsync("owner");
         _cloud.Admin("owner-invite", "--org", org.ToString(), "--email", owner.Email);
-        var token = Auth.LatestToken(_cloud, owner.Email, "/auth/accept-invite")!;
+        var token = Auth.LatestToken(_cloud, owner.Email, "/app/auth/accept-invite")!;
         await Auth.JsonAsync(await owner.Client.PostAsync("v1/auth/onboarding/accept", new { token }), HttpStatusCode.OK);
         return new Tenant(org, b1, _cloud.CreateBranch(b1, "Centre"), b2, _cloud.CreateBranch(b2, "Port"), owner);
     }
@@ -64,7 +64,7 @@ public sealed class StructureManagementTests : IAsyncLifetime
     {
         var member = await AccountAsync(role);
         await Auth.JsonAsync(await t.Owner.Client.PostAsync($"v1/organizations/{t.Org}/invitations", new { email = member.Email, role, businessId, branchId }), HttpStatusCode.Accepted);
-        var token = Auth.LatestToken(_cloud, member.Email, "/auth/join")!;
+        var token = Auth.LatestToken(_cloud, member.Email, "/app/auth/join")!;
         await Auth.JsonAsync(await member.Client.PostAsync("v1/invitations/accept", new { token }), HttpStatusCode.OK);
         return member;
     }

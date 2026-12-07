@@ -48,7 +48,7 @@ public sealed class UserAuthTests : IAsyncLifetime
         Assert.Equal("verification_sent", (await Auth.JsonAsync(again, HttpStatusCode.Accepted)).GetProperty("status").GetString());
         Assert.Equal(1, UserCount(email));
 
-        var token = Auth.LatestToken(_cloud, email, "/auth/verify-email")!;
+        var token = Auth.LatestToken(_cloud, email, "/app/auth/verify-email")!;
         await Auth.ErrorAsync(await client.PostAsync("v1/auth/verify-email", new { token = token[..^2] + "AA" }), HttpStatusCode.BadRequest, "invalid_token");
         await Auth.JsonAsync(await client.PostAsync("v1/auth/verify-email", new { token }), HttpStatusCode.OK);
         await Auth.ErrorAsync(await client.PostAsync("v1/auth/verify-email", new { token }), HttpStatusCode.BadRequest, "invalid_token"); // single use
@@ -190,7 +190,7 @@ public sealed class UserAuthTests : IAsyncLifetime
         // and lifts the lockout; the token works once.
         var mails = Auth.MailCount(_cloud, email);
         await Auth.JsonAsync(await client.PostAsync("v1/auth/password/forgot", new { email }), HttpStatusCode.Accepted);
-        var token = Auth.LatestToken(_cloud, email, "/auth/reset-password")!;
+        var token = Auth.LatestToken(_cloud, email, "/app/auth/reset-password")!;
         Assert.Equal(mails + 1, Auth.MailCount(_cloud, email));
         await Auth.ErrorAsync(await client.PostAsync("v1/auth/password/reset", new { token, newPassword = "short" }), HttpStatusCode.BadRequest, "weak_password");
         await Auth.JsonAsync(await client.PostAsync("v1/auth/password/reset", new { token, newPassword = Auth.OtherPassword }), HttpStatusCode.OK);
@@ -233,7 +233,7 @@ public sealed class UserAuthTests : IAsyncLifetime
             Assert.Equal(await a.Content.ReadAsStringAsync(), await b.Content.ReadAsStringAsync());
         }
 
-        Assert.NotNull(Auth.LatestToken(_cloud, known, "/auth/reset-password")); // delivered after the unknown-address requests (FIFO)
+        Assert.NotNull(Auth.LatestToken(_cloud, known, "/app/auth/reset-password")); // delivered after the unknown-address requests (FIFO)
         Assert.Equal(0, Auth.MailCount(_cloud, unknown));
         Assert.Equal(0, _cloud.Count("SELECT COUNT(*) FROM users WHERE normalized_email = upper(@p0)", unknown));
 
@@ -318,12 +318,12 @@ public sealed class UserAuthTests : IAsyncLifetime
         using var client = new UserClient(_cloud);
         var email = Auth.NewEmail("audit");
         await Auth.RegisterVerifiedAsync(_cloud, client, email);
-        var verifyToken = Auth.LatestToken(_cloud, email, "/auth/verify-email")!;
+        var verifyToken = Auth.LatestToken(_cloud, email, "/app/auth/verify-email")!;
         await Auth.ErrorAsync(await client.PostAsync("v1/auth/login", new { email, password = Auth.OtherPassword }), HttpStatusCode.Unauthorized, "invalid_credentials");
         await Auth.LoginAsync(client, email);
         var session = client.SessionToken!;
         await client.PostAsync("v1/auth/password/forgot", new { email });
-        var resetToken = Auth.LatestToken(_cloud, email, "/auth/reset-password")!;
+        var resetToken = Auth.LatestToken(_cloud, email, "/app/auth/reset-password")!;
         await client.PostAsync("v1/auth/logout");
 
         var userId = UserId(email);

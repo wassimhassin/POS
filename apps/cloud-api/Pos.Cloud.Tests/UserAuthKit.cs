@@ -117,7 +117,7 @@ public static partial class Auth
         using var probe = new UserClient(cloud);
         var email = NewEmail("barrier");
         await JsonAsync(await probe.PostAsync("v1/auth/register", new { email, password = Password }), HttpStatusCode.Accepted);
-        Assert.NotNull(LatestToken(cloud, email, "/auth/verify-email"));
+        Assert.NotNull(LatestToken(cloud, email, "/app/auth/verify-email"));
     }
 
     private static string? FindToken(CloudProcess cloud, string email, string linkPath)
@@ -144,7 +144,7 @@ public static partial class Auth
     public static async Task RegisterVerifiedAsync(CloudProcess cloud, UserClient client, string email, string password = Password)
     {
         await JsonAsync(await client.PostAsync("v1/auth/register", new { email, password }), HttpStatusCode.Accepted);
-        var token = LatestToken(cloud, email, "/auth/verify-email") ?? throw new InvalidOperationException("No verification mail.");
+        var token = LatestToken(cloud, email, "/app/auth/verify-email") ?? throw new InvalidOperationException("No verification mail.");
         await JsonAsync(await client.PostAsync("v1/auth/verify-email", new { token }), HttpStatusCode.OK);
     }
 

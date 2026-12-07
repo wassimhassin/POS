@@ -199,12 +199,12 @@ await runTest('installation-wizard', async (session) => {
     const api = cloudClient();
     const email = `owner.${randomBytes(4).toString('hex')}@example.tn`;
     await api('POST', '/v1/auth/register', { email, password: PASSWORD });
-    await api('POST', '/v1/auth/verify-email', { token: await mailToken(email, '/auth/verify-email') });
+    await api('POST', '/v1/auth/verify-email', { token: await mailToken(email, '/app/auth/verify-email') });
     await api('POST', '/v1/auth/login', { email, password: PASSWORD });
     const mfa = await api('POST', '/v1/me/mfa/totp');
     await api('POST', '/v1/me/mfa/totp/confirm', { code: totp(base32(mfa.sharedKey), Math.floor(Date.now() / 30_000)) });
     cloudCli('owner-invite', '--org', orgId, '--email', email);
-    await api('POST', '/v1/auth/onboarding/accept', { token: await mailToken(email, '/auth/accept-invite') });
+    await api('POST', '/v1/auth/onboarding/accept', { token: await mailToken(email, '/app/auth/accept-invite') });
     const staffUrl = `/v1/organizations/${orgId}/businesses/${businessId}/staff`;
     const amel = await api('POST', staffUrl, { displayName: 'Amel Gharbi', role: 'manager', branchIds: [branchId] });
     await api('POST', staffUrl, { displayName: 'Youssef Ayari', role: 'serveur', branchIds: [branchId] });

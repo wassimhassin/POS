@@ -187,7 +187,7 @@ public sealed partial class MembershipService(
         await mailer.SendAsync(address, "Invitation à rejoindre une organisation PosSaaS",
             $"Vous êtes invité(e) à rejoindre l'organisation « {organization} » sur PosSaaS (rôle : {request.Role}).\n"
             + "1. Créez votre compte avec cette adresse (ou connectez-vous) et vérifiez-la.\n2. Activez l'authentification à deux facteurs.\n"
-            + $"3. Acceptez l'invitation (valable 72 heures, une seule fois) : {settings.PublicOrigin}/auth/join#token={token}\n"
+            + $"3. Acceptez l'invitation (valable 72 heures, une seule fois) : {settings.PublicOrigin}{CloudHost.DashboardPath}/auth/join#token={token}\n"
             + "Si vous ne vous attendiez pas à cette invitation, ignorez ce message.", ct);
         return new InvitationCreated(invitation.Id.ToString("D"), invitation.ExpiresAt);
     }

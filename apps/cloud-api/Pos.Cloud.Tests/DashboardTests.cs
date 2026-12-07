@@ -68,7 +68,7 @@ public sealed class DashboardTests : IAsyncLifetime
         var email = Auth.NewEmail("owner");
         var owner = await AccountAsync("owner", email);
         _cloud.Admin("owner-invite", "--org", org.ToString(), "--email", email);
-        var token = Auth.LatestToken(_cloud, email, "/auth/accept-invite")!;
+        var token = Auth.LatestToken(_cloud, email, "/app/auth/accept-invite")!;
         await Auth.JsonAsync(await owner.PostAsync("v1/auth/onboarding/accept", new { token }), HttpStatusCode.OK);
         return owner;
     }
@@ -78,7 +78,7 @@ public sealed class DashboardTests : IAsyncLifetime
         var email = Auth.NewEmail(role);
         var member = await AccountAsync(role, email);
         await Auth.JsonAsync(await _owner.PostAsync($"{Org}/invitations", new { email, role, businessId, branchId }), HttpStatusCode.Accepted);
-        var token = Auth.LatestToken(_cloud, email, "/auth/join")!;
+        var token = Auth.LatestToken(_cloud, email, "/app/auth/join")!;
         await Auth.JsonAsync(await member.PostAsync("v1/invitations/accept", new { token }), HttpStatusCode.OK);
         return member;
     }

@@ -217,7 +217,7 @@ await runTest('staff-dashboard', async (session) => {
     const api = cloudClient();
     const email = `owner.${randomBytes(4).toString('hex')}@example.tn`;
     await api('POST', '/v1/auth/register', { email, password: PASSWORD });
-    await api('POST', '/v1/auth/verify-email', { token: await mailToken(email, '/auth/verify-email') });
+    await api('POST', '/v1/auth/verify-email', { token: await mailToken(email, '/app/auth/verify-email') });
     await api('POST', '/v1/auth/login', { email, password: PASSWORD });
     const setup = await api('POST', '/v1/me/mfa/totp');
     const secret = base32(setup.sharedKey);
@@ -226,7 +226,7 @@ await runTest('staff-dashboard', async (session) => {
     used = confirm.step;
     await api('POST', '/v1/me/mfa/totp/confirm', { code: confirm.code });
     cloudCli('owner-invite', '--org', orgId, '--email', email);
-    await api('POST', '/v1/auth/onboarding/accept', { token: await mailToken(email, '/auth/accept-invite') });
+    await api('POST', '/v1/auth/onboarding/accept', { token: await mailToken(email, '/app/auth/accept-invite') });
     log('Owner account ready (password + TOTP)');
 
     // --- Staff in the cloud: PINs returned once ---

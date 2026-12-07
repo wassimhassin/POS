@@ -34,7 +34,7 @@ public sealed class CatalogSyncTests : IAsyncLifetime
         await Auth.LoginAsync(_owner, email);
         await Auth.EnableTotpAsync(_owner);
         _cloud.Admin("owner-invite", "--org", _org.ToString(), "--email", email);
-        var token = Auth.LatestToken(_cloud, email, "/auth/accept-invite")!;
+        var token = Auth.LatestToken(_cloud, email, "/app/auth/accept-invite")!;
         await Auth.JsonAsync(await _owner.PostAsync("v1/auth/onboarding/accept", new { token }), HttpStatusCode.OK);
         await Auth.JsonAsync(await _owner.PutAsync($"{OrgPath}/businesses/{_business}/currency", new { currency = "TND", expectedVersion = 1 }), HttpStatusCode.OK);
     }

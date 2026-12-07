@@ -96,7 +96,7 @@ operator removes it) is confined to enrolment.
 
 **Single-use tokens (ADR-016).**
 - Random 256-bit tokens, stored hashed, bound to a purpose and expiry, and consumed by a conditional update (a concurrent second use fails).
-- Links put the token in the URL **fragment** (`/auth/verify-email#token=…`), so it never reaches server logs, proxies or `Referer`.
+- Links put the token in the URL **fragment** (`/app/auth/verify-email#token=…`, opened by the Owner Dashboard: doc 32), so it never reaches server logs, proxies or `Referer`.
 - Identity's Data Protection token providers are not used: that avoids a key ring to persist and share, and gives true single use.
 
 **MFA (ADR-017).**

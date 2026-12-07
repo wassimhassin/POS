@@ -62,7 +62,7 @@ public sealed class AccessControlTests : IAsyncLifetime
     {
         var owner = await AccountAsync("owner");
         _cloud.Admin("owner-invite", "--org", org.ToString(), "--email", owner.Email);
-        var token = Auth.LatestToken(_cloud, owner.Email, "/auth/accept-invite")!;
+        var token = Auth.LatestToken(_cloud, owner.Email, "/app/auth/accept-invite")!;
         await Auth.JsonAsync(await owner.Client.PostAsync("v1/auth/onboarding/accept", new { token }), HttpStatusCode.OK);
         return owner;
     }
@@ -74,7 +74,7 @@ public sealed class AccessControlTests : IAsyncLifetime
     {
         var member = await AccountAsync(role);
         await Auth.JsonAsync(await InviteAsync(actor, org, member.Email, role, businessId, branchId), HttpStatusCode.Accepted);
-        var token = Auth.LatestToken(_cloud, member.Email, "/auth/join")!;
+        var token = Auth.LatestToken(_cloud, member.Email, "/app/auth/join")!;
         var joined = await Auth.JsonAsync(await member.Client.PostAsync("v1/invitations/accept", new { token }), HttpStatusCode.OK);
         Assert.Equal(role, joined.GetProperty("role").GetString());
         return member;
@@ -283,7 +283,7 @@ public sealed class AccessControlTests : IAsyncLifetime
         // Bound to the invited, verified address; MFA first (the refusal does not consume it); then single use.
         var invitee = Auth.NewEmail("invitee");
         await Auth.JsonAsync(await InviteAsync(admin, s.Org, invitee, "viewer", branchId: s.BranchA), HttpStatusCode.Accepted);
-        var token = Auth.LatestToken(_cloud, invitee, "/auth/join")!;
+        var token = Auth.LatestToken(_cloud, invitee, "/app/auth/join")!;
         var intruder = await AccountAsync("intruder");
         await Auth.ErrorAsync(await intruder.Client.PostAsync("v1/invitations/accept", new { token }), HttpStatusCode.BadRequest, "invalid_token");
         using (var noMfa = new UserClient(_cloud))
@@ -303,17 +303,17 @@ public sealed class AccessControlTests : IAsyncLifetime
         // Expired.
         var late = await AccountAsync("late");
         await Auth.JsonAsync(await InviteAsync(admin, s.Org, late.Email, "viewer"), HttpStatusCode.Accepted);
-        var lateToken = Auth.LatestToken(_cloud, late.Email, "/auth/join")!;
+        var lateToken = Auth.LatestToken(_cloud, late.Email, "/app/auth/join")!;
         _cloud.Count("WITH u AS (UPDATE membership_invitations SET expires_at = now() - interval '1 second' WHERE normalized_email = upper(@p0) RETURNING 1) SELECT COUNT(*) FROM u", late.Email);
         await Auth.ErrorAsync(await late.Client.PostAsync("v1/invitations/accept", new { token = lateToken }), HttpStatusCode.BadRequest, "invalid_token");
 
         // Superseded by a newer invitation, then cancelled.
         var twice = await AccountAsync("twice");
         await Auth.JsonAsync(await InviteAsync(admin, s.Org, twice.Email, "viewer"), HttpStatusCode.Accepted);
-        var first = Auth.LatestToken(_cloud, twice.Email, "/auth/join")!;
+        var first = Auth.LatestToken(_cloud, twice.Email, "/app/auth/join")!;
         var created = await Auth.JsonAsync(await InviteAsync(owner, s.Org, twice.Email, "manager", businessId: s.Business2), HttpStatusCode.Accepted);
         string? second = null;
-        await Wait.UntilAsync(() => (second = Auth.LatestToken(_cloud, twice.Email, "/auth/join")) != first, "second invitation mail");
+        await Wait.UntilAsync(() => (second = Auth.LatestToken(_cloud, twice.Email, "/app/auth/join")) != first, "second invitation mail");
         await Auth.ErrorAsync(await twice.Client.PostAsync("v1/invitations/accept", new { token = first }), HttpStatusCode.BadRequest, "invalid_token");
         var pending = await Auth.JsonAsync(await admin.Client.GetAsync($"v1/organizations/{s.Org}/invitations"), HttpStatusCode.OK);
         Assert.Contains(pending.EnumerateArray(), i => i.GetProperty("id").GetString() == created.GetProperty("invitationId").GetString());
@@ -323,7 +323,7 @@ public sealed class AccessControlTests : IAsyncLifetime
         // An invitation dies with its inviter's authority (demoted or revoked before acceptance).
         var pendingUser = await AccountAsync("pending");
         await Auth.JsonAsync(await InviteAsync(admin, s.Org, pendingUser.Email, "manager", branchId: s.BranchC), HttpStatusCode.Accepted);
-        var orphan = Auth.LatestToken(_cloud, pendingUser.Email, "/auth/join")!;
+        var orphan = Auth.LatestToken(_cloud, pendingUser.Email, "/app/auth/join")!;
         await Auth.JsonAsync(await ChangeAsync(owner, s.Org, admin.Id, "viewer", await VersionAsync(owner, s.Org, admin.Id)), HttpStatusCode.OK);
         await Auth.ErrorAsync(await pendingUser.Client.PostAsync("v1/invitations/accept", new { token = orphan }), HttpStatusCode.BadRequest, "invalid_token");
         Assert.Equal(1, _cloud.Count("SELECT COUNT(*) FROM auth_audit_events WHERE event = 'member_invitation_revoked' AND organization_id = @p0 AND details LIKE '%reason=inviter_authority'", s.Org));
@@ -370,10 +370,10 @@ public sealed class AccessControlTests : IAsyncLifetime
 
     private async Task<string> Reinvite(Account owner, Guid org, string email)
     {
-        var before = Auth.LatestToken(_cloud, email, "/auth/join");
+        var before = Auth.LatestToken(_cloud, email, "/app/auth/join");
         await Auth.JsonAsync(await InviteAsync(owner, org, email, "viewer"), HttpStatusCode.Accepted);
         string? token = null;
-        await Wait.UntilAsync(() => (token = Auth.LatestToken(_cloud, email, "/auth/join")) != before, "re-invitation mail");
+        await Wait.UntilAsync(() => (token = Auth.LatestToken(_cloud, email, "/app/auth/join")) != before, "re-invitation mail");
         return token!;
     }
 

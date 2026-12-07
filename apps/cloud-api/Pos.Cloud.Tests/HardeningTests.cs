@@ -53,8 +53,8 @@ public sealed class SmtpMailTests : IAsyncLifetime
         using var client = new UserClient(_cloud);
         var email = Auth.NewEmail("smtp");
         await Auth.JsonAsync(await client.PostAsync("v1/auth/register", new { email, password = Auth.Password }), HttpStatusCode.Accepted);
-        await WaitAsync(() => Token(email, "/auth/verify-email") is not null, "verification mail over SMTP");
-        var verify = Token(email, "/auth/verify-email")!;
+        await WaitAsync(() => Token(email, "/app/auth/verify-email") is not null, "verification mail over SMTP");
+        var verify = Token(email, "/app/auth/verify-email")!;
         await Auth.JsonAsync(await client.PostAsync("v1/auth/verify-email", new { token = verify }), HttpStatusCode.OK);
 
         var message = Assert.Single(_smtp.Messages);
@@ -64,15 +64,15 @@ public sealed class SmtpMailTests : IAsyncLifetime
         Assert.Equal(SmtpPassword, message.Password); // AUTH used the configured credentials
 
         await Auth.JsonAsync(await client.PostAsync("v1/auth/password/forgot", new { email }), HttpStatusCode.Accepted);
-        await WaitAsync(() => Token(email, "/auth/reset-password") is not null, "reset mail over SMTP");
-        var reset = Token(email, "/auth/reset-password")!;
+        await WaitAsync(() => Token(email, "/app/auth/reset-password") is not null, "reset mail over SMTP");
+        var reset = Token(email, "/app/auth/reset-password")!;
         await Auth.JsonAsync(await client.PostAsync("v1/auth/password/reset", new { token = reset, newPassword = Auth.OtherPassword }), HttpStatusCode.OK);
 
         // Operator CLI: delivered inline, through the same relay.
         var organization = _cloud.CreateOrganization("Groupe");
         var owner = Auth.NewEmail("owner");
         Assert.Contains("invite=sent", _cloud.Admin("owner-invite", "--org", organization.ToString(), "--email", owner), StringComparison.Ordinal);
-        Assert.NotNull(Token(owner, "/auth/accept-invite"));
+        Assert.NotNull(Token(owner, "/app/auth/accept-invite"));
 
         var log = string.Join('\n', _cloud.Log);
         foreach (var secret in new[] { SmtpPassword, verify, reset, email, owner })
@@ -89,7 +89,7 @@ public sealed class SmtpMailTests : IAsyncLifetime
         using var client = new UserClient(_cloud);
         var warm = Auth.NewEmail("warm"); // first request after start (JIT, EF model) is not what is measured
         await Auth.JsonAsync(await client.PostAsync("v1/auth/register", new { email = warm, password = Auth.Password }), HttpStatusCode.Accepted);
-        await WaitAsync(() => Token(warm, "/auth/verify-email") is not null, "warm-up mail");
+        await WaitAsync(() => Token(warm, "/app/auth/verify-email") is not null, "warm-up mail");
         var before = _smtp.Attempts;
 
         // A slow relay (6 s per connection) that also fails twice: a request waiting on it would take > 18 s.
@@ -100,7 +100,7 @@ public sealed class SmtpMailTests : IAsyncLifetime
         await Auth.JsonAsync(await client.PostAsync("v1/auth/register", new { email, password = Auth.Password }), HttpStatusCode.Accepted);
         Assert.True(clock.Elapsed < TimeSpan.FromSeconds(5), $"the request waited for the relay ({clock.Elapsed})");
 
-        await WaitAsync(() => Token(email, "/auth/verify-email") is not null, "mail delivered after retries", 40); // by design: 3 x 6 s greeting + 2 s + 4 s backoff = 24 s
+        await WaitAsync(() => Token(email, "/app/auth/verify-email") is not null, "mail delivered after retries", 40); // by design: 3 x 6 s greeting + 2 s + 4 s backoff = 24 s
         Assert.Equal(before + 3, _smtp.Attempts);
         var log = string.Join('\n', _cloud.Log);
         Assert.Contains("attempt 1 via smtp failed (SmtpException 451", log, StringComparison.Ordinal);
@@ -122,7 +122,7 @@ public sealed class SmtpMailTests : IAsyncLifetime
 
         // The user can simply ask again once the relay accepts.
         await Auth.JsonAsync(await client.PostAsync("v1/auth/resend-verification", new { email }), HttpStatusCode.Accepted);
-        await WaitAsync(() => Token(email, "/auth/verify-email") is not null, "resent verification");
+        await WaitAsync(() => Token(email, "/app/auth/verify-email") is not null, "resent verification");
 
         _smtp.FailNext("550 5.7.1 relaying denied");
         var organization = _cloud.CreateOrganization("Groupe");

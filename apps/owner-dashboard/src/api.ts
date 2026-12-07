@@ -53,13 +53,22 @@ export interface Membership {
 export interface Me {
   id: string;
   email: string;
+  emailVerified: boolean;
   mfaEnabled: boolean;
+  /** True when the account holds any membership: MFA is then mandatory (the session only allows enrolment until it is on). */
   mfaRequired: boolean;
+  recoveryCodesRemaining: number;
   memberships: Membership[];
 }
 
 export interface LoginResult {
   status: 'signed_in' | 'mfa_required' | string;
+  recoveryCodesRemaining?: number | null;
+}
+
+export interface TotpSetup {
+  sharedKey: string;
+  otpAuthUri: string;
 }
 
 export interface Organization {

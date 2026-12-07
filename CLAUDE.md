@@ -14,6 +14,8 @@ Rules:
 - Replace mock data and actions with real backend functionality.
 - Never recreate an approximation or independently redesign approved screens.
 - New interfaces must reuse the same components, layout patterns, navigation and animations.
+- Screens without an approved design (e.g. authentication and onboarding) extend the closest approved screen's composition,
+  typography, colors, spacing, icons, motion and both themes: no generic templates and no independent design system.
 - Correct existing discrepancies incrementally.
 - Verify visual and interaction parity and report unavoidable deviations.
 - Never modify the original design folders. They are untracked: commit with explicit paths, never `git add -A`.

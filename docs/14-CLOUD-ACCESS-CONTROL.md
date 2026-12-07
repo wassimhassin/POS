@@ -90,7 +90,7 @@ map them to roles here. The offline staff permissions delivered to gateways (doc
 ## 5. Invitations, changes and concurrency
 
 - **Invitations.**
-  - The token is 256 random bits, mailed only and stored as SHA-256. The link is `/auth/join#token=…`.
+  - The token is 256 random bits, mailed only and stored as SHA-256. The link is `/app/auth/join#token=…` (Owner Dashboard, doc 32).
   - Valid for 72 h and accepted once, by a **verified account with the invited address and enabled MFA**. A refusal for missing MFA does not consume the invitation.
   - A new invitation to the same address replaces the previous one.
   - At acceptance the **inviter's current authority is checked again**. If the inviter was demoted or removed, the link dies (audited `reason=inviter_authority`).

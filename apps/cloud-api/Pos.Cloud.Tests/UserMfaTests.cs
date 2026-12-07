@@ -119,7 +119,7 @@ public sealed class UserMfaTests : IAsyncLifetime
         // Operator CLI: the token is mailed, never printed.
         var output = _cloud.Admin("owner-invite", "--org", organization.ToString(), "--email", email);
         Assert.Contains("invite=sent", output, StringComparison.Ordinal);
-        var token = Auth.LatestToken(_cloud, email, "/auth/accept-invite")!;
+        var token = Auth.LatestToken(_cloud, email, "/app/auth/accept-invite")!;
         Assert.DoesNotContain(token, output, StringComparison.Ordinal);
         Assert.DoesNotContain(token, string.Join('\n', _cloud.Log), StringComparison.Ordinal);
         Assert.NotEqual(0, _cloud.AdminRaw("owner-invite", "--org", Guid.NewGuid().ToString(), "--email", email).ExitCode); // unknown org
@@ -163,7 +163,7 @@ public sealed class UserMfaTests : IAsyncLifetime
         // Expired invitations are refused.
         var late = Auth.NewEmail("late");
         _cloud.Admin("owner-invite", "--org", organization.ToString(), "--email", late);
-        var lateToken = Auth.LatestToken(_cloud, late, "/auth/accept-invite")!;
+        var lateToken = Auth.LatestToken(_cloud, late, "/app/auth/accept-invite")!;
         _cloud.Count("WITH u AS (UPDATE auth_tokens SET expires_at = now() - interval '1 minute' WHERE normalized_email = upper(@p0) RETURNING 1) SELECT COUNT(*) FROM u", late);
         using var lateClient = new UserClient(_cloud);
         await Auth.RegisterVerifiedAsync(_cloud, lateClient, late);
