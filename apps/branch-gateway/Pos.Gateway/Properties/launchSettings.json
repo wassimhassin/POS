@@ -1,17 +1,24 @@
 {
   "profiles": {
+    "Development": {
+      "commandName": "Project",
+      "commandLineArgs": "run --listen https://127.0.0.1:17643 --waiter-listen https://127.0.0.1:17645 --trust-port 17680 --catalog-poll 5",
+      "environmentVariables": {
+        "POS_GATEWAY_DATA_DIR": "C:\\Users\\wassi\\AppData\\Local\\PosSaaS-Dev\\gateway"
+      }
+    },
     "Démo": {
       "commandName": "Project",
       "commandLineArgs": "run --listen https://127.0.0.1:7643 --waiter-listen https://127.0.0.1:7645 --trust-port 7680 --catalog-poll 5",
       "environmentVariables": {
-        "POS_GATEWAY_DATA_DIR": "%LOCALAPPDATA%\PosSaaS-Demo\gateway"
+        "POS_GATEWAY_DATA_DIR": "%LOCALAPPDATA%\\PosSaaS-Demo\\gateway"
       }
     },
     "Statut (démo)": {
       "commandName": "Project",
       "commandLineArgs": "status",
       "environmentVariables": {
-        "POS_GATEWAY_DATA_DIR": "%LOCALAPPDATA%\PosSaaS-Demo\gateway"
+        "POS_GATEWAY_DATA_DIR": "%LOCALAPPDATA%\\PosSaaS-Demo\\gateway"
       }
     }
   }

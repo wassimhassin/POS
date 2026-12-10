@@ -1,0 +1,12 @@
+﻿{
+    "profiles":  {
+                     "Development":  {
+                                         "commandName":  "Project",
+                                         "commandLineArgs":  "--listen https://127.0.0.1:18443 --certificate \"C:\\Users\\wassi\\AppData\\Local\\PosSaaS-Dev\\cloud.pfx\"",
+                                         "environmentVariables":  {
+                                                                      "ASPNETCORE_ENVIRONMENT":  "Development"
+                                                                  }
+                                     }
+                 }
+}
+

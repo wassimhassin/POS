@@ -1,9 +1,18 @@
 {
   "profiles": {
+    "Development": {
+      "commandName": "Project",
+      "environmentVariables": {
+        "POS_DATA_DIR": "C:\\Users\\wassi\\AppData\\Local\\PosSaaS-Dev\\pos",
+        "POS_MODE": "business",
+        "POS_CLOUD_URL": "https://127.0.0.1:18443",
+        "POS_GATEWAY_PORT": "17643"
+      }
+    },
     "Démo": {
       "commandName": "Project",
       "environmentVariables": {
-        "POS_DATA_DIR": "%LOCALAPPDATA%\PosSaaS-Demo\pos"
+        "POS_DATA_DIR": "%LOCALAPPDATA%\\PosSaaS-Demo\\pos"
       }
     },
     "Autonome (données d'exemple)": {
